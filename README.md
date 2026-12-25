@@ -1,81 +1,175 @@
-# Rivet
+<div align="center">
+  <img src="assets/rivet-logo.svg" alt="Rivet — A town built on trust" width="800">
 
-A small 3D town you can only enter by invite. It runs in the browser from
-GitHub Pages, with no server, no accounts and no build step.
+  **A little 3D town for the people you choose to let in.**
 
-## Put it online
+  [Enter the town](https://meistro57.github.io/Rivet/) ·
+  [Report an issue](https://github.com/meistro57/Rivet/issues) ·
+  [Town configuration](config.js)
 
-1. In this repository, open **Settings > Pages** and choose **Deploy from a
-   branch**.
-2. Pick `main` and `/ (root)`, then save. After a minute or two the town is at
-   <https://meistro57.github.io/Rivet/>.
-3. Open that address, choose **Claim this town** and pick your name.
-4. Press **Invite**. Copy the `FOUNDER: "..."` line it shows, put it in
-   `config.js` in place of the empty one, and commit. The town is now yours.
-5. Under **You**, copy your pass link and keep it somewhere private. It is the
-   only way to get your founder pass back if your browser data is cleared.
+  ![Platform: browser](https://img.shields.io/badge/platform-browser-315546?style=flat-square)
+  ![Multiplayer: WebRTC](https://img.shields.io/badge/multiplayer-WebRTC-315546?style=flat-square)
+  ![Build: none](https://img.shields.io/badge/build-none-e6ae46?style=flat-square&labelColor=244437)
+  ![Access: invite only](https://img.shields.io/badge/access-invite__only-e6ae46?style=flat-square&labelColor=244437)
+</div>
 
-To run it locally: `python -m http.server 8000`, then open
-`http://localhost:8000`. Opening `index.html` as a file won't work.
+---
 
-## What's there
+## Welcome to Rivet
 
-- A town square, shop streets, an elevated train you can ride, climbable
-  rooftops and water tower, a creek with a truss bridge, and hills beyond.
-- Chat, emotes, a shared football, and a map showing where everyone is.
-- 28 golden rivets to find. Collecting them all earns a golden hard hat.
-- A 20-minute day and night, the same for everyone. Snow from December to
-  February, and a big lit tree in the square in December.
+Rivet is a small, explorable multiplayer world that lives in your browser. Wander through the streets, ride the elevated train, climb the rooftops, or meet friends in the square.
 
-| | Computer | Phone |
-|---|---|---|
-| Move | W A S D or arrows | Left stick |
+There are no registration forms, user accounts, dedicated game servers, or build tools. Rivet is hosted as a static site, and browsers connect directly to each other. Membership is built around signed invitations instead of a central account database.
+
+**It's your town. You decide who comes in.**
+
+## Around town
+
+| Explore | Play together |
+| --- | --- |
+| Town square, shops and streets | Live chat and emotes |
+| Rideable elevated train | Shared football |
+| Climbable rooftops and water tower | Map showing other players |
+| Creek, steel truss bridge and distant hills | Collect 28 golden rivets for a golden hard hat |
+| Shared 20-minute day/night cycle | Desktop and mobile controls |
+| Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
+
+## Getting started
+
+### Visit an existing town
+
+Open the link supplied by your host, choose your name and keep your personal pass link somewhere private. You can then return to the town and invite others within the host's configured limits.
+
+### Start your own town
+
+1. Fork or clone this repository.
+2. In `config.js`, give your town a unique `APP_ID` and set your preferred `TOWN_NAME`. Leave `FOUNDER` empty until you claim the town.
+3. On GitHub, open **Settings → Pages** and choose **Deploy from a branch**.
+4. Select `main` and `/ (root)`, then save. Open the Pages URL once deployment finishes.
+5. Choose **Claim this town** and enter your name.
+6. Press **Invite**, copy the displayed `FOUNDER: "..."` line into `config.js`, and commit. This pins the accepted founder key to your site.
+7. Under **You**, copy your personal pass link and keep it somewhere private. It is the recovery link if your browser data is cleared.
+
+> **Important:** Claiming a town and then pinning its founder key are separate steps. Until the key is published in `config.js`, the site is not locked to your founder identity. Never commit your private pass link or share it publicly.
+
+### Run locally
+
+With Python 3 installed, from the repository root:
+
+```bash
+git clone https://github.com/meistro57/Rivet.git
+cd Rivet
+python -m http.server 8000
+```
+
+Open [http://localhost:8000](http://localhost:8000).
+
+No package installation or compilation is required. Opening `index.html` directly as a local file will not work; use the HTTP server.
+
+## Controls
+
+| Action | Desktop | Mobile |
+| --- | --- | --- |
+| Move | W A S D / arrow keys | Left stick |
 | Run | Shift | Push the stick to its edge |
 | Look | Click, then move the mouse (or drag) | Drag anywhere |
 | Jump | Space | Jump |
 | Talk | Enter | Talk |
-| Emotes | 1 to 4 | Emote |
+| Emote | 1–4 | Emote |
 
-## How invites work
+## How Rivet fits together
 
-Every invite is signed by the person who made it, and every player's pass
-traces back, signature by signature, to the founder. Browsers check each
-other's passes directly, and send nothing to anyone whose pass fails.
+```mermaid
+flowchart TD
+    Site["Static site · GitHub Pages"] --> A["Founder browser"]
+    Site --> B["Guest browser"]
+    Site --> C["Guest browser"]
+    A <-->|WebRTC| B
+    B <-->|WebRTC| C
+    A <-->|WebRTC| C
+    A -. encrypted introductions .-> R["Nostr matchmaking relays"]
+    B -. encrypted introductions .-> R
+    C -. encrypted introductions .-> R
+```
 
-- One invite admits one person, who can then invite others.
-- Anyone can remove a person who came in through them. Everyone that person
-  invited goes too.
-- `MAX_GENERATIONS` and `INVITE_DAYS` in `config.js` set the limits.
+- **Three.js** renders the world, avatars, physics interactions and atmosphere.
+- **Trystero / WebRTC** connects players directly in a peer-to-peer mesh.
+- **Nostr relays** help peers discover each other using encrypted introductions.
+- **Ed25519 signatures** allow peers to verify that a pass traces back to the configured founder.
 
-### What this can't do
+Rivet doesn't require a dedicated application server, although hosting, matchmaking relays and optional TURN infrastructure are still external network services.
 
-- **The code is public.** Someone could change their own copy and walk around
-  an empty town. They can't get into yours, see players or read chat.
-- **Used invites are remembered by players, not a server.** If two people use
-  the same link and nobody online saw the first one, the second gets in too.
-  Send links privately, and remove anyone who shouldn't be there.
-- **Expiry is enforced by the visitor's own browser clock,** so treat it as
-  housekeeping. Use Cancel to be certain, and stay online long enough for
-  another player to receive the cancellation.
-- **Players connect directly,** so their browsers learn each other's IP
-  addresses. That is how WebRTC works.
-- **Some networks block direct connections.** Players behind them need a TURN
-  server, set in `TURN_SERVERS`.
-- **Matchmaking uses public Nostr relays.** They only see encrypted
-  introductions, but nobody guarantees their uptime. `RELAYS` takes your own.
+## Invitations and membership
 
-## The files
+Invitations form a chain of trust. Every invite is signed by its creator, and every player's pass contains the signatures linking them back to the founder.
 
-| File | What it does |
-|---|---|
-| `config.js` | Settings. The only file you need to edit |
-| `js/main.js` | The gate, panels, chat and main loop |
-| `js/invite.js` | Invites, passes, cancellations |
-| `js/net.js` | Player-to-player connections |
-| `js/world.js` | Builds the town, sky and weather |
-| `js/train.js` | Track, timetable, cars |
-| `js/player.js`, `js/physics.js` | Movement, camera, collision |
-| `js/avatar.js`, `js/ball.js`, `js/input.js`, `js/sound.js` | What they say |
+```text
+Founder
+  ├── Invited player
+  │     └── Their invited player
+  └── Another invited player
+```
 
-`vendor/` holds Three.js, Trystero and noble-ed25519; fonts are Barlow.
-Their licenses are in `vendor/LICENSES.txt`.
+Each browser checks a new peer's pass before exchanging town data with that peer.
+
+- An invite is intended for one visitor, who may then invite others.
+- Anyone can revoke someone they invited. Revocation also removes the affected branch of the invitation tree.
+- Invitation depth, expiry, maximum players and matchmaking settings can be configured per town.
+
+### Town configuration
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `TOWN_NAME` | `Rivet` | Visible town name |
+| `FOUNDER` | Empty | Founder public key; pin it after claiming |
+| `APP_ID` | `rivet-town-meistro57` | Isolates matchmaking; make this unique for your own town |
+| `MAX_GENERATIONS` | 6 | Maximum invitation-chain depth |
+| `INVITE_DAYS` | 14 | Unused invite expiry in days |
+| `MAX_PLAYERS` | 16 | Configured multiplayer limit |
+| `TURN_SERVERS` | Empty | Optional relay servers for difficult networks |
+| `RELAYS` | Empty | Optional custom Nostr matchmaking relays |
+
+See [config.js](config.js) for the settings. Anything written there is public.
+
+### Privacy and limitations
+
+Rivet is a small, trusted-community experiment, not a hardened identity or access-management service.
+
+- **Public client code:** anyone can inspect or modify their local copy and explore its empty world. The signed pass system is intended to prevent unauthorized peers from joining the configured town and receiving player or chat data.
+- **Invite reuse:** there is no authoritative server recording every used invite. Two people may use the same link if no online peer observed the earlier claim. Share invites privately and revoke unwanted visitors.
+- **Expiry and cancellation:** invite expiry relies on the visitor's browser clock. Use cancellation for revocation and stay online long enough for another peer to receive it.
+- **Network privacy:** direct WebRTC connections may expose peers' IP addresses to one another. Do not treat Rivet as an anonymous chat service.
+- **Connectivity:** restrictive networks may require a TURN server. Public matchmaking relays have no guaranteed uptime.
+- **Scale:** every player connects to every other player, so upload bandwidth and device performance limit practical town size.
+
+## Project map
+
+| File | Responsibility |
+| --- | --- |
+| [`index.html`](index.html) and [`css/style.css`](css/style.css) | Browser interface and controls |
+| [`config.js`](config.js) | Town settings |
+| [`js/main.js`](js/main.js) | Entry gate, panels, chat and game loop |
+| [`js/invite.js`](js/invite.js) | Signed invitations, passes and cancellations |
+| [`js/net.js`](js/net.js) | Peer-to-peer networking |
+| [`js/world.js`](js/world.js) | Town, sky and weather |
+| [`js/train.js`](js/train.js) | Railway, timetable and train cars |
+| [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
+| [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, input and sound |
+| [`vendor/`](vendor/) | Bundled dependencies and fonts |
+| [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |
+
+Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
+
+## Ideas and feedback
+
+Found a bug, have an idea for the town, or want to discuss a feature? Open an [issue](https://github.com/meistro57/Rivet/issues).
+
+---
+
+<div align="center">
+
+**Small town. Real connections. One rivet at a time.**
+
+Made by [Meistro](https://github.com/meistro57).
+
+</div>
