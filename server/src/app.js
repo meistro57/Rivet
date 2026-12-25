@@ -223,7 +223,10 @@ export function createAuthService(config, deps = {}) {
   }
 
   function clientIp(req) {
-    if (config.trustProxy) {
+    if (config.trustProxy === "cloudflare") {
+      const visitor = req.headers["cf-connecting-ip"];
+      if (typeof visitor === "string" && visitor.trim()) return visitor.trim().slice(0, 128);
+    } else if (config.trustProxy) {
       const forwarded = req.headers["x-forwarded-for"];
       if (typeof forwarded === "string" && forwarded.trim()) {
         return forwarded.split(",")[0].trim().slice(0, 128);

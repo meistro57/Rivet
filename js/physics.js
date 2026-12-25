@@ -10,6 +10,7 @@ export class Physics {
     this.terrain = terrain;
     this.grid = new Map();
     this.extraGround = []; // functions (x, z, feet) -> height or -Infinity
+    this.under = null; // a space below the terrain; see cavernPhysics()
   }
 
   #insert(item) {
@@ -41,7 +42,7 @@ export class Physics {
 
   /** Highest surface under a point that feet at this height could stand on. */
   ground(x, z, feet) {
-    let best = this.terrain(x, z);
+    let best = this.under && feet < this.under.top ? this.under.floor(x, z) : this.terrain(x, z);
     const m = 0.15;
     for (const s of this.near(x, z)) {
       if (x < s.x0 - m || x > s.x1 + m || z < s.z0 - m || z > s.z1 + m) continue;
@@ -81,12 +82,13 @@ export class Physics {
           else p.z = s.z1 + radius;
         }
       }
+    if (this.under && p.y < this.under.top && this.under.contain(p, radius)) hit = true;
     return hit;
   }
 
   /** Lowest ceiling above a head, for jumping. */
   ceiling(x, z, head) {
-    let best = Infinity;
+    let best = this.under && head < this.under.top ? this.under.roof(x, z) : Infinity;
     for (const s of this.near(x, z)) {
       if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
       const bottom = s.axis ? Physics.rampHeight(s, x, z) - 0.35 : s.y0;
@@ -97,7 +99,9 @@ export class Physics {
 
   /** Is a point inside something solid? Used by the camera. */
   solidAt(x, y, z) {
-    if (y < this.terrain(x, z) + 0.2) return true;
+    if (this.under && y < this.under.top) {
+      if (this.under.solid(x, y, z)) return true;
+    } else if (y < this.terrain(x, z) + 0.2) return true;
     for (const s of this.near(x, z)) {
       if (x < s.x0 - 0.2 || x > s.x1 + 0.2 || z < s.z0 - 0.2 || z > s.z1 + 0.2) continue;
       const top = s.axis ? Physics.rampHeight(s, x, z) : s.y1;

@@ -329,3 +329,23 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .world-hall .issue-list li span, .test-plot .issue-list li span { overflow-wrap: anywhere; }
 .world-hall .works-pane, .test-plot .works-pane { display: grid; gap: 10px; }
 .world-hall .kiosk-body, .test-plot .kiosk-body { gap: 12px; }
+
+/* ---------- v0.7.0: cavern, races and voice ---------- */
+#fade { position: fixed; inset: 0; background: #05080a; opacity: 0; pointer-events: none; z-index: 2; transition: opacity .28s ease; }
+#fade.on { opacity: 1; }
+#race { position: absolute; left: 50%; top: var(--safe-t); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; background: #10231ff2; color: var(--cream); border: 2px solid var(--brass); border-radius: 8px; padding: 6px 8px 6px 16px; z-index: 3; }
+#race b { font: 700 32px/1 "Barlow Condensed", system-ui, sans-serif; font-variant-numeric: tabular-nums; min-width: 74px; }
+#race span { font: 500 17px/1.1 "Barlow Condensed", system-ui, sans-serif; color: var(--brass); white-space: nowrap; }
+#race button { min-height: 40px; border: 0; border-radius: 5px; padding: 6px 12px; background: var(--enamel-2); color: var(--cream); font-weight: 600; }
+#race kbd { margin-left: 6px; }
+#voice { position: absolute; left: var(--safe-l); top: calc(var(--safe-t) + 150px); background: #10231fe6; color: var(--cream); border-radius: 999px; padding: 5px 13px; font-size: 14px; font-weight: 600; pointer-events: none !important; }
+#voice[data-talking="true"] { background: var(--signal); }
+#acts #speak { width: 92px; height: 64px; border-radius: 32px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#acts #speak.on { background: var(--signal); color: #fff; }
+.race-row { display: grid; gap: 3px; border-top: 1px solid #d9c89d; padding-top: 9px; }
+.race-row small { color: var(--ink-2); font-size: 14px; }
+.race-row ol { margin: 2px 0 0; padding-left: 22px; }
+.race-row li { display: list-item; border: 0; padding: 1px 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { #race { top: calc(var(--safe-t) + 142px); left: var(--safe-l); transform: none; } #voice { top: calc(var(--safe-t) + 200px); } }
+@media (min-height: 461px) { .is-touch #emotes { right: calc(var(--safe-r) + 106px); bottom: calc(var(--safe-b) + 160px); } }
+@media (prefers-reduced-motion: reduce) { #fade { transition: none !important; } }

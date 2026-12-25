@@ -81,9 +81,10 @@ Future roles may include venue hosts, event organisers, repair crews, municipal 
 - [#16](https://github.com/meistro57/Rivet/issues/16): **first slice implemented in the v0.6.0 review branch** — explicit consented private feedback journal with redaction, retention, own-entry deletion/export and owner CLI summary; no passive chat/Discord capture, no auto issue publishing.
 - [#5](https://github.com/meistro57/Rivet/issues/5): optional Discord voice channel The Choir; voice stays in Discord initially, no recording.
 - [#6](https://github.com/meistro57/Rivet/issues/6): optional labeled local/bridged text for one configured Discord channel, prevent loops and unwanted mentions.
-- Proximity voice research: separate opt-in push-to-talk, per-user mute, short range, TURN and permissions; no default capture or archive.
+- Proximity voice: **implemented in v0.7.0** as opt-in push-to-talk with per-person mute and distance fade, no recording. A TURN server is still needed for strict networks.
 - [#19](https://github.com/meistro57/Rivet/issues/19): football goals, score, celebration and shared reset.
-- More activities: daily rivet hunt, timed rooftop races, tag, railway sightseeing and cooperative quests. Design mobile-friendly gameplay, validate scores or clearly label unverified results.
+- Timed races: **implemented in v0.7.0** (Square Dash, Rooftop Run, Tower Climb; times are self-reported).
+- More activities: daily rivet hunt, tag, railway sightseeing and cooperative quests. Design mobile-friendly gameplay, validate scores or clearly label unverified results.
 - Town events/history: record public opt-in actions (building, repairs, town events, approved releases), with actor attribution and ability to undo edits; no private conversation in public event feed.
 
 ### 4. Embodied Hive and Misfits-inspired simulation
@@ -109,7 +110,7 @@ Future roles may include venue hosts, event organisers, repair crews, municipal 
 - **StageMind Theatre**: approved presentation/effects cartridges, stage audio/cues, live audience discussion, screens/draw tools, optional shared presentations. Keep GPU and audio budgets; do not autoplay.
 - [#30](https://github.com/meistro57/Rivet/issues/30): reusable escape-room cartridges: keys, locks, logic gates, triggers, sequences, multiplayer puzzle state, hints, timers, resets and designer. Clockmaker shop, railway mystery, observatory, Hive Lab and Circus Theatre mysteries.
 - Ambient soundscape: train rumble, footsteps by surface, creek, wind, rain, thunder; positional sound sources with master sound controls. Use original/authorized assets.
-- **Surprise scenario director:** **first cartridge implemented in the v0.6.0 review branch** — authored `hidden-cavern` with seed-derived seven-dimensional metadata, armed weather trigger, operator preview/trigger/pause/reset/rollback CLI, opt-out, persistent discovery and cooperative clues with one approved public notice. Further cartridges, actual 3D interiors and AI observers remain future work under #30; no hidden monitoring or omniscient AI access.
+- **Surprise scenario director:** **first cartridge implemented in the v0.6.0 review branch** — authored `hidden-cavern` with seed-derived seven-dimensional metadata, armed weather trigger, operator preview/trigger/pause/reset/rollback CLI, opt-out, persistent discovery and cooperative clues with one approved public notice. v0.7.0 made the cavern a walkable 3D place with a shared daily puzzle that also runs without the world service. Further cartridges and AI observers remain future work under #30; no hidden monitoring or omniscient AI access.
 - Future interiors, recording studio, listening parties, collectable records, venue events, original mini-games, custom scenario/mod kits. Only build interiors when a gameplay purpose justifies the added cost.
 
 ## Architecture direction

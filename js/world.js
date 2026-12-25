@@ -1014,6 +1014,20 @@ export class World {
     this.constructionPreview.rotation.y = (Number(preview.rotation) * Math.PI) / 180;
   }
 
+  /**
+   * Puts the whole town on camera layer 1, so it costs nothing to draw while
+   * the camera is underground. Lights and people stay on layer 0.
+   */
+  useSurfaceLayer(extra = []) {
+    const lights = new Set([this.sun, this.sun.target, this.hemi]);
+    for (const top of [...this.scene.children, ...extra])
+      if (!lights.has(top)) top.traverse((o) => o.layers.set(1));
+  }
+
+  setUnderground(below) {
+    this.underground = below === true;
+  }
+
   setHatchVisible(visible) {
     if (this.hatch) this.hatch.visible = visible === true;
   }
@@ -1062,6 +1076,19 @@ export class World {
     this.hemi.color.set("#7f93c8").lerp(tmp.set("#dcebf5"), light);
     this.hemi.groundColor.set("#544c68").lerp(tmp.set("#a08f72"), light);
     this.scene.fog.color.copy(u.low.value);
+    this.scene.fog.near = 60;
+    this.scene.fog.far = 260;
+    if (this.underground) {
+      // The rock is lit by its own baked colours; this is only for the people in it.
+      this.sun.intensity = 0;
+      this.hemi.intensity = 1.5;
+      this.hemi.color.set("#ffd9a4");
+      this.hemi.groundColor.set("#3d4a63");
+      this.scene.fog.color.set("#0a0d12");
+      this.scene.fog.near = 14;
+      this.scene.fog.far = 62;
+      return { day, night: 1 };
+    }
     // Snap the shadow area to a grid so edges don't crawl as you walk.
     const fx = Math.round(focus.x / 2) * 2;
     const fz = Math.round(focus.z / 2) * 2;

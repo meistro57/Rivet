@@ -262,6 +262,8 @@ export class WorldStore {
 
   pruneJournal(retentionMs, now = this.clock()) {
     if (!Number.isFinite(retentionMs) || retentionMs <= 0) return 0;
+    // Runs every 30 s. Don't rewrite the file and bump the revision for nothing.
+    if (!this.state.journal.some((entry) => entry.retainedUntil <= now)) return 0;
     return this.update((draft) => {
       const before = draft.journal.length;
       draft.journal = draft.journal.filter((entry) => entry.retainedUntil > now);

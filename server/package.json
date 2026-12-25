@@ -1,6 +1,6 @@
 {
   "name": "rivet-auth-service",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Self-hosted Discord OAuth, Rivet-role admission, bot gateway, live presence and Mission 04–05 world service and integrations for Rivet",

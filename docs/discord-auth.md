@@ -253,7 +253,7 @@ Important variables:
 | `PRESENCE_TTL_SECONDS` | no | `45` (min 10, max 300); live presence expires without heartbeats |
 | `DISCORD_TIMEOUT_MS` | no | `5000`; timeouts fail closed |
 | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_SECONDS` | no | `60` per route/client per `60` seconds |
-| `TRUST_PROXY` | no | `false`; only enable behind a trusted proxy that sets `X-Forwarded-For` |
+| `TRUST_PROXY` | no | `false`. Use `cloudflare` behind a Cloudflare tunnel (reads `CF-Connecting-IP`), so visitors don't share one rate limit. Use `true` only behind a trusted proxy that overwrites `X-Forwarded-For`. |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | no | Set both to terminate TLS directly in Node |
 | `COOKIE_SECURE` | no | Defaults to `true` for https `PUBLIC_BASE_URL`; cannot be false with https |
 

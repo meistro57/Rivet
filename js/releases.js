@@ -2,6 +2,22 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.7.0",
+    date: "2026-12-25",
+    title: "Under the town",
+    changes: [
+      "The Hidden Cavern is now a real place. Climb down the hatch by the test plot into five rooms with a lake, a glowing grotto and a sealed vault.",
+      "Strike the four crystals in the right order to open the vault. The chalk marks tell you how, the order changes every day, and everyone in town works on the same gate together.",
+      "Take the day's Heart Rivet from the vault. Your first one earns the miner's lamp hat.",
+      "Added push-to-talk voice that fades with distance. It is off until you join it under You, and your mic is only live while you hold V or Speak.",
+      "Added three races: Square Dash, Rooftop Run and Tower Climb. Everyone at the start line goes together, and best times are shared.",
+      "Fixed being signed out after your computer sleeps. The town now renews your sign-in instead of sending you to Discord.",
+      "Fixed two players staying invisible to each other until a reload after one slow connection.",
+      "Fixed synced profiles not reaching other players, and the world store rewriting its file every 30 seconds for no reason.",
+      "The auth service can rate-limit real visitors behind a Cloudflare tunnel with TRUST_PROXY=cloudflare.",
+    ],
+  },
+  {
     version: "0.6.0",
     date: "2026-12-25",
     title: "The town that remembers — v0.6.0 release candidate",
