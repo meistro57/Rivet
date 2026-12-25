@@ -25,6 +25,16 @@ export function environmentTitle(config = {}) {
   return profile.isTest ? `${name} (${profile.short})` : name;
 }
 
+/**
+ * Off switches for v0.7.0 features, so an operator can roll one back in
+ * config.js without reverting code: FEATURES: { VOICE: false }. Missing means on.
+ */
+export const featureEnabled = (config, name) => config?.FEATURES?.[name] !== false;
+
+/** Keeps shared puzzles apart per town: a test deployment can't spoil the live one. */
+export const townSalt = (config = {}) =>
+  [deploymentProfile(config).id, config.DISCORD_AUTH?.ENABLED === true ? config.DISCORD_AUTH.AUDIENCE : config.APP_ID].join("|");
+
 /** Test profiles must never silently inherit a production-looking audience. */
 export function testProfileConfigProblems(config = {}) {
   const problems = [];

@@ -57,4 +57,11 @@ export default {
   WORLD: {
     ENABLED: true,
   },
+
+  // v0.7.0 peer-to-peer features. All are on unless set to false.
+  FEATURES: {
+    CAVERN: true,
+    RACES: true,
+    VOICE: true,
+  },
 };

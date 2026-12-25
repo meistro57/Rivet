@@ -5,8 +5,8 @@
 
 import * as T from "../vendor/three.js";
 import {
-  CAVERN_ORIGIN, CAVERN_SHAPES, CHIMES, GATE_Z, HEART, LADDER, MURALS,
-  cavernDistance, cavernFloor, cavernHeadroom, chimeSequence, toLocal,
+  CAVERN_ORIGIN, CAVERN_SHAPES, CHIMES, GATE_Z, HEART, LADDER, LEDGER, MURALS,
+  cavernDistance, cavernFloor, cavernHeadroom, toLocal,
 } from "./cavern-core.js";
 
 const CELL = 0.7;
@@ -51,6 +51,7 @@ export class CavernView {
     this.#chimes();
     this.#murals();
     this.#motes();
+    this.#ledger();
   }
 
   /** Lantern light falling on a point facing `n`, on top of a cold ambient. */
@@ -310,9 +311,8 @@ export class CavernView {
   }
 
   /** Redraws the chalk when the day, and so the answer, changes. */
-  #chalk(day) {
+  #chalk({ day, answer }) {
     this.day = day;
-    const answer = chimeSequence(day);
     for (const { m, canvas, map } of this.boards) {
       const g = canvas.getContext("2d");
       g.fillStyle = "#23282b";
@@ -353,6 +353,21 @@ export class CavernView {
     }
   }
 
+  /** A lectern for the town's own record of the cavern. Hidden when there isn't one. */
+  #ledger() {
+    const y = cavernFloor(LEDGER.x, LEDGER.z);
+    const wood = new T.MeshBasicMaterial({ color: "#7a5230" });
+    const post = new T.Mesh(new T.BoxGeometry(0.16, 1, 0.16).translate(0, 0.5, 0), wood);
+    const top = new T.Mesh(new T.BoxGeometry(0.8, 0.08, 0.6).rotateX(0.5).translate(0, 1.08, 0), wood);
+    const page = new T.Mesh(new T.BoxGeometry(0.66, 0.03, 0.46).rotateX(0.5).translate(0, 1.14, 0.02), new T.MeshBasicMaterial({ color: "#f0e4c4" }));
+    this.ledger = new T.Group();
+    this.ledger.add(post, top, page);
+    this.ledger.position.set(LEDGER.x, y, LEDGER.z);
+    this.ledger.rotation.y = 1.2;
+    this.ledger.visible = false;
+    this.group.add(this.ledger);
+  }
+
   #motes() {
     const n = 260;
     const p = new Float32Array(n * 3);
@@ -373,7 +388,7 @@ export class CavernView {
   }
 
   update(now, dt, puzzle, heartTaken) {
-    if (puzzle.day !== this.day) this.#chalk(puzzle.day);
+    if (puzzle.day !== this.day) this.#chalk(puzzle);
     const lift = puzzle.open ? 1 : 0;
     this.gateLift += (lift - this.gateLift) * (1 - Math.exp(-1.6 * dt));
     this.gate.position.y = this.gateLift * 4.4;

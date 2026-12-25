@@ -248,7 +248,22 @@ export class Net {
   }
 
   addStream(stream, ids) {
-    if (ids.length) this.room?.addStream?.(stream, { target: ids })?.catch?.(() => {});
+    if (ids.length) return this.room?.addStream?.(stream, { target: ids })?.catch?.(() => {});
+  }
+  /** Turns the outgoing packets for one track on or off, on every connection. */
+  setSending(track, on) {
+    for (const { connection } of Object.values(this.room?.getPeers?.() ?? {}))
+      for (const sender of connection?.getSenders?.() ?? []) {
+        if (sender.track !== track) continue;
+        const params = sender.getParameters();
+        if (!params.encodings?.length || params.encodings[0].active === on) continue;
+        params.encodings[0].active = on;
+        // A quick press and release can overlap; settle on the latest state.
+        sender.setParameters(params).then(
+          () => sender.track === track && track.enabled !== on && this.setSending(track, track.enabled),
+          () => {},
+        );
+      }
   }
   removeStream(stream, ids) {
     try {

@@ -1,0 +1,170 @@
+{
+  "node": "v22.24.0",
+  "results": [
+    {
+      "name": "Two browsers sign in through the auth service and meet over WebRTC",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "The test deployment shows its TEST badge",
+      "pass": true,
+      "detail": "Experimental Laboratory — TEST"
+    },
+    {
+      "name": "The world service is reachable from the game",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "The hatch stays hidden until the scenario director triggers it",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "After the trigger, both players can see the hatch",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Desktop (E) and phone (tap) both climb down",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "The world service records both discoveries",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "A forged crystal strike from across the cavern is ignored",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Taking turns on the crystals keeps both browsers in step and opens the vault",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "The Heart Rivet is awarded once",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Asking again the same day gives nothing",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "A second tab with stale memory gives nothing",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "The other player is told about it once",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Reading both chalk marks completes the director's scenario and posts one notice",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "The town record opens and shows the completed scenario",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Nothing has asked for a microphone so far",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Joining voice asks exactly once each",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "In voice but not talking: no audio packets leave, nothing is heard",
+      "pass": true,
+      "detail": "packets 0, level 0"
+    },
+    {
+      "name": "Holding V: packets flow and the other player hears it",
+      "pass": true,
+      "detail": "packets 103, level 1.030"
+    },
+    {
+      "name": "The other player sees who is talking",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Letting go of V: packets stop and it goes silent",
+      "pass": true,
+      "detail": "packets 0, level 0.0000"
+    },
+    {
+      "name": "Losing window focus while holding V also stops it",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "36 metres away: silent",
+      "pass": true,
+      "detail": "0.0000"
+    },
+    {
+      "name": "Someone put out of town stops receiving the microphone, though still connected",
+      "pass": true,
+      "detail": "level before 1.023, audio senders after 0"
+    },
+    {
+      "name": "They find each other again without a reload",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Leaving voice releases the microphone",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "A finish with no run behind it is only ever listed as unseen",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Everyone on the start pad goes together",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "A real run is confirmed by the other browser, which watched it",
+      "pass": true,
+      "detail": "Alice 32619 ms"
+    },
+    {
+      "name": "The runner's best is saved",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Ten minutes asleep doesn't sign you out",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "No page errors in any browser",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "config.js is untouched",
+      "pass": true,
+      "detail": ""
+    }
+  ]
+}

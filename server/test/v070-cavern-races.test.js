@@ -6,11 +6,14 @@ import assert from "node:assert/strict";
 import {
   ARRIVAL, CAVERN_ORIGIN, CHIMES, CavernPuzzle, GATE_Z, HEART, LADDER, MURALS,
   cavernDay, cavernDistance, cavernHeadroom, cavernInteraction, cavernPhysics,
-  chimeSequence, isUnderground, muralText, toWorld,
+  chimeSequence, isUnderground, muralText, plausibleCavernAct, toWorld,
 } from "../../js/cavern-core.js";
-import { COURSES, COUNTDOWN_MS, RaceBoard, RaceRun, cleanBests, fastestPossibleMs, formatTime, nearStart, validTime } from "../../js/race-core.js";
+import { COURSES, COUNTDOWN_MS, RaceBoard, RaceRun, RaceWitness, cleanBests, fastestPossibleMs, formatTime, nearStart, validTime } from "../../js/race-core.js";
 import { Player } from "../../js/player.js";
 import { Physics } from "../../js/physics.js";
+import { deploymentProfile, featureEnabled, townSalt } from "../../js/environment.js";
+import liveConfig from "../../config.js";
+import testConfig from "../../config.test.example.js";
 import * as T from "../../vendor/three.js";
 
 const NOON = Date.UTC(2026, 11, 25, 12);
@@ -106,7 +109,7 @@ test("the sequence is the same for everyone, changes daily and the two murals co
   }
   assert.ok(seen.size > 40, "varies from day to day");
   assert.deepEqual(MURALS.map((m) => [m.from, m.to]), [[0, 3], [3, 5]]);
-  assert.match(muralText(MURALS[0], "2026-12-25"), /^The first 3 chimes: /);
+  assert.match(muralText(MURALS[0], chimeSequence("2026-12-25")), /^The first 3 chimes: /);
 });
 
 test("the puzzle: right notes advance, a wrong one resets, five in order opens it", () => {
@@ -231,4 +234,128 @@ test("the board keeps each player's best and ignores impossible times", () => {
   assert.deepEqual(cleanBests({ [id]: 50_000, "tower-climb": 3, junk: 1 }), { [id]: 50_000 });
   assert.equal(formatTime(62_349), "1:02.3");
   assert.equal(formatTime(NaN), "—");
+});
+
+// ---------- Integrity and abuse ----------
+
+/** Plays a course back as the position packets a browser would send. */
+function packets(course, { speed = 7, stepMs = 83, skip = -1, start = course.start } = {}) {
+  const out = [];
+  let from = start;
+  let at = COUNTDOWN_MS;
+  course.checks.forEach((to, i) => {
+    if (i === skip) return;
+    const steps = Math.max(1, Math.ceil((Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) / speed) * 1000 / stepMs));
+    for (let s = 1; s <= steps; s++) out.push([{ x: from.x + ((to.x - from.x) * s) / steps, y: from.y + ((to.y - from.y) * s) / steps, z: from.z + ((to.z - from.z) * s) / steps }, (at += stepMs)]);
+    from = to;
+  });
+  return out;
+}
+function judge(course, list, { claim = null, begin = course.start } = {}) {
+  const w = new RaceWitness();
+  w.begin(course.id, begin, 0);
+  for (const [pos, at] of list) w.see(pos, at);
+  const end = list.at(-1)[1];
+  return w.finish(course.id, claim ?? end - COUNTDOWN_MS, end);
+}
+
+test("race integrity: watchers believe an honest run and reject every kind of cheat", () => {
+  for (const c of COURSES) {
+    assert.equal(judge(c, packets(c)), true, `${c.id}: honest run`);
+    assert.equal(judge(c, packets(c, { stepMs: 250 })), true, `${c.id}: honest run on a poor connection`);
+    assert.equal(judge(c, packets(c, { skip: 2 })), false, `${c.id}: missed a gate`);
+    assert.equal(judge(c, packets(c, { speed: 25 })), false, `${c.id}: speed hack`);
+    assert.equal(judge(c, packets(c), { claim: fastestPossibleMs(c) }), false, `${c.id}: claimed a better time than they ran`);
+    assert.equal(judge(c, packets(c), { begin: c.checks[1] }), false, `${c.id}: didn't start at the line`);
+    assert.equal(judge(c, c.checks.map((p, i) => [p, COUNTDOWN_MS + 100 * i])), false, `${c.id}: teleported between gates`);
+  }
+  const w = new RaceWitness();
+  assert.equal(w.finish(COURSES[0].id, 40_000, 40_000), false, "finish with no start");
+});
+
+test("race integrity: leaving the pad during the countdown is a false start", () => {
+  const c = COURSES[0];
+  const w = new RaceWitness();
+  w.begin(c.id, c.start, 0);
+  w.see({ x: c.start.x + 12, y: 0, z: c.start.z }, 1000);
+  assert.equal(w.course, null);
+});
+
+test("a watched time outranks a bigger claim nobody saw", () => {
+  const board = new RaceBoard();
+  const id = COURSES[0].id;
+  const floor = fastestPossibleMs(COURSES[0]);
+  board.record(id, "liar", "Liar", floor, false);
+  board.record(id, "ann", "Ann", 40_000, true);
+  assert.deepEqual(board.top(id).map((r) => r.name), ["Ann", "Liar"]);
+  assert.equal(board.record(id, "liar", "Liar", 45_000, true), true, "being seen replaces the claim");
+  assert.equal(board.record(id, "liar", "Liar", floor, false), false);
+});
+
+test("cavern rewards: one heart a day, and turning the clock back never pays twice", () => {
+  let t = NOON;
+  const p = new CavernPuzzle({ now: () => t });
+  assert.equal(p.canTakeHeart(undefined), false, "not while the gate is shut");
+  p.answer.forEach((n) => p.strike(n));
+  assert.equal(p.canTakeHeart(undefined), true);
+  const taken = p.day;
+  assert.equal(p.canTakeHeart(taken), false, "not twice in a day");
+  assert.equal(new CavernPuzzle({ now: () => t, saved: p.toJSON() }).canTakeHeart(taken), false, "not after a reload");
+  t -= 864e5;
+  const back = new CavernPuzzle({ now: () => t });
+  back.answer.forEach((n) => back.strike(n));
+  assert.equal(back.canTakeHeart(taken), false, "not by winding the clock back");
+  t += 2 * 864e5;
+  back.rollover();
+  back.answer.forEach((n) => back.strike(n));
+  assert.equal(back.canTakeHeart(taken), true, "but tomorrow is fine");
+});
+
+test("crystals and the vault only respond to people who are standing there", () => {
+  const spot = (c, dy = 0) => ({ ...at(c.x, c.z + 1.4), y: CAVERN_ORIGIN.y + dy });
+  CHIMES.forEach((c, note) => {
+    assert.equal(plausibleCavernAct({ k: "strike", note }, spot(c)), true);
+    assert.equal(plausibleCavernAct({ k: "strike", note }, { ...spot(c), y: 0.2 }), false, "from the street above");
+    assert.equal(plausibleCavernAct({ k: "strike", note }, spot(LADDER)), false, "from the ladder");
+  });
+  assert.equal(plausibleCavernAct({ k: "heart" }, spot(HEART)), true);
+  assert.equal(plausibleCavernAct({ k: "heart" }, spot(CHIMES[0])), false);
+  assert.equal(plausibleCavernAct({ k: "strike", note: 99 }, spot(CHIMES[0])), false);
+  assert.equal(plausibleCavernAct({ k: "strike", note: 0 }, undefined), false);
+});
+
+test("a late snapshot can catch you up but never wipe progress", () => {
+  const p = new CavernPuzzle({ now: () => NOON });
+  p.strike(p.answer[0]);
+  p.strike(p.answer[1]);
+  p.receive({ ...new CavernPuzzle({ now: () => NOON }).message("sync"), rev: 900, by: "z" });
+  assert.equal(p.progress.length, 2);
+});
+
+// ---------- Test/live isolation ----------
+
+test("test and live towns have different puzzles, and one's solution won't open the other", () => {
+  assert.equal(deploymentProfile(liveConfig).id, "live");
+  assert.equal(deploymentProfile(testConfig).id, "test");
+  assert.notEqual(townSalt(liveConfig), townSalt(testConfig));
+  let same = 0;
+  for (let d = 0; d < 40; d++) {
+    const now = () => NOON + d * 864e5;
+    const test = new CavernPuzzle({ now, town: townSalt(testConfig) });
+    const live = new CavernPuzzle({ now, town: townSalt(liveConfig) });
+    if (test.answer.join() === live.answer.join()) {
+      same++;
+      continue;
+    }
+    test.answer.forEach((n) => test.strike(n));
+    assert.equal(live.receive(test.message()), null);
+    assert.equal(live.open, false);
+  }
+  assert.ok(same <= 2, "only by coincidence");
+});
+
+test("each new feature can be switched off in config, and is on when unset", () => {
+  assert.equal(featureEnabled({}, "VOICE"), true);
+  assert.equal(featureEnabled(liveConfig, "CAVERN"), true);
+  assert.equal(featureEnabled({ FEATURES: { VOICE: false } }, "VOICE"), false);
 });

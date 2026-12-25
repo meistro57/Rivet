@@ -157,3 +157,37 @@ test env file (for example `~/.config/rivet-auth/test.env`, mode `0600`):
 Owner-controlled/manual steps: creating Discord apps/guild roles, DNS/tunnels,
 Pages deployments, signing key generation, service env provisioning, GitHub
 credential provisioning, and promotion to `main`/live.
+
+## Promoting v0.7.0
+
+> **Merging to `main` publishes the static site** wherever GitHub Pages deploys
+> from `main`. Treat the merge as the live client release.
+
+**Client.** No `config.js` change is needed. The cavern, races and voice are peer
+to peer and are on unless switched off. Older v0.6.0 tabs ignore the new messages,
+so ask people to reload.
+
+**Service.** The client works against the v0.6.0 service. Updating the service adds
+the Cloudflare rate-limit option and stops the needless world-store writes. A
+restart clears in-memory sessions, so everyone signs in again.
+
+1. Put the candidate on the isolated test site and service first, and run the
+   playtest below.
+2. If the live service sits behind a Cloudflare tunnel on the same machine, set
+   `TRUST_PROXY=cloudflare` in the live env file and keep `HOST=127.0.0.1`. If
+   `cloudflared` runs on another host or in its own container network, the header
+   is deliberately ignored and everyone keeps sharing one limit.
+3. Restart the service, then check `/ready` still reports profile `live`.
+
+**Playtest on real devices** (not covered by the automated run): a phone and a
+desktop in voice with real microphones, one person on mobile data, and one Discord
+sign-in through the real test application.
+
+**Rollback.** Switch off a single feature in `config.js` without reverting code:
+
+```js
+FEATURES: { CAVERN: true, RACES: true, VOICE: false },
+```
+
+To undo the whole release, revert the merge commit. No stored data changes format:
+v0.6.0 ignores the new keys in the browser save, and the world store is untouched.

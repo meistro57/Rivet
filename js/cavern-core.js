@@ -44,7 +44,10 @@ export const MURALS = Object.freeze([
 export const HEART = Object.freeze({ x: 0, z: -53 });
 export const LADDER = Object.freeze({ x: 0, z: 3.1 });
 export const ARRIVAL = Object.freeze({ x: 0, z: 0.6, yaw: Math.PI });
+export const LEDGER = Object.freeze({ x: -3.2, z: -0.6 }); // the town record, when the world service is on
 export const SEQUENCE_LENGTH = 5;
+/** How far from a crystal or the vault a peer may be and still have their action believed. */
+export const REACH_SLACK = 7;
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (a, b, v) => {
@@ -145,10 +148,13 @@ export function cavernPhysics(gateOpen = () => true) {
 
 export const cavernDay = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
-/** Same date, same answer, in every browser. No chime ever repeats back to back. */
-export function chimeSequence(day) {
+/**
+ * Same town and date, same answer, in every browser. No chime ever repeats back
+ * to back. Salted by town so the test town never gives away the live answer.
+ */
+export function chimeSequence(day, town = "") {
   let h = 0x811c9dc5;
-  for (const c of `rivet-cavern|${day}`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  for (const c of `rivet-cavern|${town}|${day}`) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
   const out = [];
   while (out.length < SEQUENCE_LENGTH) {
     h = (h + 0x6d2b79f5) >>> 0;
@@ -160,8 +166,8 @@ export function chimeSequence(day) {
   return out;
 }
 
-export function muralText(mural, day) {
-  const notes = chimeSequence(day).slice(mural.from, mural.to);
+export function muralText(mural, answer) {
+  const notes = answer.slice(mural.from, mural.to);
   const list = notes.map((n) => `${CHIMES[n].name} (${CHIMES[n].dots})`).join(", ");
   return `The ${mural.label} ${notes.length} chimes: ${list}`;
 }
@@ -175,15 +181,16 @@ const MAX_REV_JUMP = 5000;
  * notes. An open gate stays open for the rest of the (UTC) day.
  */
 export class CavernPuzzle {
-  constructor({ now = () => Date.now(), saved = null } = {}) {
+  constructor({ now = () => Date.now(), saved = null, town = "" } = {}) {
     this.now = now;
+    this.town = town;
     this.#fresh(cavernDay(now()));
     if (saved?.day === this.day && saved.open === true) this.#solve();
   }
 
   #fresh(day) {
     this.day = day;
-    this.answer = chimeSequence(day);
+    this.answer = chimeSequence(day, this.town);
     this.progress = [];
     this.rev = 0;
     this.by = "";
@@ -223,6 +230,15 @@ export class CavernPuzzle {
     return { k: kind, day: this.day, rev: this.rev, by: this.by, progress: [...this.progress], open: this.open, note };
   }
 
+  /**
+   * May this browser take the heart now? One per day, and only ever forward:
+   * winding the clock back can't reopen a day that has already paid out.
+   */
+  canTakeHeart(lastDay) {
+    this.rollover();
+    return this.open && !(typeof lastDay === "string" && DAY_PATTERN.test(lastDay) && lastDay >= this.day);
+  }
+
   /** Takes another player's state. Returns { note, solved, wrong } or null if it was nonsense. */
   receive(m) {
     this.rollover();
@@ -242,6 +258,8 @@ export class CavernPuzzle {
       solved = !this.open;
       this.#solve();
       this.rev = Math.max(this.rev, m.rev);
+    } else if (m.k === "sync" && m.progress.length < before) {
+      // A snapshot may catch us up but never undo what we've seen.
     } else if (!this.open && (m.rev > this.rev || (m.rev === this.rev && m.by > this.by))) {
       this.rev = m.rev;
       this.by = m.by;
@@ -255,11 +273,23 @@ export class CavernPuzzle {
   }
 }
 
+/**
+ * Could someone standing at `pos` really have done this? Keeps a peer from
+ * ringing crystals or claiming the vault from the other side of town.
+ */
+export function plausibleCavernAct(message, pos) {
+  if (!pos || !isUnderground(pos.y)) return false;
+  const at = message.k === "heart" ? HEART : CHIMES[message.note];
+  const p = toLocal(pos);
+  return Boolean(at) && Math.hypot(at.x - p.x, at.z - p.z) <= REACH_SLACK;
+}
+
 /** The nearest thing you can use down there, or null. `pos` is in world space. */
-export function cavernInteraction(pos, { open = false, taken = false } = {}) {
+export function cavernInteraction(pos, { open = false, taken = false, ledger = false } = {}) {
   const p = toLocal(pos);
   const near = (t, r) => Math.hypot(t.x - p.x, t.z - p.z) <= r;
   if (near(LADDER, 2)) return { kind: "ladder" };
+  if (ledger && near(LEDGER, 2)) return { kind: "ledger" };
   if (open && !taken && near(HEART, 2.4)) return { kind: "heart" };
   let best = null;
   let reach = 2.3;

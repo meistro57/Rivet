@@ -1,0 +1,35 @@
+PASS  Two browsers sign in through the auth service and meet over WebRTC
+PASS  The test deployment shows its TEST badge  [Experimental Laboratory — TEST]
+PASS  The world service is reachable from the game
+PASS  The hatch stays hidden until the scenario director triggers it
+PASS  After the trigger, both players can see the hatch
+PASS  Desktop (E) and phone (tap) both climb down
+PASS  The world service records both discoveries
+PASS  A forged crystal strike from across the cavern is ignored
+PASS  Taking turns on the crystals keeps both browsers in step and opens the vault
+PASS  The Heart Rivet is awarded once
+PASS  Asking again the same day gives nothing
+PASS  A second tab with stale memory gives nothing
+PASS  The other player is told about it once
+PASS  Reading both chalk marks completes the director's scenario and posts one notice
+PASS  The town record opens and shows the completed scenario
+PASS  Nothing has asked for a microphone so far
+PASS  Joining voice asks exactly once each
+PASS  In voice but not talking: no audio packets leave, nothing is heard  [packets 0, level 0]
+PASS  Holding V: packets flow and the other player hears it  [packets 103, level 1.030]
+PASS  The other player sees who is talking
+PASS  Letting go of V: packets stop and it goes silent  [packets 0, level 0.0000]
+PASS  Losing window focus while holding V also stops it
+PASS  36 metres away: silent  [0.0000]
+PASS  Someone put out of town stops receiving the microphone, though still connected  [level before 1.023, audio senders after 0]
+PASS  They find each other again without a reload
+PASS  Leaving voice releases the microphone
+PASS  A finish with no run behind it is only ever listed as unseen
+PASS  Everyone on the start pad goes together
+PASS  A real run is confirmed by the other browser, which watched it  [Alice 32619 ms]
+PASS  The runner's best is saved
+PASS  Ten minutes asleep doesn't sign you out
+PASS  No page errors in any browser
+PASS  config.js is untouched
+
+33 of 33 checks passed

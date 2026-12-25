@@ -1,6 +1,7 @@
 // filename: server/src/app.js
 // HTTP request handler for the Rivet Discord authentication service.
 
+import { cloudflareVisitor } from "./proxy.js";
 import {
   OAUTH_COOKIE_NAME,
   exchangeMessage,
@@ -224,8 +225,9 @@ export function createAuthService(config, deps = {}) {
 
   function clientIp(req) {
     if (config.trustProxy === "cloudflare") {
-      const visitor = req.headers["cf-connecting-ip"];
-      if (typeof visitor === "string" && visitor.trim()) return visitor.trim().slice(0, 128);
+      // Anyone can send this header, so it only counts from cloudflared itself,
+      // which connects over loopback. Everyone else is their own socket address.
+      return cloudflareVisitor(req.socket.remoteAddress, req.headers["cf-connecting-ip"]) ?? req.socket.remoteAddress ?? "unknown";
     } else if (config.trustProxy) {
       const forwarded = req.headers["x-forwarded-for"];
       if (typeof forwarded === "string" && forwarded.trim()) {

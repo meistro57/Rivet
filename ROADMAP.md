@@ -1,6 +1,6 @@
 # Rivet — Living Roadmap
 
-Updated **2026-12-25** · Released baseline **v0.5.0** on main · v0.6.0 integration candidate combines Mission 05, peer-to-peer football scoring and waypoint/expandable map workstreams (not merged/deployed)
+Updated **2026-12-25** · **v0.6.0** is merged to main (Mission 05, football scoring, waypoint map, collision and audio mixer) · **v0.7.0** is a release candidate in review (walkable Hidden Cavern, proximity voice, races, session and reconnect fixes)
 
 Rivet is a human-first shared town. People already meet, ride trains, chat and play on desktop and mobile. The next step is to give that town durable institutions, interactive attractions, weather and construction, then introduce clearly identified AI residents with bounded roles.
 
@@ -28,7 +28,8 @@ Targets below are planning proposals, not delivery dates or commitments. GitHub 
 | --- | --- | --- | --- |
 | Foundation | v0.4.1 — released | Browser multiplayer, Discord role gate, signed credentials, bot, presence/renewal repair, responsive graphics and diagnostics | [#1](https://github.com/meistro57/Rivet/issues/1), #2, #3, #4, #17, #18, #22 |
 | Circus test grounds | v0.5.0 — merged to main | Isolated test/live towns; reusable attractions, map navigation, Discord deep links, Grommet's Grooves, Rivet Works; external Hive/GitHub/test credentials still owner-supplied, integrations default inactive/draft | [#27](https://github.com/meistro57/Rivet/issues/27), #26, #23, #25 |
-| Town memory, football and waypoint map | v0.6.0 — integration candidate | Versioned per-town store outside web root; opt-in profiles, consent feedback journal, noticeboard; deterministic shared weather; protected test plot preview/place/remove/undo; hidden-cavern cartridge with director review/rollback/opt-out; peer-to-peer football scoring; camera-relative waypoint HUD and expandable town map; live destructive mutations disabled | #31, #34, #7, #16, #28, #30 |
+| Town memory, football and waypoint map | v0.6.0 — merged to main | Versioned per-town store outside web root; opt-in profiles, consent feedback journal, noticeboard; deterministic shared weather; protected test plot preview/place/remove/undo; hidden-cavern cartridge with director review/rollback/opt-out; peer-to-peer football scoring; camera-relative waypoint HUD and expandable town map; live destructive mutations disabled | #31, #34, #7, #16, #28, #30 |
+| Under the town | v0.7.0 — in review, not promoted | Walkable Hidden Cavern with a shared daily puzzle, opt-in push-to-talk proximity voice, three peer-witnessed races, sleep/reconnect fixes, Cloudflare-aware rate limits, per-feature off switches. Real-device and live-Discord playtests still to do | #30, #10, #8 |
 | Town memory and community (remaining) | Proposed next | Cross-device profile/leaderboard polish, activity/events, voice/text bridges, live promotion decisions | #5, #6, #7, #10, #16, #19 |
 | Embodied AI residents | After isolation and access review | Agent identity, world observation/actions, MCP gateway, one supervised agent then larger trials | [#14](https://github.com/meistro57/Rivet/issues/14) |
 | Living world | Staged after persistent world foundation | Shared weather, simulated damage and repair, construction plots, safe edits, test chaos events | [#28](https://github.com/meistro57/Rivet/issues/28) |
@@ -83,7 +84,7 @@ Future roles may include venue hosts, event organisers, repair crews, municipal 
 - [#6](https://github.com/meistro57/Rivet/issues/6): optional labeled local/bridged text for one configured Discord channel, prevent loops and unwanted mentions.
 - Proximity voice: **implemented in v0.7.0** as opt-in push-to-talk with per-person mute and distance fade, no recording. A TURN server is still needed for strict networks.
 - [#19](https://github.com/meistro57/Rivet/issues/19): football goals, score, celebration and shared reset.
-- Timed races: **implemented in v0.7.0** (Square Dash, Rooftop Run, Tower Climb; times are self-reported).
+- Timed races: **implemented in v0.7.0** (Square Dash, Rooftop Run, Tower Climb), with other players' browsers checking each run.
 - More activities: daily rivet hunt, tag, railway sightseeing and cooperative quests. Design mobile-friendly gameplay, validate scores or clearly label unverified results.
 - Town events/history: record public opt-in actions (building, repairs, town events, approved releases), with actor attribution and ability to undo edits; no private conversation in public event feed.
 

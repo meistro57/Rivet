@@ -8,6 +8,7 @@
 export const VOICE_NEAR = 4; // full volume within this many metres
 export const VOICE_FAR = 28; // silent beyond this
 const MAX_TALK_MS = 60_000; // a stuck key can't leave a mic open forever
+const RELINK_MS = 2_000; // each link renegotiates the call, so don't let a peer spam it
 
 /** 1 up close, 0 at VOICE_FAR, easing between. Height counts, so floors separate. */
 export function voiceGain(distance) {
@@ -120,13 +121,14 @@ export class ProximityVoice {
   receive(id, d) {
     if (!d || typeof d !== "object") return;
     const p = this.#peer(id);
-    p.on = d.on === true;
-    p.talking = p.on && d.talking === true;
-    p.talkedAt = this.now();
-    if (p.on) this.#link(id);
+    const on = d.on === true;
+    const talking = on && d.talking === true;
+    if (on === p.on && talking === p.talking) return; // nothing new: don't redraw for it
+    p.on = on;
+    p.talking = talking;
+    if (on) this.#link(id);
     else {
-      if (p.linked && this.mic) this.net?.removeStream(this.mic, [id]);
-      p.linked = false;
+      this.#unlink(id, p);
       this.#silence(p);
     }
     this.onChange();
@@ -135,8 +137,23 @@ export class ProximityVoice {
   #link(id) {
     const p = this.peers.get(id);
     if (!this.on || !p?.on || p.linked) return;
+    if (this.now() - (p.linkedAt ?? -Infinity) < RELINK_MS) return; // update() tries again
     p.linked = true;
-    this.net.addStream(this.mic, [id]);
+    p.linkedAt = this.now();
+    Promise.resolve(this.net.addStream(this.mic, [id])).then(() => this.#gate());
+  }
+
+  #unlink(id, p) {
+    if (p.linked && this.mic) this.net?.removeStream(this.mic, [id]);
+    p.linked = false;
+  }
+
+  /**
+   * Switching the track off already sends silence. This also stops the audio
+   * packets themselves, so nothing at all leaves while you aren't talking.
+   */
+  #gate() {
+    for (const track of this.mic?.getAudioTracks() ?? []) this.net?.setSending?.(track, this.talking);
   }
 
   receiveStream(id, stream) {
@@ -178,6 +195,9 @@ export class ProximityVoice {
   forget(id) {
     const p = this.peers.get(id);
     if (!p) return;
+    // They may have been put out (expired, revoked, refused) with the connection
+    // still up, so take our microphone away from them explicitly.
+    this.#unlink(id, p);
     this.#silence(p);
     this.peers.delete(id);
     this.onChange();
@@ -189,6 +209,7 @@ export class ProximityVoice {
     this.talking = talking;
     this.talkingSince = this.now();
     for (const track of this.mic?.getAudioTracks() ?? []) track.enabled = talking;
+    this.#gate();
     this.#announce();
     this.onChange();
   }
@@ -208,6 +229,7 @@ export class ProximityVoice {
     if (this.talking && this.now() - this.talkingSince > MAX_TALK_MS) this.setTalking(false);
     const ctx = this.getContext();
     for (const [id, p] of this.peers) {
+      if (p.on && !p.linked) this.#link(id);
       if (p.stream && !p.audio && p.on) this.#play(p);
       if (!p.audio) continue;
       const w = where(id);

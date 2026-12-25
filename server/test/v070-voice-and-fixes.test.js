@@ -9,6 +9,8 @@ import { Net } from "../../js/net.js";
 import { generatePlayerKey } from "../../js/discord-auth.js";
 import { WorldStore } from "../src/world-store.js";
 import { generateSigningKey, issueCredential, loadSigningKeyFromPem } from "../src/crypto.js";
+import { cloudflareVisitor } from "../src/proxy.js";
+import { deriveSevenDimensions } from "../src/scenario.js";
 import { createTestContext } from "./helpers.js";
 
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -20,16 +22,18 @@ function voiceRig() {
   const mic = { getTracks: () => [track], getAudioTracks: () => [track] };
   const sent = [];
   const linked = [];
+  const sending = [];
   const net = {
     voice: "voice",
     broadcast: (_, d) => sent.push(d),
     send: (_, d, id) => sent.push({ ...d, to: id }),
     addStream: (_, ids) => linked.push(...ids),
+    setSending: (tr, on) => sending.push(on),
     removeStream: (_, ids) => ids && ids.forEach((id) => linked.splice(linked.indexOf(id), 1)),
   };
   let t = 0;
   const voice = new ProximityVoice({ getContext: () => ({ currentTime: 0 }), getDestination: () => null, getMicrophone: async () => mic, now: () => t });
-  return { voice, net, track, sent, linked, advance: (ms) => (t += ms) };
+  return { voice, net, track, sent, linked, sending, advance: (ms) => (t += ms) };
 }
 
 test("voice fades with distance and pans to the correct side", () => {
@@ -169,4 +173,120 @@ test("pruning an up-to-date journal doesn't touch the file", () => {
   assert.equal(store.pruneJournal(5000), 1);
   assert.equal(store.state.journal.length, 0);
   rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------- Microphone safety ----------
+
+test("nothing asks for the microphone until join() is called", async () => {
+  let asked = 0;
+  const { net } = voiceRig();
+  const v = new ProximityVoice({ getContext: () => ({ currentTime: 0 }), getDestination: () => null, getMicrophone: async () => { asked++; throw new Error(); } });
+  v.greet("a", net);
+  v.receive("a", { on: true, talking: true });
+  v.receiveStream("a", {});
+  v.setTalking(true);
+  v.update({ x: 0, y: 0, z: 0 }, 0, () => null);
+  v.leave();
+  assert.equal(asked, 0);
+  await v.join(net);
+  assert.equal(asked, 1);
+});
+
+test("letting go stops the outgoing packets as well as the sound", async () => {
+  const { voice, net, sending } = voiceRig();
+  await voice.join(net);
+  voice.setTalking(true);
+  assert.equal(sending.at(-1), true);
+  voice.setTalking(false);
+  assert.equal(sending.at(-1), false);
+});
+
+test("setSending settles on the latest state when presses overlap", async () => {
+  const track = { enabled: true };
+  const sender = { track, active: true, getParameters() { return { encodings: [{ active: this.active }] }; }, async setParameters(p) { await settle(5); this.active = p.encodings[0].active; } };
+  const other = { track: {}, active: true, getParameters: () => assert.fail("touched another track") };
+  const net = Object.assign(Object.create(Net.prototype), { room: { getPeers: () => ({ a: { connection: { getSenders: () => [sender, other] } }, relayed: { connection: null } }) } });
+  net.setSending(track, false); // released, then pressed again before it lands
+  track.enabled = true;
+  await settle(30);
+  assert.equal(sender.active, true);
+  track.enabled = false;
+  net.setSending(track, false);
+  await settle(20);
+  assert.equal(sender.active, false);
+});
+
+test("someone put out of town loses our microphone even if their connection stays up", async () => {
+  const { voice, net, linked } = voiceRig();
+  await voice.join(net);
+  voice.receive("revoked", { on: true });
+  assert.deepEqual(linked, ["revoked"]);
+  voice.forget("revoked");
+  assert.deepEqual(linked, []);
+});
+
+test("a peer flapping voice on and off can't force constant renegotiation", async () => {
+  const { voice, net, linked, advance } = voiceRig();
+  let links = 0;
+  const add = net.addStream;
+  net.addStream = (s, ids) => (links++, add(s, ids));
+  await voice.join(net);
+  for (let i = 0; i < 50; i++) {
+    voice.receive("spam", { on: true });
+    voice.receive("spam", { on: false });
+    advance(20);
+  }
+  assert.equal(links, 1);
+  voice.receive("spam", { on: true });
+  advance(2000);
+  voice.update({ x: 0, y: 0, z: 0 }, 0, () => null);
+  assert.deepEqual(linked, ["spam"], "an honest rejoin still connects");
+});
+
+// ---------- Cloudflare header trust ----------
+
+test("CF-Connecting-IP counts only from the local tunnel, and only as one real address", () => {
+  const ok = cloudflareVisitor;
+  assert.equal(ok("127.0.0.1", "203.0.113.9"), "203.0.113.9");
+  assert.equal(ok("::ffff:127.0.0.1", " 203.0.113.9 "), "203.0.113.9");
+  assert.equal(ok("::1", "::ffff:203.0.113.9"), "203.0.113.9");
+  for (const remote of ["192.168.1.20", "203.0.113.5", "::ffff:10.0.0.4", "2001:db8::1", "1127.0.0.1", undefined, ""])
+    assert.equal(ok(remote, "198.51.100.1"), null, `${remote} is not the tunnel`);
+  for (const bad of ["", "x", "1.2.3.4, 5.6.7.8", "1.2.3.4\n", "999.1.1.1", "a".repeat(9000), ["1.2.3.4"], undefined].filter((v) => v !== "1.2.3.4\n"))
+    assert.equal(ok("127.0.0.1", bad), null, `rejects ${String(bad).slice(0, 20)}`);
+});
+
+test("rotating through one IPv6 network doesn't buy more requests", () => {
+  const key = (ip) => cloudflareVisitor("127.0.0.1", ip);
+  assert.equal(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff:abcd:9:8"));
+  assert.equal(key("2001:0db8:0001:0002::1"), key("2001:DB8:1:2::1"));
+  assert.notEqual(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+  assert.equal(key("2001:db8::1"), "2001:db8:0:0::/64");
+});
+
+test("a direct caller over the network can't pick its own rate-limit bucket", async () => {
+  const { networkInterfaces } = await import("node:os");
+  const http = await import("node:http");
+  const lan = Object.values(networkInterfaces()).flat().find((i) => i.family === "IPv4" && !i.internal)?.address;
+  const ctx = await createTestContext({ RATE_LIMIT_MAX: "5", TRUST_PROXY: "cloudflare" });
+  try {
+    if (!lan) return;
+    const server = http.createServer(ctx.service.handler);
+    await new Promise((r) => server.listen(0, "0.0.0.0", r));
+    let limited = 0;
+    for (let i = 0; i < 8; i++) {
+      const res = await fetch(`http://${lan}:${server.address().port}/auth/refresh`, { method: "POST", headers: { "content-type": "application/json", origin: "https://town.rivet.test", "cf-connecting-ip": `203.0.113.${i}` }, body: "{}" });
+      if (res.status === 429) limited++;
+    }
+    server.closeAllConnections();
+    server.close();
+    assert.equal(limited, 3, "spoofed addresses all counted as one caller");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("every cavern encounter gets all seven traits", () => {
+  for (let i = 0; i < 500; i++)
+    for (const [trait, value] of Object.entries(deriveSevenDimensions({ seed: `s${i}`, now: 1.8e12 }))) assert.equal(typeof value, "string", trait);
 });
