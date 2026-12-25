@@ -5,7 +5,8 @@
 
   [Enter the town](https://meistro57.github.io/Rivet/) ·
   [Report an issue](https://github.com/meistro57/Rivet/issues) ·
-  [Town configuration](config.js)
+  [Town configuration](config.js) ·
+  [Living roadmap](ROADMAP.md)
 
   ![Platform: browser](https://img.shields.io/badge/platform-browser-315546?style=flat-square)
   ![Multiplayer: WebRTC](https://img.shields.io/badge/multiplayer-WebRTC-315546?style=flat-square)
