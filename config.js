@@ -48,4 +48,7 @@ export default {
     ISSUER_PUBLIC_KEY: "_-LtdIKdIE26jWrqVl5t5T9_ndDQ_3jAL0-MoGNCq7s", // pinned raw Ed25519 public key (base64url)
     RETURN_URL: "https://meistro57.github.io/Rivet/", // exact public URL of this page, registered with the auth service
   },
+
+  // Owner-approved v0.7.0 live features. Voice still requires each player's opt-in.
+  FEATURES: { CAVERN: true, RACES: true, VOICE: true },
 };
