@@ -34,6 +34,10 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Shared 20-minute day/night cycle | Desktop and mobile controls |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 
+## Version and changelog
+
+Click the version button beneath the town name in the in-game header to open the release notes. Maintainers: add each new release at the top of [`js/releases.js`](js/releases.js); the header and flyout update from the same source.
+
 ## Getting started
 
 ### Visit an existing town
