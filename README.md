@@ -35,6 +35,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Shared 20-minute day/night cycle | Desktop and mobile controls |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
+| Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
 
 ## Version and changelog
 
@@ -138,6 +139,7 @@ Each browser checks a new peer's pass before exchanging town data with that peer
 | `ENVIRONMENT` | `live` | Set `test` (or `development`) for an isolated Experimental Laboratory deployment; shows a TEST badge |
 | `HIVE_LIBRARY` | Disabled | Optional Grommet's Grooves Hive catalog/media settings (see `docs/grommets-grooves.md`); silent fixtures when off |
 | `WORKS` | Disabled | Optional Rivet Works live GitHub submission setting (see `docs/rivet-works.md`); draft-only when off |
+| `WORLD` | Disabled | Optional Mission 05 durable world memory UI (requires test service `WORLD_STATE_ENABLED`; see `docs/world-state.md`) |
 
 See [config.js](config.js) for the settings. Anything written there is public.
 
@@ -178,6 +180,22 @@ rollback, promotion and playtest checklists are in
 [`docs/rivet-works.md`](docs/rivet-works.md) and
 [`docs/mission04-playtest.md`](docs/mission04-playtest.md).
 
+### Mission 05 — durable world, profiles, weather, test plot and hidden cavern
+
+Version 0.6.0 adds the first durable server-authoritative vertical slices behind
+optional `WORLD_STATE_ENABLED` server config (disabled by default; live
+`config.js` unchanged): a versioned atomic per-town store outside the static
+root, opt-in cross-device resident profiles and privacy/export/delete controls,
+an explicit consent-based private feedback journal, a curated fictional
+noticeboard, deterministic seeded shared weather with reduced-flash
+accessibility, a protected Experimental Test Plot with approved-kit preview/
+place/remove/undo and operator rollback, and the first authored hidden-cavern
+surprise scenario with opt-out and director controls. Town Hall and the Test
+Plot are new map/POI destinations with kiosk UIs. Construction/scenario
+mutations are refused on the live profile by default; see
+[`docs/world-state.md`](docs/world-state.md) and
+[`docs/mission05-playtest.md`](docs/mission05-playtest.md).
+
 ### Graphics settings and diagnostics
 
 Open **You** in town to choose persisted **Auto**, **Low**, **Medium** or **High** graphics quality and toggle the optional performance diagnostics overlay (FPS, draw calls, triangles, render scale and active preset). Auto adapts resolution within bounded hysteresis and recovers when frames improve; Low lowers shadow-map cost first, while High keeps the full visual detail.
@@ -201,6 +219,8 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/hive-library.js`](js/hive-library.js) | Authorized Hive catalog client and clearly marked silent fixtures |
 | [`js/works-kiosk.js`](js/works-kiosk.js) / [`js/works-submission.js`](js/works-submission.js) | Rivet Works UI, preview/validation and proof digest helpers |
 | [`js/shared-playback.js`](js/shared-playback.js) / [`js/environment.js`](js/environment.js) | Metadata-only shop playback state and deployment profile helpers |
+| [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |
+| [`js/world-kiosk.js`](js/world-kiosk.js) / [`js/scenario-client.js`](js/scenario-client.js) | Town Hall, Test Plot and hidden-cavern UI views |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
@@ -213,6 +233,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) + [`docs/discord-bot.md`](docs/discord-bot.md) | Self-hosted Discord authentication, bot gateway, live presence and browser/peer contract |
 | [`docs/deployment-profiles.md`](docs/deployment-profiles.md) + [`docs/mission04-playtest.md`](docs/mission04-playtest.md) | Isolated Experimental Laboratory profile setup, rollback, promotion and playtest checklist |
 | [`docs/grommets-grooves.md`](docs/grommets-grooves.md) + [`docs/rivet-works.md`](docs/rivet-works.md) | Hive music adapter/spatial audio and GitHub Works integration contracts |
+| [`docs/world-state.md`](docs/world-state.md) + [`docs/mission05-playtest.md`](docs/mission05-playtest.md) | Durable store/API contracts, operator CLI, weather/plot/scenario setup and rollback |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 

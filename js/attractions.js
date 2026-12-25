@@ -2,6 +2,8 @@
 // Stable world attraction registry and non-teleporting waypoint logic shared
 // by map pins, proximity prompts, kiosk routing and Discord deep links.
 
+import { CONSTRUCTION_PLOT } from "./plot.js";
+
 export const ATTRACTIONS = Object.freeze([
   Object.freeze({
     id: "grommet-grooves",
@@ -30,6 +32,34 @@ export const ATTRACTIONS = Object.freeze([
     signY: 4.75,
     promptRadius: 3.2,
     arrivalRadius: 2.6,
+  }),
+  Object.freeze({
+    id: "town-hall",
+    name: "Town Hall",
+    purpose: "Noticeboard, consented feedback journal and resident profile controls.",
+    kind: "community",
+    color: "#2f6f5c",
+    entrance: Object.freeze({ x: 11.3, y: 0.15, z: -35.5 }),
+    front: Object.freeze({ x: 11.3, z: -38.42 }),
+    speaker: Object.freeze({ x: 11.3, y: 4.05, z: -38.28 }),
+    facing: 0,
+    signY: 4.75,
+    promptRadius: 3.4,
+    arrivalRadius: 2.6,
+  }),
+  Object.freeze({
+    id: "test-plot",
+    name: "Experimental Test Plot",
+    purpose: "Build with the approved kit on a protected experimental plot.",
+    kind: "plot",
+    color: "#a8523c",
+    entrance: Object.freeze({ x: CONSTRUCTION_PLOT.center.x, y: 0.15, z: CONSTRUCTION_PLOT.center.z + 5.2 }),
+    front: Object.freeze({ x: CONSTRUCTION_PLOT.center.x, z: CONSTRUCTION_PLOT.center.z + 4.4 }),
+    speaker: Object.freeze({ x: CONSTRUCTION_PLOT.center.x, y: 2.2, z: CONSTRUCTION_PLOT.center.z + 4.4 }),
+    facing: 0,
+    signY: 2.7,
+    promptRadius: 3.6,
+    arrivalRadius: 2.8,
   }),
 ]);
 

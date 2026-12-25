@@ -491,6 +491,7 @@ validated to exclude it; tickets/nonces/ids/tokens are base64url).
 | Presence detail read (Mission 03) | `rivet-auth-v1\|presence-list\|<aud>\|<jti>\|<issuedAt>` |
 | Hive catalog read (Mission 04) | `rivet-auth-v1\|hive-catalog\|<aud>\|<jti>\|<issuedAt>` |
 | Works issue submission (Mission 04) | `rivet-auth-v1\|works-submit\|<aud>\|<jti>\|<issuedAt>\|<idempotencyKey>\|<submissionDigest>` |
+| Durable world action (Mission 05) | `rivet-auth-v1\|world\|<aud>\|<jti>\|<issuedAt>\|<action>\|<payloadDigest>` |
 
 For the peer handshake, the verifying peer sends a fresh random base64url
 `nonce` (at least 16 bytes) tied to the connection/hello exchange. The prover

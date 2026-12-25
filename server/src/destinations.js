@@ -14,6 +14,16 @@ export const RIVET_DESTINATIONS = Object.freeze([
     name: "Rivet Works",
     purpose: "Browse Rivet issues and submit a reviewed bug report or feature idea.",
   }),
+  Object.freeze({
+    id: "town-hall",
+    name: "Town Hall",
+    purpose: "Read noticeboard updates, send consented feedback, and manage your resident profile.",
+  }),
+  Object.freeze({
+    id: "test-plot",
+    name: "Experimental Test Plot",
+    purpose: "Preview and place approved modular pieces on the protected test plot.",
+  }),
 ]);
 
 export const RIVET_DESTINATION_IDS = Object.freeze(

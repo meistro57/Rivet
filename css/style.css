@@ -266,3 +266,20 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .kiosk-head h2 { font-size: 26px; }
   .track-list li, .issue-list li { flex-wrap: wrap; }
 }
+
+/* ---------- Mission 05: shared weather, test plot and world kiosks ---------- */
+#hud { z-index: 3; }
+#weather { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none !important; z-index: 0; }
+#weather.weather-fog { background: radial-gradient(circle at 50% 40%, #dfe8ea33, #aab8bd66); }
+#weather.weather-cloud { background: linear-gradient(#aebbc555, #7f8f9955); }
+#lightning { position: fixed; inset: 0; background: #ffffff; opacity: 0; pointer-events: none !important; z-index: 1; transition: opacity 70ms linear; }
+.plot-grid { display: grid; grid-template-columns: repeat(5, minmax(44px, 1fr)); gap: 4px; background: #d9c89d; padding: 5px; border-radius: 6px; }
+.plot-cell { min-height: 58px; border: 2px solid #c9b98f; border-radius: 4px; background: #fffaf0; display: grid; place-items: center; gap: 2px; padding: 3px; font-size: 11px; touch-action: manipulation; }
+.plot-cell:hover { border-color: var(--enamel); }
+.plot-cell.occupied { background: #e7d7b5; }
+.plot-cell.selected { border-color: var(--signal); box-shadow: 0 0 0 2px #c23f1844; }
+.plot-coord { font-weight: 700; color: var(--ink-2); }
+.plot-piece { color: var(--ink); font-weight: 600; line-height: 1.1; }
+.world-hall .issue-list li span, .test-plot .issue-list li span { overflow-wrap: anywhere; }
+.world-hall .works-pane, .test-plot .works-pane { display: grid; gap: 10px; }
+.world-hall .kiosk-body, .test-plot .kiosk-body { gap: 12px; }

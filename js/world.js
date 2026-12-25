@@ -10,6 +10,7 @@ import * as T from "../vendor/three.js";
 import { Physics } from "./physics.js";
 import { track, turn, trackDistance, LOOP, DECK, RAIL } from "./train.js";
 import { ATTRACTIONS } from "./attractions.js";
+import { CAVERN_HATCH, CONSTRUCTION_PLOT, cellCenter } from "./plot.js";
 
 export const EDGE = 128; // how far you can walk from the middle
 export const CHUNK_SIZE = 64; // static mesh chunk size for frustum culling
@@ -71,6 +72,7 @@ export class World {
     this.#square();
     for (let k = 0; k < 4; k++) this.#shops(k);
     this.#attractions();
+    this.#testPlot();
     this.#railway();
     this.#station(0);
     this.#station(2);
@@ -344,6 +346,7 @@ export class World {
 
   #attractions() {
     for (const attraction of ATTRACTIONS) {
+      if (attraction.kind === "plot") continue;
       const front = attraction.front;
       const out = front.z - Math.sign(front.z || 1) * 0.2;
       this.#box(front.x, attraction.signY - 0.45, out, 6.4, 0.9, 0.16, 0x24312f, { solid: false });
@@ -364,8 +367,77 @@ export class World {
       const standZ = attraction.entrance.z;
       this.#box(standX, 0.15, standZ, 0.82, 1.05, 0.48, 0x24312f, { solid: false });
       this.#box(standX, 1.2, standZ, 0.92, 0.12, 0.58, 0xe6a92f, { solid: false });
-      this.#box(standX, 1.32, standZ, 0.62, 0.42, 0.38, attraction.color === "#c8452c" ? 0xc8452c : 0x31597a, { solid: false });
+      this.#box(standX, 1.32, standZ, 0.62, 0.42, 0.38, parseInt(attraction.color.slice(1), 16) || 0x31597a, { solid: false });
     }
+  }
+
+  #testPlot() {
+    const center = CONSTRUCTION_PLOT.center;
+    const span = CONSTRUCTION_PLOT.cellsX * CONSTRUCTION_PLOT.cellSize + 0.6;
+    this.#box(center.x, 0.15, center.z, span, 0.12, span, 0x9a9484);
+    const half = span / 2 - 0.25;
+    for (const [dx, dz] of [
+      [-half, -half], [half, -half], [-half, half], [half, half],
+      [0, -half], [0, half], [-half, 0], [half, 0],
+    ]) {
+      this.#box(center.x + dx, 0.27, center.z + dz, 0.18, 0.75, 0.18, 0x6b4a30, { solid: false });
+    }
+    for (const s of [-1, 1]) {
+      this.#box(center.x + s * half, 0.95, center.z, 0.12, 0.12, span - 0.6, 0x6b4a30, { solid: false });
+      this.#box(center.x, 0.95, center.z + s * half, span - 0.6, 0.12, 0.12, 0x6b4a30, { solid: false });
+    }
+    this.#box(center.x, 2.25, center.z + 4.45, 4.8, 0.82, 0.16, 0x24312f, { solid: false });
+    this.signs.push({
+      text: "Experimental Test Plot",
+      x: center.x,
+      y: 2.66,
+      z: center.z + 4.55,
+      w: 4.4,
+      yaw: 0,
+    });
+    this.#box(center.x + 4.6, 0.15, center.z + 3.4, 0.82, 1.05, 0.48, 0x24312f, { solid: false });
+    this.#box(center.x + 4.6, 1.2, center.z + 3.4, 0.92, 0.12, 0.58, 0xe6a92f, { solid: false });
+
+    this.cubeGeometry = new T.BoxGeometry(1, 1, 1);
+    this.constructionMaterials = new Map();
+    this.constructionGroup = new T.Group();
+    this.constructionGroup.name = "construction";
+    this.scene.add(this.constructionGroup);
+    this.constructionPreview = null;
+    this.previewMaterial = new T.MeshStandardMaterial({
+      color: 0x6fd3ff,
+      transparent: true,
+      opacity: 0.45,
+      roughness: 0.5,
+      depthWrite: false,
+    });
+
+    const hatch = new T.Group();
+    hatch.name = "hidden-cavern-hatch";
+    const recess = new T.Mesh(
+      new T.BoxGeometry(1.15, 0.08, 1.15),
+      new T.MeshBasicMaterial({ color: 0x0a1014 }),
+    );
+    recess.position.y = CONSTRUCTION_PLOT.baseY + 0.06;
+    const frameMat = new T.MeshStandardMaterial({ color: 0x6b4a30, roughness: 0.85 });
+    const frameParts = [];
+    for (const [w, d, x, z] of [
+      [1.3, 0.12, 0, 0.62], [1.3, 0.12, 0, -0.62], [0.12, 1.3, 0.62, 0], [0.12, 1.3, -0.62, 0],
+    ]) {
+      const rail = new T.Mesh(new T.BoxGeometry(w, 0.16, d), frameMat);
+      rail.position.set(x, CONSTRUCTION_PLOT.baseY + 0.2, z);
+      frameParts.push(rail);
+    }
+    const glow = new T.Mesh(
+      new T.BoxGeometry(1.02, 0.03, 1.02),
+      new T.MeshBasicMaterial({ color: 0xe6a92f, transparent: true, opacity: 0.45 }),
+    );
+    glow.position.y = CONSTRUCTION_PLOT.baseY + 0.12;
+    hatch.add(recess, ...frameParts, glow);
+    hatch.position.set(CAVERN_HATCH.x, 0, CAVERN_HATCH.z);
+    hatch.visible = false;
+    this.hatch = hatch;
+    this.scene.add(hatch);
   }
 
   /** Side-of-town rectangle as the arguments Physics.box takes. */
@@ -859,6 +931,66 @@ export class World {
     this.snow = pts;
     this.snowCount = count;
     this.scene.add(pts);
+  }
+
+  #constructionMesh(primitive, color, material = null, ghost = false) {
+    const def = CONSTRUCTION_PLOT.primitives[primitive];
+    if (!def) return null;
+    let mat = material;
+    if (!mat && ghost) mat = this.previewMaterial;
+    if (!mat) {
+      mat = this.constructionMaterials.get(color);
+      if (!mat) {
+        mat = new T.MeshStandardMaterial({ color: new T.Color(color), roughness: 0.8 });
+        this.constructionMaterials.set(color, mat);
+      }
+    }
+    const mesh = new T.Mesh(this.cubeGeometry, mat);
+    mesh.scale.set(def.w, def.h, def.d);
+    mesh.castShadow = !ghost;
+    mesh.receiveShadow = !ghost;
+    return mesh;
+  }
+
+  setConstructionObjects(objects = []) {
+    if (!this.constructionGroup) return;
+    for (const child of [...this.constructionGroup.children]) this.constructionGroup.remove(child);
+    for (const object of objects ?? []) {
+      const def = CONSTRUCTION_PLOT.primitives[object.primitive];
+      if (!def) continue;
+      const mesh = this.#constructionMesh(object.primitive, def.color);
+      if (!mesh) continue;
+      const cell = cellCenter(object.cellX, object.cellZ);
+      mesh.position.set(cell.x, CONSTRUCTION_PLOT.baseY + def.h / 2, cell.z);
+      mesh.rotation.y = (Number(object.rotation) * Math.PI) / 180;
+      mesh.userData.objectId = object.id;
+      this.constructionGroup.add(mesh);
+    }
+  }
+
+  setConstructionPreview(preview = null) {
+    if (!this.constructionPreview) {
+      this.constructionPreview = new T.Mesh(this.cubeGeometry, this.previewMaterial);
+      this.scene.add(this.constructionPreview);
+    }
+    if (!preview) {
+      this.constructionPreview.visible = false;
+      return;
+    }
+    const def = CONSTRUCTION_PLOT.primitives[preview.primitive];
+    if (!def) {
+      this.constructionPreview.visible = false;
+      return;
+    }
+    const cell = cellCenter(preview.cellX, preview.cellZ);
+    this.constructionPreview.visible = true;
+    this.constructionPreview.scale.set(def.w, def.h, def.d);
+    this.constructionPreview.position.set(cell.x, CONSTRUCTION_PLOT.baseY + def.h / 2, cell.z);
+    this.constructionPreview.rotation.y = (Number(preview.rotation) * Math.PI) / 180;
+  }
+
+  setHatchVisible(visible) {
+    if (this.hatch) this.hatch.visible = visible === true;
   }
 
   /** Apply device-quality controls without changing world geometry or physics. */
