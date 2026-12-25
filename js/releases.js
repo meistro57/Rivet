@@ -2,6 +2,19 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.5.0",
+    date: "2026-12-25",
+    title: "Meistro's Circus — test town and storefront kiosks",
+    changes: [
+      "Added explicit test/live deployment profiles with a TEST HUD badge, isolated config example, server profile reporting, cross-profile isolation tests and test-only local reset controls; live config remains unchanged.",
+      "Added a reusable attraction registry with storefront signs/speakers, map pins, Places list, waypoint directions, arrival/cancel, E/tap proximity prompts, an accessible focus-trapped kiosk modal and #poi deep links.",
+      "Added Discord /rivet map and /rivet goto commands returning allowlisted destination deep links that still require guild, role and sign-in checks.",
+      "Added Grommet's Grooves: authorized Hive catalog adapter with resident proof, brief cache, media-origin allowlist, touch-friendly browse/search/playback, opt-in gesture-unlocked spatial storefront audio with smooth 3 m to 30 m fade, persistent mini-player, shared metadata-only shop playback with cooldowns/sync/conflict handling and cleanup; disabled mode uses clearly marked silent fixtures.",
+      "Added Rivet Works: open issue browse/search, preview-and-consent bug/feature/feedback reports with optional diagnostics and attribution, server-side narrowly scoped GitHub issue submission with proof, validation, mention/markup protection, rate limits, idempotency, duplicate suppression, safe audit logs and draft fallback.",
+      "Added deployment, Hive and Works setup docs, owner playtest checklist and comprehensive Mission 04 regression tests while preserving v0.4.1 auth, presence and invite behavior.",
+    ],
+  },
+  {
     version: "0.4.1",
     date: "2026-12-24",
     title: "Presence health and recovery hotfix",

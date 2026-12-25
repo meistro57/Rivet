@@ -17,6 +17,23 @@ export function startSound(startMuted) {
 }
 export const setMuted = (m) => (muted = m);
 
+/** Shared WebAudio context for spatial kiosk audio; created on entry gesture. */
+export function audioContext() {
+  return ctx ?? null;
+}
+
+export async function unlockAudio() {
+  if (!ctx) return null;
+  if (ctx.state === "suspended") {
+    try {
+      await ctx.resume();
+    } catch {
+      /* the next explicit gesture can try again */
+    }
+  }
+  return ctx;
+}
+
 function tone(freq, at, length, type = "sine", gain = 0.3, slide = 1) {
   const o = ctx.createOscillator();
   const g = ctx.createGain();

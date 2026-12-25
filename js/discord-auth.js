@@ -91,6 +91,28 @@ export function presenceListMessage(audience, credentialId, issuedAt) {
   return [PROOF_PREFIX, "presence-list", audience, credentialId, issuedAt].join("|");
 }
 
+export function hiveCatalogMessage(audience, credentialId, issuedAt) {
+  return [PROOF_PREFIX, "hive-catalog", audience, credentialId, issuedAt].join("|");
+}
+
+export function worksSubmitMessage(
+  audience,
+  credentialId,
+  issuedAt,
+  idempotencyKey,
+  submissionDigest,
+) {
+  return [
+    PROOF_PREFIX,
+    "works-submit",
+    audience,
+    credentialId,
+    issuedAt,
+    idempotencyKey,
+    submissionDigest,
+  ].join("|");
+}
+
 async function signText(secret, message) {
   try {
     return b64(await signAsync(enc.encode(message), unb64(secret)));
@@ -120,6 +142,22 @@ export const signPresenceDisconnect = (secret, audience, credentialId, presenceI
 
 export const signPresenceList = (secret, audience, credentialId, issuedAt) =>
   signText(secret, presenceListMessage(audience, credentialId, issuedAt));
+
+export const signHiveCatalogProof = (secret, audience, credentialId, issuedAt) =>
+  signText(secret, hiveCatalogMessage(audience, credentialId, issuedAt));
+
+export const signWorksSubmitProof = (
+  secret,
+  audience,
+  credentialId,
+  issuedAt,
+  idempotencyKey,
+  submissionDigest,
+) =>
+  signText(
+    secret,
+    worksSubmitMessage(audience, credentialId, issuedAt, idempotencyKey, submissionDigest),
+  );
 
 export async function verifyPlayerProof(publicKey, message, signature) {
   try {
@@ -548,6 +586,108 @@ export async function listPresence({
   return data;
 }
 
+export async function fetchHiveCatalog({
+  auth,
+  secret,
+  credential,
+  credentialId,
+  query = "",
+  page = 1,
+  pageSize = 12,
+  sort = "newest",
+  force = false,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+  now = Date.now(),
+}) {
+  if (typeof credential !== "string" || !credential) throw new AuthClientError("invalid_credential");
+  if (typeof credentialId !== "string" || !credentialId) throw new AuthClientError("invalid_credential");
+  const issuedAt = Math.trunc(now);
+  const signature = await signHiveCatalogProof(secret, auth.AUDIENCE, credentialId, issuedAt);
+  const data = await requestJson(`${authBase(auth)}/hive/catalog`, {
+    method: "POST",
+    body: {
+      credential,
+      issuedAt,
+      signature,
+      query: String(query ?? "").slice(0, 80),
+      page: Number.isInteger(page) ? page : 1,
+      pageSize: Number.isInteger(pageSize) ? pageSize : 12,
+      sort: sort === "title" ? "title" : "newest",
+      force: force === true,
+    },
+    fetchImpl,
+    timeoutMs,
+  });
+  if (data.ok !== true || !Array.isArray(data.releases)) {
+    throw new AuthClientError("bad_response");
+  }
+  return data;
+}
+
+export async function listWorksIssues({
+  auth,
+  query = "",
+  limit = 10,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+}) {
+  const url = new URL(`${authBase(auth)}/works/issues`);
+  if (query) url.searchParams.set("query", String(query).slice(0, 80));
+  url.searchParams.set("limit", String(Math.max(1, Math.min(20, limit))));
+  const data = await requestJson(url.toString(), { fetchImpl, timeoutMs });
+  if (data.ok !== true || !Array.isArray(data.issues)) {
+    throw new AuthClientError("bad_response");
+  }
+  return data;
+}
+
+export async function submitWorksIssue({
+  auth,
+  secret,
+  credential,
+  credentialId,
+  submission,
+  idempotencyKey,
+  submissionDigest,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 8000,
+  now = Date.now(),
+}) {
+  if (typeof credential !== "string" || !credential) throw new AuthClientError("invalid_credential");
+  if (typeof credentialId !== "string" || !credentialId) throw new AuthClientError("invalid_credential");
+  if (typeof idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(idempotencyKey)) {
+    throw new AuthClientError("invalid_idempotency_key");
+  }
+  if (typeof submissionDigest !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(submissionDigest)) {
+    throw new AuthClientError("invalid_submission");
+  }
+  const issuedAt = Math.trunc(now);
+  const signature = await signWorksSubmitProof(
+    secret,
+    auth.AUDIENCE,
+    credentialId,
+    issuedAt,
+    idempotencyKey,
+    submissionDigest,
+  );
+  const data = await requestJson(`${authBase(auth)}/works/issues`, {
+    method: "POST",
+    body: { credential, issuedAt, signature, idempotencyKey, submissionDigest, submission },
+    fetchImpl,
+    timeoutMs,
+  });
+  if (
+    data.ok !== true ||
+    !data.issue ||
+    !Number.isInteger(data.issue.number) ||
+    typeof data.issue.htmlUrl !== "string"
+  ) {
+    throw new AuthClientError("bad_response");
+  }
+  return data;
+}
+
 export function credentialNeedsRefresh(payload, now = Date.now(), marginMs = 60_000) {
   return !payload || payload.exp * 1000 - marginMs <= now;
 }
@@ -575,6 +715,19 @@ export function describeAuthError(code) {
       wrong_audience: "That credential is for a different town.",
       wrong_issuer: "That credential came from a different sign-in service.",
       bad_response: "The sign-in service returned an unexpected response. Try again.",
+      library_disabled: "Grommet's Hive library integration is disabled.",
+      library_unavailable: "Grommet's Hive library is unavailable right now.",
+      invalid_catalog: "The Hive library returned a catalog Rivet could not read.",
+      works_disabled: "Rivet Works is disabled on this deployment.",
+      works_not_configured: "Issue submission is not configured yet.",
+      duplicate_submission: "That report was just submitted. Wait a moment or change it.",
+      idempotency_conflict: "That submission changed. Preview it again.",
+      github_unavailable: "GitHub is unavailable right now. Nothing was submitted.",
+      github_auth_failed: "GitHub authorization failed. Nothing was submitted.",
+      github_rate_limited: "GitHub is rate-limiting requests. Wait a moment.",
+      github_rejected: "GitHub rejected the report. Check the fields.",
+      invalid_submission: "The report was not valid. Preview it again.",
+      invalid_idempotency_key: "The report attempt was invalid. Preview it again.",
     }[code] ?? `Sign-in failed (${code || "unknown error"}). Try again.`
   );
 }

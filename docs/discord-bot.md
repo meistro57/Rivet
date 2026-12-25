@@ -93,8 +93,8 @@ same `DISCORD_*` variables are already exported in the environment.)
 
 The script uses `loadConfig` (same validation as the service) and requires
 `DISCORD_BOT_TOKEN`. It registers the single guild command `/rivet` with the
-subcommands `enter`, `who`, `profile`, and `invite`. It never registers global
-commands and never prints the bot token.
+subcommands `enter`, `who`, `profile`, `invite`, `map`, and `goto`. It never
+registers global commands and never prints the bot token.
 
 ## Slash commands
 
@@ -107,6 +107,8 @@ hold the configured Rivet role. All replies are ephemeral.
 | `/rivet who` | Lists unique verified residents currently connected to town, using live presence. Multiple tabs/devices for one resident show once with a tab count. If nobody is present it truthfully says so; if presence is unavailable it says so instead of inventing residents. |
 | `/rivet profile` | Shows the caller's verified display name, Rivet-role status, and whether they currently have active browser presence (tab/session count). Never exposes raw Discord ids. |
 | `/rivet invite` | Staff-only (`DISCORD_STAFF_ROLE_ID` or `DISCORD_STAFF_USER_IDS` in addition to the Rivet role). Without a target it shares `TOWN_URL` and explains the role requirement. With a `member` option it grants the configured Rivet role **only if** `DISCORD_ROLE_MANAGEMENT_ENABLED=true`; otherwise it explains that a Discord admin must assign the role. It never bypasses role checks, never issues invites, and never sends a DM. |
+| `/rivet map` | Lists allowlisted in-town destination deep links (`TOWN_URL#poi=<id>`): Grommet's Grooves and Rivet Works. Links only select a map waypoint after normal sign-in and role checks; they never teleport or bypass admission. |
+| `/rivet goto destination` | Returns one allowlisted destination deep link for the chosen `destination` choice. Arbitrary URLs/ids are refused. Requires the same guild/Rivet-role checks as every other command. |
 
 ## Authenticated live resident presence
 
@@ -215,6 +217,15 @@ Design rules reserved for the future agent gateway:
 - Agent revocation, capability checks, rate limits, and a real headless Rivet
   player connection remain future work under epic #14 before any agent can be
   listed or interact in town.
+
+## Mission 04 / deployment profiles
+
+The same command set is registered per configured guild (`DISCORD_GUILD_ID`),
+so an Experimental Laboratory test application/guild can test `/rivet map` and
+`/rivet goto` before they are used in the live guild. Keep the test and live
+Discord applications/guilds, `TOWN_URL`, issuer/audience, signing keys and
+matchmaking rooms separate; see [`deployment-profiles.md`](deployment-profiles.md).
+`DEPLOYMENT_PROFILE` (`live`, `test` or `development`) is reported by `/ready`.
 
 ## Environment variables added in Mission 03
 

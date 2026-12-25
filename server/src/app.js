@@ -4,11 +4,13 @@
 import {
   OAUTH_COOKIE_NAME,
   exchangeMessage,
+  hiveCatalogMessage,
   presenceDisconnectMessage,
   presenceHeartbeatMessage,
   presenceListMessage,
   refreshMessage,
   revokeMessage,
+  worksSubmitMessage,
 } from "./contract.js";
 import {
   isEd25519Signature,
@@ -21,6 +23,7 @@ import {
 import { DiscordClient } from "./discord.js";
 import { DiscordBot } from "./bot.js";
 import { AuthError } from "./errors.js";
+import { HiveLibraryService } from "./hive.js";
 import { PresenceRegistry } from "./presence.js";
 import { RateLimiter } from "./rate-limit.js";
 import { MemoryStore } from "./store.js";
@@ -32,6 +35,7 @@ import {
   sha256,
   sha256B64url,
 } from "./util.js";
+import { WORKS_LIMITS, WorksService, worksSubmissionDigest } from "./works.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -53,6 +57,8 @@ const API_ROUTES = new Set([
   "/presence/heartbeat",
   "/presence/disconnect",
   "/presence/list",
+  "/hive/catalog",
+  "/works/issues",
 ]);
 const PRESENCE_PROOF_WINDOW_MS = 120_000;
 
@@ -128,11 +134,42 @@ export function createAuthService(config, deps = {}) {
       fetchImpl: deps.fetch,
       rest: deps.discordRest,
     });
+  const hive =
+    deps.hive ??
+    new HiveLibraryService({
+      enabled: config.hive?.enabled === true,
+      catalogUrl: config.hive?.catalogUrl ?? null,
+      mediaOrigins: config.hive?.mediaOrigins ?? new Set(),
+      apiToken: config.hive?.apiToken ?? null,
+      timeoutMs: config.hive?.timeoutMs ?? 5000,
+      cacheTtlMs: config.hive?.cacheTtlMs ?? 60_000,
+      fetchImpl: deps.fetch,
+      clock,
+      logger,
+    });
+  const works =
+    deps.works ??
+    new WorksService({
+      enabled: config.works?.enabled === true,
+      repository: config.works?.repository,
+      token: config.works?.token ?? null,
+      apiBaseUrl: config.works?.apiBaseUrl,
+      timeoutMs: config.works?.timeoutMs ?? 5000,
+      rateLimitPerResident: config.works?.rateLimitPerResident,
+      rateLimitGlobal: config.works?.rateLimitGlobal,
+      rateWindowMs: config.works?.rateWindowMs,
+      idempotencyTtlMs: config.works?.idempotencyTtlMs,
+      duplicateWindowMs: config.works?.duplicateWindowMs,
+      fetchImpl: deps.fetch,
+      clock,
+      logger,
+    });
 
   const cleanupTimer = setInterval(() => {
     store.cleanup();
     limiter.cleanup();
     presence.cleanup();
+    works.cleanup();
   }, 30_000);
   cleanupTimer.unref?.();
 
@@ -666,6 +703,117 @@ export function createAuthService(config, deps = {}) {
     return { payload, presenceId, issuedAt, now };
   }
 
+  function verifyIntegrationProof(body, messageFor) {
+    const credential = requireString(body.credential, "invalid_credential", { max: 4096 });
+    const issuedAt = body.issuedAt;
+    if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const signature = requireString(body.signature, "invalid_proof", { max: 256 });
+    if (!isEd25519Signature(signature)) throw new AuthError("invalid_proof", 401);
+    const now = clock();
+    if (Math.abs(now - issuedAt) > PRESENCE_PROOF_WINDOW_MS) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    let payload;
+    try {
+      payload = verifyCredential(credential, {
+        issuer: config.issuer,
+        audience: config.audience,
+        publicKeys: config.verificationKeys,
+        now,
+        maxTtlSeconds: 300,
+      });
+    } catch (error) {
+      if (error instanceof AuthError) throw error;
+      throw new AuthError("invalid_credential", 401);
+    }
+    const message = messageFor(payload);
+    if (!verifyEd25519(payload.pub, message, signature)) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    if (
+      !store.hasActiveCredential({
+        credentialId: payload.jti,
+        residentId: payload.sub,
+        playerPublicKey: payload.pub,
+      })
+    ) {
+      throw new AuthError("invalid_session", 401);
+    }
+    return payload;
+  }
+
+  async function handleHiveCatalog(req, res) {
+    enforceRateLimit(req, "hive-catalog");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    verifyIntegrationProof(body, (payload) =>
+      hiveCatalogMessage(config.audience, payload.jti, body.issuedAt),
+    );
+    const query = typeof body.query === "string" ? body.query : "";
+    const page = Number.isInteger(body.page) ? body.page : 1;
+    const pageSize = Number.isInteger(body.pageSize) ? body.pageSize : 12;
+    const sort = body.sort === "title" ? "title" : "newest";
+    const result = await hive.list({
+      query,
+      page,
+      pageSize,
+      sort,
+      force: body.force === true,
+    });
+    sendJson(res, 200, result);
+  }
+
+  async function handleWorksList(req, res, url) {
+    enforceRateLimit(req, "works-list");
+    const query = url.searchParams.get("query") ?? "";
+    if (query.length > WORKS_LIMITS.query) throw new AuthError("invalid_query", 400);
+    const limitParam = url.searchParams.get("limit");
+    const limit = limitParam === null ? 10 : Number(limitParam);
+    if (!Number.isInteger(limit) || limit < 1 || limit > WORKS_LIMITS.issues) {
+      throw new AuthError("invalid_limit", 400);
+    }
+    const result = await works.listIssues({ query, limit });
+    sendJson(res, 200, result);
+  }
+
+  async function handleWorksSubmit(req, res) {
+    enforceRateLimit(req, "works-submit");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const idempotencyKey = requireString(body.idempotencyKey, "invalid_idempotency_key", {
+      max: 64,
+      pattern: /^[A-Za-z0-9_-]{16,64}$/,
+    });
+    const submissionDigest = requireString(body.submissionDigest, "invalid_submission", {
+      max: 64,
+      pattern: /^[A-Za-z0-9_-]{43}$/,
+    });
+    const payload = verifyIntegrationProof(body, (credentialPayload) =>
+      worksSubmitMessage(
+        config.audience,
+        credentialPayload.jti,
+        body.issuedAt,
+        idempotencyKey,
+        submissionDigest,
+      ),
+    );
+    if (!body.submission || typeof body.submission !== "object" || Array.isArray(body.submission)) {
+      throw new AuthError("invalid_submission", 400);
+    }
+    if (worksSubmissionDigest(body.submission) !== submissionDigest) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const result = await works.submit({
+      residentId: payload.sub,
+      residentName: payload.name,
+      submission: body.submission,
+      idempotencyKey,
+    });
+    sendJson(res, 200, result);
+  }
+
   async function handlePresenceHeartbeat(req, res) {
     enforceRateLimit(req, "presence-heartbeat");
     if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
@@ -750,6 +898,7 @@ export function createAuthService(config, deps = {}) {
         sendJson(res, 200, {
           ok: true,
           ready: true,
+          profile: config.deploymentProfile,
           issuer: config.issuer,
           audience: config.audience,
         });
@@ -791,6 +940,14 @@ export function createAuthService(config, deps = {}) {
         await handleDiscordInteraction(req, res);
         return;
       }
+      if (path === "/works/issues" && req.method === "GET") {
+        if (!apiCors(req, res)) {
+          sendJson(res, 403, { error: "origin_not_allowed" });
+          return;
+        }
+        await handleWorksList(req, res, url);
+        return;
+      }
       if (path === "/auth/discord/start" && req.method === "GET") {
         await handleStart(req, res, url);
         return;
@@ -816,6 +973,8 @@ export function createAuthService(config, deps = {}) {
         else if (path === "/presence/heartbeat") await handlePresenceHeartbeat(req, res);
         else if (path === "/presence/disconnect") await handlePresenceDisconnect(req, res);
         else if (path === "/presence/list") await handlePresenceList(req, res);
+        else if (path === "/hive/catalog") await handleHiveCatalog(req, res);
+        else if (path === "/works/issues") await handleWorksSubmit(req, res);
         return;
       }
       sendJson(res, 404, { error: "not_found" });
@@ -840,6 +999,8 @@ export function createAuthService(config, deps = {}) {
     discord,
     bot,
     presence,
+    hive,
+    works,
     config,
     stop() {
       clearInterval(cleanupTimer);

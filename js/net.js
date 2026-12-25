@@ -124,6 +124,9 @@ export class Net {
       this.setProfile(p, d);
       this.on.look(id, p);
     });
+    this.shop = gated("shop", (id, d) => {
+      this.on.shop?.(id, d);
+    });
 
     this.hello.onMessage((d, { peerId }) => {
       if (this.mode === "discord") this.receiveDiscordHello(peerId, d);

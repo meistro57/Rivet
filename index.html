@@ -23,6 +23,7 @@
         <span id="clock"></span>
         <span id="line"></span>
         <button id="version" type="button" data-panel="changelog" aria-expanded="false" aria-controls="panel" aria-label="Open changelog">Version</button>
+        <span id="environment" class="env-badge" hidden></span>
       </div>
       <nav>
         <button type="button" data-panel="invite" class="primary">Invite</button>
@@ -31,7 +32,11 @@
       </nav>
     </header>
 
-    <canvas id="map" width="240" height="240" aria-label="Map of the town"></canvas>
+    <canvas id="map" width="240" height="240" aria-label="Map of the town with shop pins" tabindex="0"></canvas>
+    <button id="places" type="button" class="map-button" aria-haspopup="dialog">Places</button>
+    <div id="poi-card" class="poi-card" hidden></div>
+    <div id="waypoint" class="waypoint" hidden></div>
+    <button id="prompt" type="button" class="prompt" hidden></button>
     <div id="rivets" title="Golden rivets found"><i aria-hidden="true"></i><span></span></div>
     <div id="perf" hidden aria-label="Performance diagnostics" aria-live="off">
       <span>FPS <b id="perf-fps">—</b></span>
@@ -63,6 +68,10 @@
     </div>
     <div id="emotes" hidden></div>
     <aside id="panel" class="panel" hidden></aside>
+  </div>
+
+  <div id="kiosk" class="kiosk" hidden>
+    <div class="kiosk-card" role="dialog" aria-modal="true" tabindex="-1"></div>
   </div>
 
   <noscript>This town needs JavaScript to run.</noscript>

@@ -1,0 +1,53 @@
+// filename: config.test.example.js
+// Example configuration for the isolated Experimental Laboratory test town.
+// Copy this file to the test deployment's own static root as config.js.
+// The live town's config.js is intentionally untouched and must keep its own
+// values. Never place secrets, tokens, room passwords or private keys here.
+
+export default {
+  // Shows the TEST badge in the HUD and labels the test deployment.
+  ENVIRONMENT: "test",
+  TOWN_NAME: "Rivet Experimental Laboratory",
+
+  // Test Discord mode has its own founder/audience/matchmaking identity.
+  // No live invites are accepted on this site.
+  FOUNDER: "",
+  APP_ID: "rivet-experimental-lab-meistro57",
+
+  MAX_GENERATIONS: 6,
+  INVITE_DAYS: 14,
+  MAX_PLAYERS: 16,
+  TURN_SERVERS: [],
+  RELAYS: [],
+
+  // Separate test auth service deployment, test Discord application/guild and
+  // test Rivet role. Replace every placeholder with operator-supplied test
+  // values; never point a test build at the live auth service.
+  DISCORD_AUTH: {
+    ENABLED: true,
+    AUTH_BASE_URL: "https://auth-test.example.com",
+    ISSUER: "https://auth-test.example.com",
+    AUDIENCE: "rivet-experimental-lab-meistro57",
+    ISSUER_KEY_ID: "rivet-test-2026-01",
+    ISSUER_PUBLIC_KEY: "REPLACE_WITH_TEST_ISSUER_PUBLIC_KEY",
+    RETURN_URL: "https://test-town.example.com/",
+  },
+
+  // Grommet's Grooves. Leave disabled until the owner/Grommet supplies the
+  // approved Hive catalog adapter URL and media origins. Disabled shows the
+  // clearly marked silent fixture catalog.
+  HIVE_LIBRARY: {
+    ENABLED: false,
+    MEDIA_ORIGINS: [],
+    NEAR_METRES: 3,
+    FAR_METRES: 30,
+    UNLOAD_METRES: 38,
+    VOLUME: 0.7,
+  },
+
+  // Rivet Works. Leave disabled for draft-only kiosk mode until a test-scoped
+  // server-side GitHub credential is configured.
+  WORKS: {
+    ENABLED: false,
+  },
+};
