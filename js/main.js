@@ -17,8 +17,11 @@ import {
   selectAttraction,
   setWaypoint,
   updateWaypoint,
-  waypointArrowDegrees,
 } from "./attractions.js";
+import { fillWaypointGuidance } from "./waypoint-guidance.js";
+import { createWaypointHud } from "./waypoint-hud.js";
+import { drawCompactMap } from "./town-map.js";
+import { createTownMapView } from "./town-map-view.js";
 import { KioskModal } from "./kiosk-modal.js";
 import { createGrommetKioskView, createMiniPlayer } from "./grommet-kiosk.js";
 import { StorefrontMusic } from "./storefront-music.js";
@@ -203,6 +206,7 @@ const profile = () => ({ look: save.look, rivets: save.rivets.length });
 
 const nav = createNavigationState();
 const kioskModal = new KioskModal({ root: $("kiosk") });
+const mapModal = new KioskModal({ root: $("map-dialog") });
 let grommetView = null;
 let openKioskId = null;
 let miniPlayer = null;
@@ -679,6 +683,7 @@ async function signOutDiscord() {
 
 function leaveDiscordTown(code) {
   if (kioskModal.isOpen) kioskModal.close("left-town");
+  if (mapModal.isOpen) mapModal.close("left-town");
   music.dispose();
   worldClient?.stop();
   weatherView?.stop();
@@ -1193,10 +1198,14 @@ $("chat").addEventListener("submit", (e) => {
   net.broadcast(net.say, text);
 });
 $("chat-text").addEventListener("keydown", (e) => e.key === "Escape" && e.target.blur());
-$("chat-text").addEventListener("blur", () => setTimeout(() => $("hud").classList.remove("talking"), 200));
+$("chat-text").addEventListener("blur", () => setTimeout(() => {
+  $("hud").classList.remove("talking");
+  waypointHud.reflow();
+}, 200));
 function startTalking() {
   document.exitPointerLock?.();
   $("hud").classList.add("talking");
+  waypointHud.reflow();
   $("chat-text").focus();
 }
 $("talk-btn").addEventListener("click", startTalking);
@@ -1213,6 +1222,7 @@ $("emotes").append(
 function toggleEmotes(show) {
   $("emotes").hidden = !show;
   $("emote-btn").setAttribute("aria-expanded", String(show));
+  waypointHud.reflow();
 }
 $("emote-btn").addEventListener("click", () => toggleEmotes($("emotes").hidden));
 
@@ -1224,7 +1234,7 @@ const input = new Input(canvas, {
       e.preventDefault();
       startTalking();
     } else if (/^Digit[1-4]$/.test(e.code)) emote(Number(e.code.at(-1)));
-    else if (e.code === "KeyE" && !openPanel && !kioskModal.isOpen) {
+    else if (e.code === "KeyE" && !openPanel && !kioskModal.isOpen && !mapModal.isOpen) {
       void handleNearbyInteraction();
     } else if (e.code === "Escape") closePanel();
   },
@@ -1238,6 +1248,7 @@ function closePanel() {
   openPanel = null;
   $("panel").hidden = true;
   $("version").setAttribute("aria-expanded", "false");
+  waypointHud.reflow();
   if (wasChangelog) $("version").focus();
 }
 for (const b of document.querySelectorAll("[data-panel]"))
@@ -1254,6 +1265,7 @@ function showPanel(name) {
     ...PANELS[name]().flat().filter(Boolean),
   );
   $("panel").hidden = false;
+  waypointHud.reflow();
 }
 const refreshPeople = () => {
   $("count").textContent = others.size + 1;
@@ -1568,16 +1580,57 @@ function relayNote() {
 // ---------- Points of interest and storefront kiosks ----------
 
 const mapCanvas = $("map");
-let mapPins = [];
 let placesOpen = false;
-const wpArrow = el("span", { className: "arrow", "aria-hidden": "true" }, "▲");
-const wpText = el("span", {});
-const wpCancel = el("button", { type: "button" }, "Cancel");
-wpCancel.addEventListener("click", () => {
-  cancelWaypoint(nav);
-  renderPoiCard();
-  updatePoiHud();
+const waypointHud = createWaypointHud({
+  root: $("waypoint"),
+  onCancel: () => {
+    cancelWaypoint(nav);
+    renderPoiCard();
+    updatePoiHud();
+  },
 });
+const mapOtherDots = [];
+const compactMapPins = [];
+const waypointGuidanceState = {};
+function refreshMapOtherDots() {
+  mapOtherDots.length = 0;
+  for (const o of others.values()) if (o.target && o.pos) mapOtherDots.push(o.pos);
+}
+const townMapView = createTownMapView({
+  nav,
+  getPlayer: () => player,
+  getWinter: () => world.winter,
+  getTrainCars: () => train.cars,
+  getOthers: () => mapOtherDots,
+  onWaypointChange: (attraction) => {
+    renderPoiCard();
+    updatePoiHud();
+    if (attraction) toast(`Waypoint set: ${attraction.name}`, false, 4000);
+  },
+});
+function openTownMap() {
+  if (!inTown || kioskModal.isOpen || mapModal.isOpen) return;
+  if (openPanel) closePanel();
+  document.exitPointerLock?.();
+  input.cancel();
+  input.enabled = false;
+  refreshMapOtherDots();
+  mapCanvas.focus?.({ preventScroll: true });
+  townMapView.activate();
+  mapModal.open({
+    title: "Town map",
+    content: townMapView.root,
+    onClose: closeTownMap,
+  });
+  townMapView.refresh();
+  updatePoiHud();
+}
+function closeTownMap() {
+  townMapView.deactivate();
+  if (inTown && !kioskModal.isOpen) input.enabled = true;
+  updatePoiHud();
+  waypointHud.reflow();
+}
 
 function rememberDestinationHash() {
   const id = parseDestinationHash(location.hash);
@@ -1614,6 +1667,7 @@ function renderPoiCard() {
   if (!attraction) {
     card.hidden = true;
     card.replaceChildren();
+    waypointHud.reflow();
     return;
   }
   const distance = distanceToAttraction(attraction.id, player.pos);
@@ -1658,6 +1712,7 @@ function renderPoiCard() {
     ),
   );
   card.hidden = false;
+  waypointHud.reflow();
 }
 
 function renderPlacesList() {
@@ -1698,6 +1753,7 @@ function renderPlacesList() {
     ),
   );
   card.hidden = false;
+  waypointHud.reflow();
 }
 
 function scenarioHatchVisible(state) {
@@ -1769,7 +1825,7 @@ function openCavern() {
 }
 
 async function handleNearbyInteraction() {
-  if (!inTown || kioskModal.isOpen) return;
+  if (!inTown || kioskModal.isOpen || mapModal.isOpen) return;
   if (nearHatchActive()) {
     await interactHatch();
     return;
@@ -1781,24 +1837,26 @@ async function handleNearbyInteraction() {
 
 function updatePoiHud() {
   const prompt = $("prompt");
-  const waypoint = $("waypoint");
   if (!inTown) {
     prompt.hidden = true;
-    waypoint.hidden = true;
+    waypointHud.hide();
     return;
   }
   const near = promptAttraction(player.pos);
-  if (nearHatchActive() && !kioskModal.isOpen) {
-    prompt.hidden = false;
-    prompt.textContent = touch ? "Tap to inspect the strange hatch" : "Press E to inspect the strange hatch";
-    prompt.setAttribute("aria-label", "Inspect the strange hatch");
-  } else if (near && !kioskModal.isOpen) {
-    prompt.hidden = false;
-    prompt.textContent = touch ? `Tap to open ${near.name}` : `Press E to open ${near.name}`;
-    prompt.setAttribute("aria-label", `${near.name}: ${near.purpose}`);
-  } else {
-    prompt.hidden = true;
+  const hatch = nearHatchActive();
+  const promptHidden = !((hatch || near) && !kioskModal.isOpen && !mapModal.isOpen);
+  const promptChanged = prompt.hidden !== promptHidden;
+  if (!promptHidden) {
+    if (hatch) {
+      prompt.textContent = touch ? "Tap to inspect the strange hatch" : "Press E to inspect the strange hatch";
+      prompt.setAttribute("aria-label", "Inspect the strange hatch");
+    } else {
+      prompt.textContent = touch ? `Tap to open ${near.name}` : `Press E to open ${near.name}`;
+      prompt.setAttribute("aria-label", `${near.name}: ${near.purpose}`);
+    }
   }
+  prompt.hidden = promptHidden;
+  if (promptChanged) waypointHud.reflow();
   if (poiDistanceNode && nav.selectedId) {
     poiDistanceNode.textContent = `About ${Math.round(distanceToAttraction(nav.selectedId, player.pos))} m away`;
   }
@@ -1810,18 +1868,16 @@ function updatePoiHud() {
     }
   }
   if (nav.waypointId) {
-    const attraction = getAttraction(nav.waypointId);
-    const distance = distanceToAttraction(attraction.id, player.pos);
-    wpArrow.style.transform = `rotate(${waypointArrowDegrees(attraction.id, player.pos, player.cam.yaw)}deg)`;
-    wpText.textContent = `${attraction.name} · ${Math.round(distance)} m`;
-    waypoint.hidden = false;
+    const guidance = fillWaypointGuidance(waypointGuidanceState, nav.waypointId, player.pos, player.cam.yaw);
+    if (guidance) waypointHud.update(guidance);
+    else waypointHud.hide();
   } else {
-    waypoint.hidden = true;
+    waypointHud.hide();
   }
 }
 
 function openKiosk(attraction) {
-  if (!inTown || !attraction || kioskModal.isOpen) return;
+  if (!inTown || !attraction || kioskModal.isOpen || mapModal.isOpen) return;
   if (openPanel) closePanel();
   document.exitPointerLock?.();
   input.enabled = false;
@@ -1915,42 +1971,13 @@ $("places").addEventListener("click", () => {
     renderPlacesList();
   }
 });
-mapCanvas.addEventListener("click", (event) => {
-  if (!inTown || kioskModal.isOpen) return;
-  const rect = mapCanvas.getBoundingClientRect();
-  const x = ((event.clientX - rect.left) / rect.width) * mapCanvas.width;
-  const y = ((event.clientY - rect.top) / rect.height) * mapCanvas.height;
-  let best = null;
-  let bestDistance = 26;
-  for (const pin of mapPins) {
-    const distance = Math.hypot(pin.x - x, pin.y - y);
-    if (distance <= bestDistance) {
-      best = pin;
-      bestDistance = distance;
-    }
-  }
-  if (best) {
-    placesOpen = false;
-    selectAttraction(nav, best.id);
-    renderPoiCard();
-  } else {
-    nav.selectedId = null;
-    renderPoiCard();
-  }
-});
+mapCanvas.addEventListener("click", () => openTownMap());
 mapCanvas.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    if (placesOpen) {
-      placesOpen = false;
-      nav.selectedId = null;
-      renderPoiCard();
-    } else {
-      renderPlacesList();
-    }
+    openTownMap();
   }
 });
-$("waypoint").append(wpArrow, wpText, wpCancel);
 
 // ---------- Rivets ----------
 
@@ -1984,110 +2011,19 @@ function checkRivets() {
 
 const map = $("map").getContext("2d");
 function drawMap() {
-  const S = 240;
-  const scale = 1.75;
-  const g = map;
-  const mapPoint = (x, z) => {
-    const theta = player.cam.yaw - Math.PI;
-    const dx = x - player.pos.x;
-    const dz = z - player.pos.z;
-    const rx = dx * Math.cos(theta) - dz * Math.sin(theta);
-    const rz = dx * Math.sin(theta) + dz * Math.cos(theta);
-    return { x: S / 2 + rx * scale, y: S / 2 + rz * scale };
-  };
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.fillStyle = world.winter ? "#dfe8ea" : "#8aa765";
-  g.fillRect(0, 0, S, S);
-  g.translate(S / 2, S / 2);
-  g.rotate(player.cam.yaw - Math.PI);
-  g.scale(scale, scale);
-  g.translate(-player.pos.x, -player.pos.z);
-  const r = (x, z, w, d, c) => {
-    g.fillStyle = c;
-    g.fillRect(x - w / 2, z - d / 2, w, d);
-  };
-  r(90, 0, 10, 300, "#5f9db0");
-  r(0, 0, 134, 134, "#5a5d63");
-  r(0, 0, 9, 240, "#5a5d63");
-  r(0, 0, 240, 9, "#5a5d63");
-  for (const x of [-1, 1]) for (const z of [-1, 1]) {
-    r(x * 30.75, z * 45.75, 51.5, 22.5, "#b9b2a3");
-    r(x * 45.75, z * 30.75, 22.5, 51.5, "#b9b2a3");
-  }
-  r(0, 0, 51, 51, "#c9bfa9");
-  for (const x of [-1, 1]) for (const z of [-1, 1]) {
-    r(x * 14.5, z * 14.5, 17, 17, world.winter ? "#eef3f4" : "#8aa765");
-    r(x * 20.7, z * 45.75, 28, 14.5, "#a3604a");
-    r(z * 45.75, x * 20.7, 14.5, 28, "#a3604a");
-  }
-  g.lineWidth = 2.6;
-  g.strokeStyle = "#2f5a4b";
-  g.beginPath();
-  g.roundRect(-62, -62, 124, 124, 14);
-  g.stroke();
-  const dot = (x, z, size, c) => {
-    g.beginPath();
-    g.arc(x, z, size, 0, 7);
-    g.fillStyle = c;
-    g.fill();
-  };
-  dot(45, -45, 5, "#b84a30");
-  for (const c of train.cars) dot(c.x, c.z, 3.4, "#e6a92f");
-  g.strokeStyle = "#fff";
-  g.lineWidth = 1;
-  for (const o of others.values())
-    if (o.target) {
-      dot(o.pos.x, o.pos.z, 3.4, "#c23f18");
-      g.stroke();
-    }
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  mapPins = ATTRACTIONS.map((attraction) => ({
-    id: attraction.id,
-    ...mapPoint(attraction.entrance.x, attraction.entrance.z),
-  }));
-  if (nav.waypointId) {
-    const pin = mapPins.find((item) => item.id === nav.waypointId);
-    if (pin) {
-      g.strokeStyle = "#e6a92f";
-      g.lineWidth = 2;
-      g.setLineDash([4, 4]);
-      g.beginPath();
-      g.moveTo(S / 2, S / 2);
-      g.lineTo(pin.x, pin.y);
-      g.stroke();
-      g.setLineDash([]);
-    }
-  }
-  for (const attraction of ATTRACTIONS) {
-    const pin = mapPins.find((item) => item.id === attraction.id);
-    if (!pin) continue;
-    const selected = nav.selectedId === attraction.id;
-    g.beginPath();
-    g.arc(pin.x, pin.y, selected ? 8 : 6, 0, Math.PI * 2);
-    g.fillStyle = attraction.color;
-    g.fill();
-    g.lineWidth = selected ? 3 : 2;
-    g.strokeStyle = selected ? "#fff3d6" : "#16332c";
-    g.stroke();
-    g.fillStyle = "#fff3d6";
-    g.font = "700 8px Barlow, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(attraction.name.slice(0, 1), pin.x, pin.y + 0.5);
-  }
-  g.setTransform(1, 0, 0, 1, S / 2, S / 2);
-  g.rotate(player.cam.yaw - player.yaw);
-  g.beginPath();
-  g.moveTo(0, -13);
-  g.lineTo(9, 9);
-  g.lineTo(0, 4);
-  g.lineTo(-9, 9);
-  g.closePath();
-  g.fillStyle = "#16332c";
-  g.strokeStyle = "#fff";
-  g.lineWidth = 3;
-  g.stroke();
-  g.fill();
+  refreshMapOtherDots();
+  drawCompactMap(map, {
+    size: 240,
+    scale: 1.75,
+    player,
+    cameraYaw: player.cam.yaw,
+    nav,
+    winter: world.winter,
+    trainCars: train.cars,
+    others: mapOtherDots,
+    attractions: ATTRACTIONS,
+    pins: compactMapPins,
+  });
 }
 
 // ---------- Sending ----------
@@ -2213,6 +2149,7 @@ function tick(dt) {
       mapTimer = 0.07;
       drawMap();
       updatePoiHud();
+      if (mapModal.isOpen) townMapView.refresh();
       const mins = Math.floor((day * 1440) / 10) * 10;
       $("clock").textContent = `${((Math.floor(mins / 60) + 11) % 12) + 1}:${String(mins % 60).padStart(2, "0")} ${mins < 720 ? "am" : "pm"}`;
       const t = train.now;

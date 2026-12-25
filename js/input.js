@@ -99,13 +99,30 @@ export class Input {
       e.preventDefault();
       this.jump();
     });
+    this.cancel = () => {
+      this.keys.clear();
+      this.jumpQueued = 0;
+      this.stick = { x: 0, y: 0 };
+      this.touchRun = false;
+      drag = null;
+      if (id !== null) {
+        try {
+          pad.releasePointerCapture(id);
+        } catch {
+          /* capture may already be gone */
+        }
+      }
+      id = null;
+      knob.style.transform = "";
+      pad.classList.remove("run");
+    };
   }
 
   jump() {
     this.jumpQueued = performance.now() + 140; // forgives pressing a moment early
   }
   release() {
-    this.keys.clear();
+    this.cancel();
   }
 
   read() {

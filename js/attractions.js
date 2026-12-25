@@ -142,10 +142,12 @@ export function bearingToAttraction(id, pos) {
   return Math.atan2(attraction.entrance.x - pos.x, attraction.entrance.z - pos.z);
 }
 
-/** Arrow rotation in degrees for the HUD, relative to camera yaw. */
+/** Clockwise CSS arrow rotation in degrees, relative to camera yaw. */
 export function waypointArrowDegrees(id, pos, cameraYaw) {
   const target = bearingToAttraction(id, pos);
-  return ((target - cameraYaw) * 180) / Math.PI;
+  let degrees = (-(target - cameraYaw) * 180) / Math.PI;
+  degrees = ((degrees + 180) % 360 + 360) % 360 - 180;
+  return degrees === -180 ? 180 : degrees;
 }
 
 export function parseDestinationHash(hash) {

@@ -202,9 +202,16 @@ kbd { font: 600 13px Barlow, sans-serif; color: var(--brass); }
 .poi-card h3 { font-size: 21px; }
 .poi-card .note { font-size: 14px; }
 .poi-card .row { gap: 6px; }
-.waypoint { position: absolute; left: 50%; top: calc(var(--safe-t) + 84px); transform: translateX(-50%); background: #10231fe6; color: var(--cream); border: 1px solid #e6a92f99; border-radius: 6px; padding: 7px 10px; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 28px); z-index: 3; }
-.waypoint .arrow { display: inline-block; color: var(--brass); font-size: 18px; line-height: 1; }
-.waypoint button { border: 0; border-radius: 4px; padding: 4px 8px; background: var(--cream); font-weight: 600; }
+.waypoint { position: absolute; left: var(--safe-l); top: var(--safe-t); display: flex; align-items: center; gap: 10px; height: 72px; padding: 8px 10px; max-width: calc(100vw - 28px); background: #10231ff2; color: var(--cream); border: 2px solid var(--brass); border-radius: 8px; box-shadow: 0 6px 20px #0007; z-index: 5; pointer-events: auto; }
+.waypoint-arrow { flex: none; width: 50px; height: 50px; display: grid; place-items: center; transform-origin: 50% 50%; filter: drop-shadow(0 2px 3px #0008); }
+.waypoint-arrow svg { width: 50px; height: 50px; display: block; overflow: visible; }
+.waypoint-arrow-shape { fill: #f5b62e; stroke: #10231f; stroke-width: 3.5; stroke-linejoin: round; }
+.waypoint[data-behind="true"] .waypoint-arrow-shape { fill: #ffd166; stroke: #071512; }
+.waypoint-copy { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; line-height: 1.15; }
+.waypoint-name { font: 700 18px/1.1 "Barlow Condensed", system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.waypoint-meta { font: 600 13px/1.2 Barlow, system-ui, sans-serif; color: #d7e4dd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.waypoint-cancel { flex: none; min-height: 44px; min-width: 72px; padding: 8px 12px; border: 2px solid #fff3d6; border-radius: 6px; background: #9c2a0c; color: #fff !important; font: 700 14px/1 Barlow, system-ui, sans-serif; box-shadow: 0 2px 8px #0005; }
+.waypoint-cancel:hover, .waypoint-cancel:focus-visible { background: #7f1f08; }
 .prompt { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 132px); transform: translateX(-50%); border: 2px solid var(--brass); border-radius: 999px; background: #10231ff2; color: var(--cream); padding: 11px 18px; font-weight: 600; font-size: 16px; box-shadow: 0 4px 16px #0006; z-index: 3; touch-action: manipulation; }
 .is-touch .prompt { bottom: calc(var(--safe-b) + 176px); }
 .mini-player { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 12px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: #10231fe6; color: var(--cream); border: 1px solid #e6a92f66; border-radius: 6px; padding: 6px 9px; z-index: 3; max-width: calc(100vw - 28px); }
@@ -219,6 +226,30 @@ kbd { font: 600 13px Barlow, sans-serif; color: var(--brass); }
 
 .kiosk { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: #071512cc; overflow: auto; }
 .kiosk-card { width: min(620px, 100%); max-height: calc(100dvh - 32px); overflow: auto; background: var(--cream); border-radius: 8px; box-shadow: 0 20px 60px #000a; padding: 18px 20px 22px; display: grid; gap: 14px; outline: none; }
+.map-dialog-card { width: min(960px, 100%); }
+.map-dialog .kiosk-close { min-height: 44px; min-width: 44px; }
+.town-map-view { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; align-items: start; }
+.town-map-stage { display: grid; gap: 8px; min-width: 0; }
+.town-map-canvas { display: block; width: 100%; height: min(62dvh, 600px); min-height: 240px; border: 3px solid var(--enamel); border-radius: 8px; background: var(--enamel); touch-action: none; cursor: grab; }
+.town-map-canvas:active { cursor: grabbing; }
+.map-hint { color: var(--ink-2); font-size: 13px; }
+.town-map-side { display: grid; gap: 12px; min-width: 0; }
+.map-selected { background: var(--paper); border-left: 4px solid var(--brass); border-radius: 5px; padding: 9px 11px; display: grid; gap: 3px; }
+.map-selected strong { font: 700 20px/1.1 "Barlow Condensed", system-ui, sans-serif; }
+.map-selected span { color: var(--ink-2); font-size: 14px; }
+.map-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.map-tool { min-height: 44px; min-width: 44px; border: 2px solid #cdbd95; border-radius: 6px; background: var(--cream); color: var(--ink); font-weight: 700; padding: 8px 10px; }
+.map-tool:hover, .map-tool:focus-visible { border-color: var(--enamel); background: #fff; }
+.map-tool.wide { font-size: 14px; }
+.town-map-side h3 { font-size: 21px; margin-top: 2px; }
+.map-pin-list { display: grid; gap: 6px; }
+.map-pin-button { min-height: 52px; text-align: left; display: grid; gap: 2px; border: 2px solid #cdbd95; border-radius: 6px; background: var(--cream); color: var(--ink); padding: 8px 11px; }
+.map-pin-button strong { font: 700 17px/1.1 "Barlow Condensed", system-ui, sans-serif; }
+.map-pin-button span { font-size: 13px; color: var(--ink-2); }
+.map-pin-button[aria-pressed="true"] { border-color: var(--enamel); box-shadow: inset 0 0 0 1px var(--enamel); }
+.map-pin-button[data-waypoint="true"] { background: #fff0cc; }
+.map-pin-button:hover, .map-pin-button:focus-visible { border-color: var(--enamel); background: #fff; }
+.map-cancel-waypoint { min-height: 44px; }
 .kiosk-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .kiosk-head h2 { font-size: 32px; }
 .kiosk-content { min-width: 0; }
@@ -259,6 +290,15 @@ kbd { font: 600 13px Barlow, sans-serif; color: var(--brass); }
 .works-result { background: var(--paper); border-radius: 6px; padding: 10px 12px; display: grid; gap: 6px; }
 .works-result a { color: var(--enamel); font-weight: 600; }
 a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+@media (max-width: 760px) {
+  .town-map-view { grid-template-columns: 1fr; }
+  .town-map-canvas { height: min(48dvh, 420px); }
+  .town-map-side { gap: 8px; }
+  .map-pin-list { grid-template-columns: 1fr; }
+}
+@media (max-height: 460px) {
+  .town-map-canvas { height: min(54dvh, 300px); min-height: 180px; }
+}
 @media (max-width: 620px) {
   .map-button { top: calc(var(--safe-t) + 152px); }
   #rivets, .poi-card { top: calc(var(--safe-t) + 188px); }

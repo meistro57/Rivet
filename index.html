@@ -35,7 +35,7 @@
       </nav>
     </header>
 
-    <canvas id="map" width="240" height="240" aria-label="Map of the town with shop pins" tabindex="0"></canvas>
+    <canvas id="map" width="240" height="240" aria-label="Open the expanded town map with shop pins" aria-haspopup="dialog" title="Open town map" tabindex="0"></canvas>
     <button id="places" type="button" class="map-button" aria-haspopup="dialog">Places</button>
     <div id="poi-card" class="poi-card" hidden></div>
     <div id="waypoint" class="waypoint" hidden></div>
@@ -75,6 +75,10 @@
 
   <div id="kiosk" class="kiosk" hidden>
     <div class="kiosk-card" role="dialog" aria-modal="true" tabindex="-1"></div>
+  </div>
+
+  <div id="map-dialog" class="kiosk map-dialog" hidden>
+    <div class="kiosk-card map-dialog-card" role="dialog" aria-modal="true" tabindex="-1"></div>
   </div>
 
   <noscript>This town needs JavaScript to run.</noscript>

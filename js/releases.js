@@ -4,7 +4,7 @@ export const RELEASES = [
   {
     version: "0.6.0",
     date: "2026-12-25",
-    title: "The town that remembers — durable world slices",
+    title: "The town that remembers — v0.6.0 release candidate",
     changes: [
       "Added a versioned per-town atomic JSON durable world store outside the web root with migrations, backups/restore, retention, idempotency, audit records and operator CLI.",
       "Added signed proof-bound /world APIs for opt-in verified resident profiles (client-reported collectibles clearly labeled), export/delete/privacy controls, and an explicit consent-based private feedback journal with secret redaction.",
@@ -12,6 +12,11 @@ export const RELEASES = [
       "Added the first protected Experimental Test Plot with approved primitives, 5x5 snapping, rotation, 3D placement preview, collision/quota validation, durable place/remove/undo and operator revision rollback; live destructive mutations stay disabled.",
       "Added the first authored hidden-cavern surprise scenario with seed-derived seven-dimensional metadata, opt-out, director preview/trigger/arm/pause/reset/rollback CLI, persistent discovery, cooperative clues and one approved noticeboard entry.",
       "Added Town Hall and Test Plot map/POI/storefront destinations and kiosk UIs, Mission 05 docs/playtest checklist and regression tests while preserving Mission 04 and v0.4.1 behavior.",
+      "Added peer-to-peer shared football scoring with goal detection at both ends, HUD score display, celebrations, deterministic duplicate/replay handling, late-join sync and shared match reset; no authoritative match server.",
+      "Replaced the tiny waypoint triangle with a prominent honey-gold outlined arrow, camera-relative bearing and behind-camera guidance, distance/hint text, and a high-contrast Cancel button.",
+      "Added responsive HUD placement that avoids the top HUD, minimap, cards, chat, emotes and touch controls across desktop, portrait and landscape viewports.",
+      "Made the compact minimap open an accessible north-up town map with player heading, labeled POI pins, waypoint selection without teleporting, zoom/pan/pinch/recenter, and input/focus blocking while open.",
+      "Added deterministic bearing, wraparound, behind-target, HUD layout, map bounds, hit-target and renderer regression tests; documented direct-bearing routing and unperformed device checks.",
     ],
   },
   {
