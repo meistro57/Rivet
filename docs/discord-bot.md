@@ -115,30 +115,54 @@ member and not every user who has ever logged in. The browser sends a signed
 heartbeat while in town; the server records presence under the credential's
 opaque `sub` resident id, never a raw Discord user id.
 
-Browser flow (`js/main.js` + `js/discord-auth.js`):
+Browser flow (`js/main.js` + `js/presence.js` + `js/discord-auth.js`):
 
 1. Each tab generates a random per-tab `presenceId` (not an identity).
 2. While in town, the tab sends a heartbeat immediately and every 15 seconds to
    `POST /presence/heartbeat` with `{ credential, presenceId, issuedAt, signature }`.
    The Ed25519 signature uses the credential-bound browser player key over
    `rivet-auth-v1|presence|<audience>|<credentialId>|<presenceId>|<issuedAt>`.
-3. On sign out, leaving town, or page hide, the tab tries a signed
+   The client keeps `issuedAt` strictly increasing even if the browser clock
+   repeats or moves backwards.
+3. The Resident panel shows this tab's own server-presence health:
+   `connecting`, `confirmed`, `retrying` with a safe error category, or
+   `expired`. Transient failures retry with bounded backoff (2 s up to 15 s,
+   single-flight). Visibility changes, `online`, focus after an error, and
+   successful credential renewal wake an immediate heartbeat. The People panel
+   separately labels direct credential-verified peer connections and is not a
+   global presence registry; peer reports never register presence.
+4. On sign out, leaving town, or page hide, the tab tries a signed
    `POST /presence/disconnect` over
-   `rivet-auth-v1|presence-disconnect|<audience>|<credentialId>|<presenceId>|<issuedAt>`.
-   Stale records are also removed by TTL if the tab, network, or bot/service
-   stops abruptly.
-4. The server verifies the credential (pinned issuer keys, issuer, audience,
+   `rivet-auth-v1|presence-disconnect|<audience>|<credentialId>|<presenceId>|<issuedAt>`
+   (browser `keepalive` when available, with the proof timestamp ordered after
+   any in-flight heartbeat). Stale records are also removed by TTL if the tab,
+   network, or bot/service stops abruptly.
+5. The server verifies the credential (pinned issuer keys, issuer, audience,
    expiry, ≤300 s lifetime), fresh proof-of-possession window (±120 s), and
-   strictly increasing `issuedAt` per `presenceId` to reject replays. Presence
-   expiry is capped by both `PRESENCE_TTL_SECONDS` (default 45 s) and the
-   credential expiry. Disconnects record a bounded tombstone (last accepted
-   `issuedAt`), so replayed heartbeats after disconnect or expiry are rejected,
-   and a disconnect proof older than the active connection's last heartbeat is
-   rejected as stale instead of removing presence.
-5. Multiple tabs/devices for one resident are stored as separate connections
+   strictly increasing `issuedAt` per `presenceId` to reject replays. Heartbeats
+   and detailed list reads also require the credential to be the active current
+   session credential: rotated-out or revoked credentials get
+   `401 invalid_session` and cannot re-register presence. Disconnect remains a
+   cleanup operation with an unexpired credential. Presence expiry is capped by
+   both `PRESENCE_TTL_SECONDS` (default 45 s) and the credential expiry.
+   Disconnects record a bounded tombstone (last accepted `issuedAt`), so
+   replayed heartbeats after disconnect or expiry are rejected, and a disconnect
+   proof older than the active connection's last heartbeat is rejected as stale
+   instead of removing presence.
+6. Multiple tabs/devices for one resident are stored as separate connections
    under one resident record. `/rivet who` (using the service's internal
    registry) and authenticated `POST /presence/list` list one entry per resident
    with a connection count, so tabs do not create duplicate residents.
+7. The v0.4.0 live discrepancy (two peers in the People panel, one resident in
+   `/rivet who`) was reproduced as a refresh-session bug: credential renewal
+   replaced the in-memory `discordSession` with a session object missing the
+   browser's player key material, so subsequent heartbeats signed with an
+   undefined key and failed silently until presence TTL expired. v0.4.1 keeps
+   the key material attached to refreshed sessions, surfaces presence health,
+   and recovers on renewal. Separately, outdated cached clients that never send
+   heartbeats remain peer-visible but are intentionally not registered as
+   server presence, and background-throttled tabs recover when they become
+   visible or reconnect.
 
 Public read-only status: `GET /presence` returns only
 `{ ok, count, ttlSeconds }`. A healthy empty service returns `count: 0`. It
@@ -221,5 +245,10 @@ cleanup, agent-access refusal, and idempotent guild command registration.
 Presence is in-memory per service instance, like the auth sessions. Running
 multiple instances would need shared presence state; a restart briefly shows an
 empty town until browsers heartbeat again. Presence is bounded by credential
-expiry, so removed roles stop heartbeating within the documented ≤5-minute
-credential window (live refresh/revoke remains enforced by the auth service).
+expiry, and rotated/revoked credentials cannot heartbeat or read detail, so
+removed roles stop heartbeating within the documented ≤5-minute credential
+window (live refresh/revoke remains enforced by the auth service). Tests cover
+two independently authenticated residents, the refreshed-session key-loss
+regression, outdated clients absent from presence while still peer-connected,
+multi-tab connections, background-throttle TTL recovery, renewal/revocation
+rejection, stale disconnect ordering and the count-only public endpoint.

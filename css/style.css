@@ -93,6 +93,8 @@ nav .primary:hover { background: #a83412; }
 #perf { position: absolute; right: var(--safe-r); bottom: calc(var(--safe-b) + 12px); display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: min(360px, calc(100vw - 28px)); background: #10231fe6; color: #d8e6df; border: 1px solid #e6a92f55; border-radius: 6px; padding: 7px 10px; font: 13px/1.35 ui-monospace, Menlo, Consolas, monospace; pointer-events: none !important; }
 #perf span { white-space: nowrap; }
 #perf b { color: var(--brass); font-weight: 600; }
+#presence-state[data-status="confirmed"], #people-presence[data-status="confirmed"] { color: #2f6f5c; }
+#presence-state[data-status="retrying"], #people-presence[data-status="retrying"], #presence-state[data-status="expired"], #people-presence[data-status="expired"] { color: #9c2a0c; }
 .is-touch #perf { bottom: calc(var(--safe-b) + 162px); }
 #toasts { position: absolute; left: 50%; top: calc(var(--safe-t) + 74px); transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; width: min(420px, 60vw); pointer-events: none !important; }
 #toasts div { background: var(--cream); border-left: 5px solid var(--brass); border-radius: 4px; padding: 9px 14px; box-shadow: 0 4px 16px #0004; animation: drop .25s ease-out; }

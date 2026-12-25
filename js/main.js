@@ -14,10 +14,12 @@ import { Avatar, COATS, SKINS, HATS, EMOTES, cleanLook } from "./avatar.js";
 import { Net } from "./net.js";
 import {
   TOKEN_CLEAR_CODES,
+  attachResidentKey,
   classifyRefusal,
   credentialExpired,
   residenceFailureReason,
 } from "./resident-session.js";
+import { PresenceController, describePresenceStatus, presenceStatusDetail } from "./presence.js";
 import {
   QUALITY_LABELS,
   QUALITY_MODES,
@@ -40,8 +42,6 @@ import {
   randomNonce,
   refreshSession,
   revokeSession,
-  sendPresenceDisconnect,
-  sendPresenceHeartbeat,
   startUrl,
   validateDiscordConfig,
 } from "./discord-auth.js";
@@ -149,9 +149,7 @@ let discordSession = null;
 let discordRefreshing = false;
 let discordRenewTimer = null;
 const presenceId = randomNonce(16);
-let presenceTimer = null;
-let presenceInFlight = false;
-let presenceConnected = false;
+let presence = null;
 const others = new Map(); // peerId -> { avatar, name, target, ... }
 const muted = new Set(); // player keys
 
@@ -323,13 +321,16 @@ async function ensureDiscordKey() {
 }
 
 function rememberDiscordSession(session) {
-  discordSession = { ...session, secret: save.discord.secret, publicKey: save.discord.publicKey };
+  const keys = save.discord;
+  const remembered = attachResidentKey(session, keys);
+  discordSession = remembered;
   save.discord = {
-    ...save.discord,
+    ...keys,
     refreshToken: session.refreshToken,
     resident: session.resident,
   };
   persist();
+  return remembered;
 }
 
 function clearDiscordToken() {
@@ -350,8 +351,7 @@ async function refreshDiscordSession() {
     publicKey: d.publicKey,
     refreshToken: d.refreshToken,
   });
-  rememberDiscordSession(session);
-  return session;
+  return rememberDiscordSession(session);
 }
 
 async function exchangeDiscordTicket(ticket) {
@@ -363,8 +363,7 @@ async function exchangeDiscordTicket(ticket) {
     publicKey: d.publicKey,
     ticket,
   });
-  rememberDiscordSession(session);
-  return session;
+  return rememberDiscordSession(session);
 }
 
 async function startDiscordLogin(button, err) {
@@ -521,55 +520,59 @@ function leaveDiscordTown(code) {
   showDiscordLogin(code);
 }
 
-const PRESENCE_INTERVAL_MS = 15_000;
+function presenceSnapshot() {
+  return (
+    presence?.snapshot?.() ?? {
+      status: "idle",
+      errorCategory: null,
+      retryAttempt: 0,
+      lastConfirmedAt: 0,
+      expiresAt: 0,
+      active: false,
+    }
+  );
+}
 
-async function heartbeatPresence() {
-  if (!discordEnabled() || !inTown || !discordSession || presenceInFlight) return;
-  const session = discordSession;
-  presenceInFlight = true;
-  try {
-    await sendPresenceHeartbeat({
-      auth: config.DISCORD_AUTH,
-      secret: session.secret,
-      credential: session.credential,
-      credentialId: session.payload.jti,
-      presenceId,
-    });
-    if (inTown && discordSession === session) presenceConnected = true;
-  } catch {
-    if (discordSession === session) presenceConnected = false;
-  } finally {
-    presenceInFlight = false;
+function updatePresencePanel() {
+  const snap = presenceSnapshot();
+  const text = describePresenceStatus(snap);
+  for (const id of ["presence-state", "people-presence"]) {
+    const node = $(id);
+    if (!node) continue;
+    node.textContent = text;
+    node.dataset.status = snap.status;
   }
+  const detail = $("presence-detail");
+  if (detail) detail.textContent = presenceStatusDetail(snap);
 }
 
 function startPresence() {
-  clearInterval(presenceTimer);
-  presenceTimer = null;
   if (!discordEnabled() || !discordSession) return;
-  void heartbeatPresence();
-  presenceTimer = setInterval(heartbeatPresence, PRESENCE_INTERVAL_MS);
+  if (!presence) {
+    presence = new PresenceController({
+      presenceId,
+      getSession: () => discordSession,
+      getAuth: () => config.DISCORD_AUTH,
+      onUpdate: updatePresencePanel,
+    });
+  }
+  void presence.start();
 }
 
 async function stopPresence() {
-  clearInterval(presenceTimer);
-  presenceTimer = null;
-  const session = discordSession;
-  const wasConnected = presenceConnected;
-  presenceConnected = false;
-  if (!wasConnected || !session || !discordEnabled()) return;
-  try {
-    await sendPresenceDisconnect({
-      auth: config.DISCORD_AUTH,
-      secret: session.secret,
-      credential: session.credential,
-      credentialId: session.payload.jti,
-      presenceId,
-    });
-  } catch {
-    /* Stale presence is removed by the server TTL. */
-  }
+  if (!presence) return;
+  await presence.stop();
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && inTown && discordSession) void presence?.wake();
+});
+addEventListener("online", () => {
+  if (inTown && discordSession) void presence?.wake();
+});
+addEventListener("focus", () => {
+  if (inTown && discordSession && presence?.status !== "confirmed") void presence?.wake();
+});
 
 function startDiscordRenewal() {
   clearInterval(discordRenewTimer);
@@ -582,6 +585,7 @@ function startDiscordRenewal() {
       discordSession = session;
       if (myPass) myPass.name = session.resident.displayName;
       await net?.updateCredential(session.credential);
+      void presence?.wake();
     } catch (error) {
       const code = error?.code ?? "service_offline";
       const reason = residenceFailureReason({
@@ -1066,8 +1070,13 @@ const PANELS = {
   },
   invite() {
     if (discordEnabled()) {
+      const snap = presenceSnapshot();
       return [
         el("p", {}, `You are signed in as ${myPass.name} through Discord.`),
+        el("h3", {}, "Presence"),
+        el("p", {}, "Your tab's presence: ", el("strong", { id: "presence-state", "data-status": snap.status }, describePresenceStatus(snap))),
+        el("p", { className: "note", id: "presence-detail" }, presenceStatusDetail(snap)),
+        el("p", { className: "note" }, "Server presence is confirmed by signed heartbeats to the auth service. It is separate from direct peer connections in the People panel."),
         el("p", { className: "note" }, "Residence comes from the Rivet role in the town's Discord server. Access is re-checked when your short-lived credential renews."),
         el("button", { type: "button", className: "btn quiet", onclick: signOutDiscord }, "Sign out"),
       ];
@@ -1152,13 +1161,19 @@ const PANELS = {
   people() {
     const row = (name, detail, ...actions) => el("li", {}, el("div", {}, name, el("small", {}, detail)), el("div", { className: "row" }, ...actions));
     if (discordEnabled()) {
-      const rows = [row(`${myPass.name} (you)`, "Verified Discord resident")];
+      const snap = presenceSnapshot();
+      const rows = [
+        row(
+          `${myPass.name} (you)`,
+          el("span", {}, "Server presence: ", el("span", { id: "people-presence", "data-status": snap.status }, describePresenceStatus(snap))),
+        ),
+      ];
       for (const [id, p] of net.players) {
         const key = p.pass.player;
         rows.push(
           row(
             p.name ?? p.pass.name,
-            "Verified Discord resident",
+            "Connected to you (credential verified)",
             el("button", {
               type: "button",
               className: "btn quiet small",
@@ -1173,7 +1188,7 @@ const PANELS = {
       return [
         others.size === 0 && el("p", {}, relayNote()),
         el("ul", {}, rows),
-        el("p", { className: "note" }, "Residents are verified through Discord by the town's auth service."),
+        el("p", { className: "note" }, "This list shows direct peer connections verified by their Discord credential, not the server's global presence registry. /rivet who uses signed presence heartbeats."),
       ];
     }
     const about = (p, rivets) => `${p.invitedBy ? `Invited by ${p.invitedBy}` : "Founder"}, ${rivets} of ${RIVETS} rivets`;
