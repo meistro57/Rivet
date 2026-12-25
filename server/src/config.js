@@ -2,11 +2,13 @@
 // Environment parsing and fail-closed validation. Error messages name the
 // variable, never its value.
 
+import { resolve } from "node:path";
 import { ConfigError } from "./errors.js";
 import {
   isRawEd25519PublicKey,
   loadSigningKeyFromFile,
 } from "./crypto.js";
+import { STATIC_WEB_ROOT, isInside } from "./paths.js";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -100,6 +102,9 @@ export function loadConfig(env = process.env) {
   }
 
   const signingKeyFile = required(env, "SIGNING_KEY_FILE");
+  if (isInside(STATIC_WEB_ROOT, resolve(signingKeyFile))) {
+    throw new ConfigError("SIGNING_KEY_FILE must be outside the static web root");
+  }
   const signingKeyId = required(env, "SIGNING_KEY_ID");
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(signingKeyId)) {
     throw new ConfigError("SIGNING_KEY_ID must contain only letters, digits, . _ -");
@@ -151,6 +156,19 @@ export function loadConfig(env = process.env) {
   parseUrl(tokenUrl, "DISCORD_TOKEN_URL", { allowQuery: false, allowHash: false });
   parseUrl(apiBaseUrl, "DISCORD_API_BASE", { allowQuery: false, allowHash: false });
 
+  const matchmakingRoomPassword = required(env, "MATCHMAKING_ROOM_PASSWORD");
+  if (!/^[\x21-\x7e]{32,512}$/.test(matchmakingRoomPassword)) {
+    throw new ConfigError("MATCHMAKING_ROOM_PASSWORD must be 32-512 printable ASCII characters");
+  }
+  const matchmakingAppId = (env.MATCHMAKING_APP_ID || `${audience}-discord`).trim();
+  const matchmakingRoomId = (env.MATCHMAKING_ROOM_ID || "rivet-discord-town").trim();
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(matchmakingAppId)) {
+    throw new ConfigError("MATCHMAKING_APP_ID must contain only letters, digits, . _ : -");
+  }
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(matchmakingRoomId)) {
+    throw new ConfigError("MATCHMAKING_ROOM_ID must contain only letters, digits, . _ : -");
+  }
+
   const credentialTtlSeconds = integerEnv(env, "CREDENTIAL_TTL_SECONDS", 300, { min: 5, max: 300 });
   const sessionTtlSeconds = integerEnv(env, "SESSION_TTL_SECONDS", 8 * 60 * 60, {
     min: 60,
@@ -201,6 +219,11 @@ export function loadConfig(env = process.env) {
     allowedReturnUrls,
     allowedReturnUrlSet: new Set(allowedReturnUrls),
     allowedOrigins,
+    matchmaking: {
+      appId: matchmakingAppId,
+      roomId: matchmakingRoomId,
+      password: matchmakingRoomPassword,
+    },
     discord: {
       clientId,
       clientSecret,

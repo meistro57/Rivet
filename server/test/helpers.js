@@ -55,6 +55,7 @@ export async function startMockDiscord({ guildId, roleId }) {
     failTokenStatus: 0,
     failMemberStatus: 0,
     expiresInSeconds: 3600,
+    pending: false,
     codes: new Map(),
     tokens: new Map(),
     refreshTokens: new Map(),
@@ -150,6 +151,7 @@ export async function startMockDiscord({ guildId, roleId }) {
       return send(200, {
         user: { id: entry.userId, username: entry.username },
         roles: [...state.roles],
+        pending: state.pending === true,
       });
     }
 
@@ -205,6 +207,7 @@ export async function createTestContext(envOverrides = {}, deps = {}) {
     ALLOWED_RETURN_URLS: TOWN_RETURN,
     SIGNING_KEY_FILE: keyFile,
     SIGNING_KEY_ID: "test-key-1",
+    MATCHMAKING_ROOM_PASSWORD: "test-matchmaking-room-password-0123456789abcdef",
     DISCORD_TIMEOUT_MS: "2000",
     RATE_LIMIT_MAX: "100",
     ...envOverrides,

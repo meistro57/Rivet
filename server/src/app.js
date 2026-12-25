@@ -65,7 +65,9 @@ function callbackErrorCode(error) {
   if (!(error instanceof AuthError)) return "server_error";
   if (error.code === "guild_required") return "guild_required";
   if (error.code === "role_required") return "role_required";
-  if (error.code === "oauth_failed") return "oauth_failed";
+  if (error.code === "membership_pending") return "membership_pending";
+  if (error.code === "oauth_failed" || error.code === "invalid_session") return "oauth_failed";
+  if (error.code === "reauth_required") return "oauth_failed";
   if (error.code === "auth_unavailable") return "auth_unavailable";
   return "server_error";
 }
@@ -234,17 +236,22 @@ export function createAuthService(config, deps = {}) {
       refreshToken,
       sessionExpiresAt: new Date(session.expiresAt).toISOString(),
       resident: { id: session.residentId, displayName: session.displayName },
+      matchmaking: {
+        appId: config.matchmaking.appId,
+        roomId: config.matchmaking.roomId,
+        password: config.matchmaking.password,
+      },
       issuer: config.issuer,
       audience: config.audience,
     };
   }
 
-  async function revalidateSession(session, refreshToken) {
+  async function verifyMembership({ discordTokens: initialTokens, discordUserId, revoke }) {
     const now = clock();
-    let discordTokens = { ...(session.discord ?? {}) };
+    let discordTokens = { ...(initialTokens ?? {}) };
     if (!discordTokens.accessToken || discordTokens.accessTokenExpiresAt <= now + 30_000) {
       if (!discordTokens.refreshToken) {
-        store.revokeSession(refreshToken, session.playerPublicKey);
+        revoke();
         throw new AuthError("reauth_required", 401);
       }
       try {
@@ -258,9 +265,7 @@ export function createAuthService(config, deps = {}) {
           refreshToken: refreshed.refreshToken ?? discordTokens.refreshToken,
         };
       } catch (error) {
-        if (error instanceof AuthError && error.code === "reauth_required") {
-          store.revokeSession(refreshToken, session.playerPublicKey);
-        }
+        if (error instanceof AuthError && error.code === "reauth_required") revoke();
         throw error;
       }
     }
@@ -273,21 +278,33 @@ export function createAuthService(config, deps = {}) {
         error instanceof AuthError &&
         ["role_required", "guild_required", "oauth_failed"].includes(error.code)
       ) {
-        store.revokeSession(refreshToken, session.playerPublicKey);
+        revoke();
         if (error.code === "oauth_failed") throw new AuthError("reauth_required", 401);
       }
       throw error;
     }
 
-    if (member.user?.id && member.user.id !== session.discordUserId) {
-      store.revokeSession(refreshToken, session.playerPublicKey);
+    if (member.user?.id && member.user.id !== discordUserId) {
+      revoke();
       throw new AuthError("invalid_session", 401);
     }
+    if (discord.isPending(member)) {
+      revoke();
+      throw new AuthError("membership_pending", 403);
+    }
     if (!discord.hasRole(member)) {
-      store.revokeSession(refreshToken, session.playerPublicKey);
+      revoke();
       throw new AuthError("role_required", 403);
     }
     return discordTokens;
+  }
+
+  async function revalidateSession(session, refreshToken) {
+    return verifyMembership({
+      discordTokens: session.discord,
+      discordUserId: session.discordUserId,
+      revoke: () => store.revokeSession(refreshToken, session.playerPublicKey),
+    });
   }
 
   async function handleStart(req, res, url) {
@@ -352,11 +369,11 @@ export function createAuthService(config, deps = {}) {
         codeVerifier: record.codeVerifier,
       });
       const user = await discord.fetchMe(tokens.accessToken);
-      const member = await discord.fetchMember(tokens.accessToken);
-      if (member.user?.id && member.user.id !== user.id) {
-        throw new AuthError("oauth_failed", 400);
-      }
-      if (!discord.hasRole(member)) throw new AuthError("role_required", 403);
+      const verifiedTokens = await verifyMembership({
+        discordTokens: tokens,
+        discordUserId: user.id,
+        revoke: () => {},
+      });
 
       const displayName = sanitizeDisplayName(user.global_name || user.username || "");
       const residentId = residentIdFor({
@@ -371,7 +388,7 @@ export function createAuthService(config, deps = {}) {
         residentId,
         discordUserId: user.id,
         displayName,
-        discordTokens: tokens,
+        discordTokens: verifiedTokens,
         expiresAt: clock() + config.ticketTtlSeconds * 1000,
       });
       sendRedirect(res, `${record.returnUrl}#rivet_auth=${encodeURIComponent(ticket)}`, [
@@ -402,6 +419,12 @@ export function createAuthService(config, deps = {}) {
       throw new AuthError("invalid_proof", 401);
     }
 
+    const discordTokens = await verifyMembership({
+      discordTokens: record.discordTokens,
+      discordUserId: record.discordUserId,
+      revoke: () => {},
+    });
+
     const now = clock();
     const refreshToken = randomToken(32);
     const session = {
@@ -412,7 +435,7 @@ export function createAuthService(config, deps = {}) {
       displayName: record.displayName,
       guildId: config.discord.guildId,
       roleId: config.discord.roleId,
-      discord: { ...record.discordTokens },
+      discord: discordTokens,
       createdAt: now,
       updatedAt: now,
       expiresAt: now + config.sessionTtlSeconds * 1000,

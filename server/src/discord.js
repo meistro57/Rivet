@@ -179,4 +179,8 @@ export class DiscordClient {
   hasRole(member) {
     return Array.isArray(member?.roles) && member.roles.includes(this.roleId);
   }
+
+  isPending(member) {
+    return member?.pending === true;
+  }
 }

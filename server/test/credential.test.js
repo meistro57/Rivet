@@ -95,6 +95,10 @@ test("credential rejects tampering, wrong town, wrong issuer, expiry and key mis
   rejects(() => verifyCredential(issued.credential, { ...base, issuer: "https://other.example" }), "wrong_issuer");
   rejects(() => verifyCredential(issued.credential, { ...base, audience: "town-b" }), "wrong_audience");
   rejects(
+    () => verifyCredential(issued.credential, { ...base, now: now + 300_000 }),
+    "credential_expired",
+  );
+  rejects(
     () => verifyCredential(issued.credential, { ...base, now: now + 301_000 }),
     "credential_expired",
   );

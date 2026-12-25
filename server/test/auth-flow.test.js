@@ -89,6 +89,9 @@ test("allowed member completes OAuth, exchanges a ticket and receives a verifiab
   assert.ok(data.refreshToken);
   assert.ok(Date.parse(data.credentialExpiresAt) > Date.now());
   assert.ok(Date.parse(data.sessionExpiresAt) > Date.parse(data.credentialExpiresAt));
+  assert.equal(payload.exp - payload.iat, ctx.config.credentialTtlSeconds);
+  assert.equal(payload.exp - payload.iat, 300);
+  assert.deepEqual(data.matchmaking, ctx.config.matchmaking);
   assert.equal(JSON.stringify(data).includes("discord-access"), false);
   assert.equal(JSON.stringify(data).includes(ctx.config.discord.clientSecret), false);
 
@@ -116,13 +119,20 @@ test("allowed member completes OAuth, exchanges a ticket and receives a verifiab
       publicKey: ctx.config.signingKey.publicKeyRaw,
     },
   ]);
+  assert.equal(JSON.stringify(keys).includes(ctx.config.matchmaking.password), false);
 
   const health = await ctx.authFetch("/health");
   assert.equal(health.status, 200);
-  assert.equal((await health.json()).ok, true);
+  const healthData = await health.json();
+  assert.equal(healthData.ok, true);
+  assert.equal(JSON.stringify(healthData).includes(ctx.config.matchmaking.password), false);
   const ready = await ctx.authFetch("/ready");
   assert.equal(ready.status, 200);
-  assert.equal((await ready.json()).ready, true);
+  const readyData = await ready.json();
+  assert.equal(readyData.ready, true);
+  assert.equal(JSON.stringify(readyData).includes(ctx.config.matchmaking.password), false);
+  assert.equal(start.location.includes(ctx.config.matchmaking.password), false);
+  assert.equal(callback.location.includes(ctx.config.matchmaking.password), false);
 
   await new Promise((resolve) => setImmediate(resolve));
   const logs = ctx.logs.join("\n");
@@ -134,6 +144,7 @@ test("allowed member completes OAuth, exchanges a ticket and receives a verifiab
     ticket,
     data.credential,
     data.refreshToken,
+    ctx.config.matchmaking.password,
   ]) {
     assert.equal(logs.includes(secret), false, "logs must not contain secrets");
   }
@@ -363,6 +374,7 @@ test("refresh revalidates Discord role, rotates tokens and revokes after role re
   assert.equal(refreshed.res.status, 200);
   assert.notEqual(refreshed.data.refreshToken, login.data.refreshToken);
   assert.notEqual(refreshed.data.credentialId, firstCredential.jti);
+  assert.deepEqual(refreshed.data.matchmaking, ctx.config.matchmaking);
   const secondCredential = verify(ctx, refreshed.data.credential, client);
   assert.equal(secondCredential.sub, firstCredential.sub);
 
@@ -415,6 +427,7 @@ test("refresh revalidates Discord role, rotates tokens and revokes after role re
   assert.equal(removed.res.status, 403);
   assert.equal(removed.data.error, "role_required");
   assert.equal(removed.data.credential, undefined);
+  assert.equal(JSON.stringify(removed.data).includes(ctx.config.matchmaking.password), false);
 
   ctx.mock.state.roles = [ctx.config.discord.roleId];
   const retryChallenge = await ctx.makeChallenge(client.publicKeyRaw, "refresh");
@@ -433,11 +446,12 @@ test("refresh revalidates Discord role, rotates tokens and revokes after role re
 });
 
 test("refresh uses the Discord refresh token when the access token is near expiry", async (t) => {
-  const ctx = await withContext(t);
+  let now = 1_800_000_000_000;
+  const ctx = await withContext(t, {}, { clock: () => now });
   const client = makeClientKey();
-  ctx.mock.state.expiresInSeconds = 1;
   const login = await completeLogin(ctx, client);
   assert.equal(ctx.mock.state.calls.token, 1);
+  now += 3_601_000;
   const challenge = await ctx.makeChallenge(client.publicKeyRaw, "refresh");
   const refreshed = await ctx.refresh(
     {
@@ -449,7 +463,7 @@ test("refresh uses the Discord refresh token when the access token is near expir
   );
   assert.equal(refreshed.res.status, 200);
   assert.equal(ctx.mock.state.calls.token, 2);
-  verify(ctx, refreshed.data.credential, client);
+  verify(ctx, refreshed.data.credential, client, now);
 });
 
 test("refresh fails closed during Discord outage and recovers once auth is available", async (t) => {
@@ -555,6 +569,104 @@ test("refresh rejects wrong purpose, wrong proof and expired challenges", async 
   });
   assert.equal(wrongSignature.status, 401);
   assert.equal((await wrongSignature.json()).error, "invalid_proof");
+});
+
+test("pending Discord membership is rejected at login, exchange and refresh", async (t) => {
+  const ctx = await withContext(t);
+  const client = makeClientKey();
+
+  ctx.mock.state.pending = true;
+  const pendingStart = await ctx.startOAuth({ playerPublicKey: client.publicKeyRaw });
+  const pendingCallback = await ctx.callback({
+    state: pendingStart.state,
+    cookie: pendingStart.cookie,
+    code: "allowed-code",
+  });
+  assert.equal(pendingCallback.res.status, 302);
+  assert.equal(
+    ctx.parseFragment(pendingCallback.location).fragment.get("rivet_auth_error"),
+    "membership_pending",
+  );
+  assert.equal(ctx.service.store.tickets.size, 0);
+
+  ctx.mock.state.pending = false;
+  const delayedStart = await ctx.startOAuth({ playerPublicKey: client.publicKeyRaw });
+  const delayedCallback = await ctx.callback({
+    state: delayedStart.state,
+    cookie: delayedStart.cookie,
+    code: "bob-code",
+  });
+  const ticket = ctx.parseFragment(delayedCallback.location).fragment.get("rivet_auth");
+  ctx.mock.state.pending = true;
+  const pendingExchange = await ctx.exchange(ticket, client);
+  assert.equal(pendingExchange.res.status, 403);
+  assert.equal(pendingExchange.data.error, "membership_pending");
+  assert.equal(pendingExchange.data.credential, undefined);
+  assert.equal(JSON.stringify(pendingExchange.data).includes(ctx.config.matchmaking.password), false);
+
+  ctx.mock.state.pending = false;
+  ctx.mock.registerUser({
+    code: "carol-code",
+    userId: "100000000000000003",
+    username: "carol",
+    globalName: "Carol",
+    refreshToken: "discord-refresh-3",
+  });
+  const login = await completeLogin(ctx, client, { code: "carol-code" });
+  ctx.mock.state.pending = true;
+  const refreshChallenge = await ctx.makeChallenge(client.publicKeyRaw, "refresh");
+  const pendingRefresh = await ctx.refresh(
+    {
+      refreshToken: login.data.refreshToken,
+      challengeId: refreshChallenge.data.challengeId,
+      nonce: refreshChallenge.data.nonce,
+    },
+    client,
+  );
+  assert.equal(pendingRefresh.res.status, 403);
+  assert.equal(pendingRefresh.data.error, "membership_pending");
+  assert.equal(pendingRefresh.data.credential, undefined);
+});
+
+test("delayed exchange tickets re-check role and expire within their TTL", async (t) => {
+  const ctx = await withContext(t);
+  const client = makeClientKey();
+  const start = await ctx.startOAuth({ playerPublicKey: client.publicKeyRaw });
+  const callback = await ctx.callback({
+    state: start.state,
+    cookie: start.cookie,
+    code: "allowed-code",
+  });
+  const ticket = ctx.parseFragment(callback.location).fragment.get("rivet_auth");
+
+  ctx.mock.state.roles = [];
+  const removed = await ctx.exchange(ticket, client);
+  assert.equal(removed.res.status, 403);
+  assert.equal(removed.data.error, "role_required");
+  assert.equal(removed.data.credential, undefined);
+  assert.equal(JSON.stringify(removed.data).includes(ctx.config.matchmaking.password), false);
+
+  ctx.mock.state.roles = [ctx.config.discord.roleId];
+  const replay = await ctx.exchange(ticket, client);
+  assert.equal(replay.res.status, 401);
+  assert.equal(replay.data.error, "invalid_ticket");
+});
+
+test("expired exchange tickets cannot be redeemed after activation delay", async (t) => {
+  let now = 1_800_000_000_000;
+  const ctx = await withContext(t, {}, { clock: () => now });
+  const client = makeClientKey();
+  const start = await ctx.startOAuth({ playerPublicKey: client.publicKeyRaw });
+  const callback = await ctx.callback({
+    state: start.state,
+    cookie: start.cookie,
+    code: "allowed-code",
+  });
+  const ticket = ctx.parseFragment(callback.location).fragment.get("rivet_auth");
+  now += (ctx.config.ticketTtlSeconds + 1) * 1000;
+  const expired = await ctx.exchange(ticket, client);
+  assert.equal(expired.res.status, 401);
+  assert.equal(expired.data.error, "invalid_ticket");
 });
 
 test("rate limits return 429 with Retry-After", async (t) => {

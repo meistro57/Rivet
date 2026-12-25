@@ -16,21 +16,24 @@ npm dependencies**; it uses Node 20+ built-ins (`node:http`, `node:crypto`,
 
 ## Quick start
 
-From the repository root:
+From the repository root (private files stay outside the repo/static web root):
 
 ```bash
 cd server
 
-# 1. Generate a server-only Ed25519 signing key (mode 0600).
-node scripts/generate-signing-key.js secrets/signing-key.pem
-
-# 2. Run the automated tests (mock Discord API, no credentials needed).
+# 1. Run the automated tests (mock Discord API, no credentials needed).
 npm test
 
-# 3. Configure and run the service when you have operator-provided Discord IDs.
-cp .env.example .env
-# Edit .env locally. Never commit it.
-node --env-file=.env index.js
+# 2. Generate a server-only Ed25519 signing key outside the static web root.
+node scripts/generate-signing-key.js "$HOME/.config/rivet-auth/signing-key.pem"
+
+# 3. Copy the template to a private env file outside the repo and edit locally.
+install -d -m 700 "$HOME/.config/rivet-auth"
+cp .env.example "$HOME/.config/rivet-auth/auth.env"
+chmod 600 "$HOME/.config/rivet-auth/auth.env"
+# Set SIGNING_KEY_FILE to the absolute key path, MATCHMAKING_ROOM_PASSWORD,
+# and operator-provided Discord IDs in auth.env. Never commit it.
+node --env-file="$HOME/.config/rivet-auth/auth.env" index.js
 ```
 
 `GET http://127.0.0.1:8787/health` should return `{"ok":true,...}`.
@@ -57,9 +60,11 @@ Browser (static Pages)                Auth service                      Discord
                                       mint single-use ticket
 6. 302 to return URL#rivet_auth=<ticket> (fragment, not sent to servers)
 7. POST /auth/exchange  ------------->  verify Ed25519 proof of player key
-   {ticket, signature}                  consume ticket, mint session +
-                                        short-lived credential (never in URL)
-8. credential + refreshToken  <--------
+   {ticket, signature}                  consume ticket, re-check pending/role
+                                        live, mint session + credential +
+                                        protected matchmaking room material
+8. credential, refreshToken,  <--------
+   matchmaking material
 9. optional POST /auth/challenge then /auth/refresh: fresh proof + live
    Discord guild-member role re-check; rotate refresh token; new credential.
 ```
@@ -67,9 +72,15 @@ Browser (static Pages)                Auth service                      Discord
 The service verifies the **stable Discord user id**, the configured **guild
 id**, and the configured numeric **Rivet role id** from the Discord guild
 member endpoint (`guilds.members.read`). It never authorizes by display name
-or role name. Missing membership, missing role, invalid state, expired state,
-wrong browser cookie, replayed state/ticket, Discord errors and timeouts all
-fail closed.
+or role name. Pending guild membership (`pending: true`) is rejected at login,
+exchange and refresh. Missing membership, missing role, invalid state, expired
+state, wrong browser cookie, replayed state/ticket, Discord errors and
+timeouts all fail closed.
+
+Discord-mode matchmaking room material (`appId`, `roomId`, `password`) is kept
+in the auth service's private environment, never in `config.js` or the static
+bundle, and is returned only from authenticated exchange/refresh JSON responses
+(never in URLs, health/keys endpoints, errors, or logs).
 
 ## Files
 
@@ -83,6 +94,7 @@ fail closed.
 | `server/src/contract.js` | Canonical proof message formats for Mission 02 |
 | `server/src/store.js` | In-memory states, tickets, challenges, sessions |
 | `server/src/rate-limit.js` | Per-route/client fixed-window limiter |
+| `server/src/paths.js` | Static-web-root path guard and private config defaults |
 | `server/.env.example` | Example environment variables (no secrets) |
 | `server/scripts/generate-signing-key.js` | Operator key generator |
 | `server/test/*.test.js` | Automated tests with mock OAuth/Discord API |
@@ -95,8 +107,9 @@ fail closed.
    `DISCORD_REDIRECT_URI`, for example
    `https://auth.example.com/auth/discord/callback`.
 3. Confirm **no** secret is put in the repo or frontend. Copy the client id
-   and client secret only into `server/.env` on the host (file mode `0600`
-   recommended).
+   and client secret only into a private env file outside the static web root
+   (e.g. `~/.config/rivet-auth/auth.env` or `/etc/rivet-auth/auth.env`, mode
+   `0600`). Never create `server/.env` in the repository.
 4. In the Discord server, create a role named **Rivet** (the name is for
    humans; the service checks its numeric role id). Enable Developer Mode to
    copy the server (guild) id and the Rivet role id into `DISCORD_GUILD_ID`
@@ -120,9 +133,11 @@ Important variables:
 | `PUBLIC_BASE_URL` | yes | Exact public origin/base path, e.g. `https://auth.example.com` |
 | `ISSUER` | no | Defaults to `PUBLIC_BASE_URL`; exact `iss` in credentials |
 | `TOWN_AUDIENCE` | yes | Town audience `aud`; match `config.APP_ID` |
-| `SIGNING_KEY_FILE` | yes | Path to Ed25519 PKCS#8 PEM private key, server-only |
+| `SIGNING_KEY_FILE` | yes | Absolute path to Ed25519 PKCS#8 PEM private key outside the static web root; in-root paths are rejected |
 | `SIGNING_KEY_ID` | yes | Key id (`kid`) placed in credentials |
 | `PREVIOUS_VERIFY_KEYS` | no | Rotation list of `kid:base64urlRawPublicKey` entries |
+| `MATCHMAKING_ROOM_PASSWORD` | yes | 32–512 printable ASCII chars; protected room material, delivered only in authenticated exchange/refresh responses |
+| `MATCHMAKING_APP_ID`, `MATCHMAKING_ROOM_ID` | no | Defaults `<TOWN_AUDIENCE>-discord` and `rivet-discord-town`; separate matchmaking namespace |
 | `DISCORD_CLIENT_ID` | yes | Discord application id |
 | `DISCORD_CLIENT_SECRET` | yes | Server-only; never commit or expose to browsers |
 | `DISCORD_GUILD_ID` | yes | Numeric guild id that grants residence |
@@ -146,15 +161,18 @@ list is used for exact redirect validation; there is no prefix matching.
 
 ### Signing key generation and rotation
 
-From `server/`, generate a server-only key pair:
+From `server/`, generate a server-only key pair outside the static web root:
 
 ```bash
-node scripts/generate-signing-key.js secrets/signing-key.pem
+node scripts/generate-signing-key.js "$HOME/.config/rivet-auth/signing-key.pem"
 ```
 
-This writes a PKCS#8 Ed25519 PEM with mode `0600` and prints the raw public
-key. Back the key file up securely (it is the only key material needed; there
-is no database). It must never be served by the static site or committed.
+The generator defaults to `~/.config/rivet-auth/signing-key.pem`, refuses any
+path inside the repository/static web root, writes a PKCS#8 Ed25519 PEM with
+mode `0600`, and prints the raw public key. Configuration validation also
+refuses a `SIGNING_KEY_FILE` under the static web root. Back the key file up
+securely (it is the only key material needed; there is no database). It must
+never be served by the static site or committed.
 
 To rotate keys:
 
@@ -177,10 +195,13 @@ npm test
 
 The suite starts real local HTTP servers for the auth service and a
 programmable mock Discord API. It covers allowed login, role/guild denial,
-state expiry/reuse/browser binding, return URL allowlisting, exchange ticket
-single-use and proof checks, credential tampering/expiry/rotation, refresh
-role re-checks and token rotation, role removal revocation, Discord timeout
-and 5xx fail-closed behavior, revoke, CORS, rate limiting and log privacy.
+pending membership rejection, state expiry/reuse/browser binding, return URL
+allowlisting, exchange ticket single-use/proof/delayed-role re-check checks,
+credential tampering/expiry/rotation and exact 300 s bound, refresh role
+re-checks and token rotation, role removal revocation, Discord timeout and 5xx
+fail-closed behavior, revoke, CORS, rate limiting, protected room material
+delivery, log privacy, private-path rejection and static-web-root HTTP
+non-exposure.
 
 ### Manual local run with the static frontend
 
@@ -190,19 +211,27 @@ and registered in Discord. For local-only development use
 URL:
 
 ```bash
-# Terminal 1: serve the unchanged static Rivet site
+# Terminal 1: serve the unchanged static Rivet site (repo root only)
 python -m http.server 8000
 
-# Terminal 2: run the auth service
+# Terminal 2: run the auth service with private files outside the repo
 cd server
-cp .env.example .env
+install -d -m 700 "$HOME/.config/rivet-auth"
+cp .env.example "$HOME/.config/rivet-auth/auth.env"
 # Set PUBLIC_BASE_URL=http://localhost:8787
 #     ISSUER=http://localhost:8787
 #     DISCORD_REDIRECT_URI=http://localhost:8787/auth/discord/callback
 #     ALLOWED_RETURN_URLS=http://localhost:8000/
-#     plus local Discord IDs/secret and a generated SIGNING_KEY_FILE.
-node --env-file=.env index.js
+#     SIGNING_KEY_FILE=/absolute/path/outside/repo/signing-key.pem
+#     MATCHMAKING_ROOM_PASSWORD=<32+ random chars>
+#     plus local Discord IDs/secret.
+node --env-file="$HOME/.config/rivet-auth/auth.env" index.js
 ```
+
+Do not place `auth.env` or signing keys under the directory served by
+`python -m http.server`; the static server would otherwise expose them. The
+service refuses in-repo signing keys, and the test suite verifies common
+private paths return HTTP 404 from a static server rooted at the repo.
 
 Then drive the start URL manually or wait for Mission 02's login UI:
 `http://localhost:8787/auth/discord/start?player_pub=<ed25519-raw-pub-b64url>&return=http%3A%2F%2Flocalhost%3A8000%2F`.
@@ -214,7 +243,11 @@ use a tunnel/reverse proxy with an exact registered callback in that case.
 The service is a single Node process intended to run on a small self-hosted
 Linux machine behind an HTTPS reverse proxy. It stores all state in memory and
 does not require a database. Run it as an unprivileged user with read access
-only to the signing key and env file.
+only to the signing key and env file, both stored outside the repository/static
+web root (for example `/etc/rivet-auth/auth.env` and
+`/etc/rivet-auth/signing-key.pem`, mode `0600`). Rotating
+`MATCHMAKING_ROOM_PASSWORD` and restarting changes the protected Discord-mode
+room material; clients receive the new value on their next exchange/refresh.
 
 Health/readiness probes:
 
@@ -256,7 +289,10 @@ Alternatively set `TLS_CERT_FILE` and `TLS_KEY_FILE` to terminate TLS directly
 in Node; no proxy is then required. In both cases set `PUBLIC_BASE_URL`,
 `ISSUER`, `DISCORD_REDIRECT_URI`, and `ALLOWED_RETURN_URLS` to the exact public
 values. Keep the env file and key outside the web root, with minimal filesystem
-permissions. Do not log request bodies, query strings, cookies, or
+permissions; the service rejects `SIGNING_KEY_FILE` paths under the repo root,
+and the test suite checks that `/server/.env`, `/server/secrets/` and
+`/auth.env` are not present or retrievable over static HTTP. Do not log request
+bodies, query strings, cookies, or
 `Authorization` headers. Restarting the process clears in-memory sessions,
 tickets, challenges and OAuth states; issued credentials remain verifiable
 until their short expiry. There is no backup requirement for runtime data; back
@@ -277,17 +313,18 @@ All timestamps in credentials (`iat`, `exp`) are integer Unix seconds. API
 | `GET` | `/ready` | Readiness JSON; public CORS `*` |
 | `GET` | `/auth/keys` | Public issuer/audience and Ed25519 verification keys (`kid`, `alg`, `publicKey` raw base64url) |
 | `GET` | `/auth/discord/start?player_pub=...&return=...` | Validates raw 32-byte Ed25519 player public key and exact return URL; sets single-use HttpOnly binding cookie; 302 to Discord authorize URL (PKCE S256, scopes `identify guilds.members.read`). Omitting `return` uses the first allowed return URL. |
-| `GET` | `/auth/discord/callback?code=...&state=...` | Checks state + browser cookie, exchanges code server-side, verifies guild + role, redirects to exact return URL with one-time ticket in fragment `#rivet_auth=<ticket>`. Failures redirect with `#rivet_auth_error=<safe_code>` (e.g. `discord_denied`, `oauth_failed`, `role_required`, `guild_required`, `auth_unavailable`) or 400 for invalid state. |
-| `POST` | `/auth/exchange` | Body `{ ticket, signature }`; verifies Ed25519 proof over the exchange message; consumes ticket; returns credential, refresh token, expiry and safe resident display data. |
+| `GET` | `/auth/discord/callback?code=...&state=...` | Checks state + browser cookie, exchanges code server-side, verifies guild + role and rejects pending membership, redirects to exact return URL with one-time ticket in fragment `#rivet_auth=<ticket>`. Failures redirect with `#rivet_auth_error=<safe_code>` (e.g. `discord_denied`, `oauth_failed`, `role_required`, `guild_required`, `membership_pending`, `auth_unavailable`) or 400 for invalid state. |
+| `POST` | `/auth/exchange` | Body `{ ticket, signature }`; verifies Ed25519 proof over the exchange message; consumes single-use ticket, re-checks pending membership + guild/role live (so delayed tickets cannot outlive revocation), and returns credential, refresh token, expiry, safe resident display data and protected `matchmaking` room material. |
 | `POST` | `/auth/challenge` | Body `{ playerPublicKey, purpose: "refresh" \| "revoke" }`; returns `{ challengeId, nonce, purpose, expiresAt }` (single-use, 60 s TTL). |
-| `POST` | `/auth/refresh` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP, re-checks Discord guild member role live, rotates refresh token and issues a new short-lived credential. Role removal/guild loss revokes the session; Discord outage returns 503 without issuing a credential. |
+| `POST` | `/auth/refresh` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP, re-checks pending membership, guild and Discord role live, rotates refresh token and issues a new short-lived credential plus current `matchmaking` material. Role removal/guild loss/pending membership revokes the session; Discord outage returns 503 without issuing a credential. |
 | `POST` | `/auth/revoke` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP and invalidates the refresh session (idempotent for an already-gone session). |
 
 Error responses are `{ "error": "<stable_code>" }` with appropriate status
 codes. Rate-limited requests return `429` with `Retry-After`. Common safe
 codes include `invalid_state`, `invalid_return_url`, `invalid_player_key`,
 `invalid_ticket`, `invalid_proof`, `invalid_session`, `invalid_challenge`,
-`role_required`, `guild_required`, `auth_unavailable`, `reauth_required`,
+`role_required`, `guild_required`, `membership_pending`, `auth_unavailable`,
+`reauth_required`,
 `origin_not_allowed`, `rate_limited`, `payload_too_large`,
 `unsupported_media_type`, `method_not_allowed`, `not_found`, and
 `internal_error`.
@@ -356,15 +393,19 @@ separate matchmaking rooms.
 
 ### Session and revocation semantics
 
-- Credentials live at most **5 minutes** (`CREDENTIAL_TTL_SECONDS` max 300).
-  Server-side session lifetime defaults to 8 hours.
+- Credentials live at most **5 minutes** (`CREDENTIAL_TTL_SECONDS` max 300,
+  values above 300 rejected at startup). Server-side session lifetime defaults
+  to 8 hours.
 - Refresh tokens are opaque 32-byte random secrets returned only in exchange/
   refresh JSON, stored server-side only as SHA-256 hashes, and rotated on every
   successful refresh. Old refresh tokens stop working immediately.
-- Every refresh obtains a fresh single-use challenge and re-checks the Discord
-  guild-member role live (using server-side in-memory Discord tokens, refreshed
-  as needed). A removed role or lost guild revokes the session immediately and
-  refuses further credentials.
+- Both **exchange** and **refresh** re-check pending membership, guild and role
+  live with Discord (using server-side in-memory Discord tokens, refreshed as
+  needed). A delayed 60 s exchange ticket therefore cannot extend a removed
+  role's five-minute bound: if access was revoked before ticket redemption, the
+  exchange fails and issues no credential. A removed role, lost guild or pending
+  membership revokes the refresh session immediately and refuses further
+  credentials.
 - `/auth/revoke` invalidates a refresh session. Previously issued credentials
   remain cryptographically valid until their `exp` (≤ 5 minutes) unless peers
   also observe revocation; this is a **bounded**, not instant, eviction
@@ -381,10 +422,15 @@ separate matchmaking rooms.
   exact registered return URL allowlist, single-use expiring `state` bound to
   an `HttpOnly; SameSite=Lax; Secure` browser cookie, and PKCE S256.
 - The browser only sees a one-time 60 s ticket in a URL fragment (not sent in
-  HTTP requests/referrers); it receives the credential and refresh token only
-  from the POST exchange response. No Discord OAuth token, signing secret,
-  client secret, or reusable private pass appears in URLs, frontend bundles, or
-  logs. Credentials are bound to the player key and require PoP on use.
+  HTTP requests/referrers); it receives the credential, refresh token and
+  protected matchmaking room material only from the authenticated POST
+  exchange/refresh response. No Discord OAuth token, signing secret, client
+  secret, room password, or reusable private pass appears in URLs, frontend
+  bundles, health/keys responses, errors, or logs. Credentials are bound to the
+  player key and require PoP on use.
+- Private env files and signing keys live outside the static web root. The key
+  generator and config loader refuse in-repo key paths; `.gitignore` also blocks
+  `.env`, `auth.env`, `server/secrets/` and `*.pem` as defense in depth.
 - Request logging records only method, pathname (no query string), and status;
   callback failures log only safe error codes. Discord tokens and secrets are
   never logged.
@@ -399,17 +445,23 @@ separate matchmaking rooms.
 
 ## Testing summary
 
-`cd server && npm test` passes the Mission 01 suite:
+`cd server && npm test` passes the Mission 01 + hardening suite:
 
 - Mock Discord OAuth token exchange and guild-member API for allowed member,
-  missing role, wrong guild, denied consent, timeout and Discord 5xx.
+  missing role, wrong guild, pending membership, denied consent, timeout and
+  Discord 5xx; pending rejection tested at login, exchange and refresh.
 - OAuth state invalid/reused/expired/wrong-cookie/single-use checks, exact
   return URL allowlisting, cookie flags, PKCE and scope checks.
-- Exchange single-use ticket + Ed25519 proof checks; forged/tampered/expired/
-  wrong-issuer/wrong-audience/wrong-key/long-lived credential rejection.
+- Exchange single-use ticket + Ed25519 proof checks; delayed tickets re-check
+  role and expire; forged/tampered/expired/wrong-issuer/wrong-audience/
+  wrong-key/long-lived credential rejection; exact 300 s expiry bound.
 - Refresh challenge/proof checks, successful rotation, role removal
   revocation, old refresh token rejection, Discord outage fail-closed and
   recovery, revoke proof/idempotence.
+- Protected matchmaking material only in authenticated exchange/refresh JSON,
+  absent from health/keys/URLs/errors/logs; private env/key paths rejected
+  inside the static web root and common private paths return HTTP 404 from a
+  static server rooted at the repo.
 - CORS/OPTIONS, rate limiting `429`, health/ready/keys endpoints and log
   secret redaction.
 
@@ -426,9 +478,15 @@ separate matchmaking rooms.
   modified peers may retain a valid credential until expiry; P2P IP exposure
   and noncompliant clients remain inherent limitations to document in Mission
   07.
-- Discord availability is required at login and refresh; outages fail closed.
-  Access tokens are kept only in memory for role re-checks and are never sent
-  to the browser or logged.
+- Discord availability is required at login, exchange and refresh; outages
+  fail closed (an exchange ticket consumed during an outage requires a fresh
+  login). Access tokens are kept only in memory for role re-checks and are
+  never sent to the browser or logged.
+- Matchmaking room material is shared with all verified residents in their
+  exchange/refresh response; a resident can still share it, and P2P relay
+  metadata/IP exposure remains inherent. Rotate `MATCHMAKING_ROOM_PASSWORD` to
+  move verified residents to a new room; old-room material is not revocable
+  from clients that already received it.
 - Rate limiting trusts the direct socket address by default; configure the
   reverse proxy and `TRUST_PROXY` carefully to avoid shared proxy buckets or
   spoofed headers.
@@ -456,7 +514,10 @@ Before wiring the browser, Mission 02 should:
 5. Extend `js/net.js` hello/refuse with the credential + fresh peer PoP
    message above, bound to peer ids; gate state, chat, presence/avatar,
    football and ledger traffic until verified; revalidate on expiry/refresh
-   and drop expired/revoked peers within the documented ≤5 minute bound; keep
-   Discord and invite matchmaking rooms isolated.
+   and drop expired/revoked peers within the documented ≤5 minute bound; use
+   the `matchmaking` `{ appId, roomId, password }` returned from exchange/
+   refresh for Discord mode and keep it isolated from legacy invite rooms.
+   Handle `membership_pending`, `role_required`, `auth_unavailable` and
+   `reauth_required` errors with understandable retry/denied UI.
 6. Preserve standalone invite mode and all existing gameplay/controls; do not
    ship secrets in the Pages build.
