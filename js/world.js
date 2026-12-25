@@ -142,6 +142,15 @@ export class World {
       this.#bar([x0 + ox, h0 + 0.95, z0 + oz], [x1 + ox, h1 + 0.95, z1 + oz], 0.07, 0.07, 0x2f4a42);
       for (const t of [0.02, 0.35, 0.67, 0.98])
         this.#bar([x0 + ox + (x1 - x0) * t, h0 + (h1 - h0) * t, z0 + oz + (z1 - z0) * t], [x0 + ox + (x1 - x0) * t, h0 + (h1 - h0) * t + 0.95, z0 + oz + (z1 - z0) * t], 0.06, 0.06, 0x2f4a42);
+      if (alongX) {
+        const low = (x0 < x1 ? h0 : h1) + 1;
+        const high = (x0 < x1 ? h1 : h0) + 1;
+        this.physics.ramp(Math.min(x0, x1), Math.max(x0, x1), z0 + oz - 0.06, z0 + oz + 0.06, "x", low, high);
+      } else {
+        const low = (z0 < z1 ? h0 : h1) + 1;
+        const high = (z0 < z1 ? h1 : h0) + 1;
+        this.physics.ramp(x0 + ox - 0.06, x0 + ox + 0.06, Math.min(z0, z1), Math.max(z0, z1), "z", low, high);
+      }
     }
   }
 
@@ -365,7 +374,7 @@ export class World {
       }
       const standX = front.x + 3.35;
       const standZ = attraction.entrance.z;
-      this.#box(standX, 0.15, standZ, 0.82, 1.05, 0.48, 0x24312f, { solid: false });
+      this.#box(standX, 0.15, standZ, 0.82, 1.05, 0.48, 0x24312f);
       this.#box(standX, 1.2, standZ, 0.92, 0.12, 0.58, 0xe6a92f, { solid: false });
       this.#box(standX, 1.32, standZ, 0.62, 0.42, 0.38, parseInt(attraction.color.slice(1), 16) || 0x31597a, { solid: false });
     }
@@ -376,15 +385,31 @@ export class World {
     const span = CONSTRUCTION_PLOT.cellsX * CONSTRUCTION_PLOT.cellSize + 0.6;
     this.#box(center.x, 0.15, center.z, span, 0.12, span, 0x9a9484);
     const half = span / 2 - 0.25;
+    const gate = 1.1;
     for (const [dx, dz] of [
       [-half, -half], [half, -half], [-half, half], [half, half],
-      [0, -half], [0, half], [-half, 0], [half, 0],
+      [0, -half], [-gate, half], [gate, half], [-half, 0], [half, 0],
     ]) {
       this.#box(center.x + dx, 0.27, center.z + dz, 0.18, 0.75, 0.18, 0x6b4a30, { solid: false });
     }
+    const fenceTop = 1.07;
+    const fenceThickness = 0.14;
     for (const s of [-1, 1]) {
-      this.#box(center.x + s * half, 0.95, center.z, 0.12, 0.12, span - 0.6, 0x6b4a30, { solid: false });
-      this.#box(center.x, 0.95, center.z + s * half, span - 0.6, 0.12, 0.12, 0x6b4a30, { solid: false });
+      const x = center.x + s * half;
+      this.#box(x, 0.95, center.z, 0.12, 0.12, span - 0.6, 0x6b4a30, { solid: false });
+      this.physics.box(x - fenceThickness / 2, x + fenceThickness / 2, 0.15, fenceTop, center.z - half, center.z + half);
+      const z = center.z + s * half;
+      if (s < 0) {
+        this.#box(center.x, 0.95, z, span - 0.6, 0.12, 0.12, 0x6b4a30, { solid: false });
+        this.physics.box(center.x - half, center.x + half, 0.15, fenceTop, z - fenceThickness / 2, z + fenceThickness / 2);
+      } else {
+        for (const side of [-1, 1]) {
+          const a = side * gate;
+          const b = side * (span / 2 - 0.3);
+          this.#box(center.x + (a + b) / 2, 0.95, z, Math.abs(b - a), 0.12, 0.12, 0x6b4a30, { solid: false });
+          this.physics.box(center.x + Math.min(a, b), center.x + Math.max(a, b), 0.15, fenceTop, z - fenceThickness / 2, z + fenceThickness / 2);
+        }
+      }
     }
     this.#box(center.x, 2.25, center.z + 4.45, 4.8, 0.82, 0.16, 0x24312f, { solid: false });
     this.signs.push({
@@ -395,7 +420,7 @@ export class World {
       w: 4.4,
       yaw: 0,
     });
-    this.#box(center.x + 4.6, 0.15, center.z + 3.4, 0.82, 1.05, 0.48, 0x24312f, { solid: false });
+    this.#box(center.x + 4.6, 0.15, center.z + 3.4, 0.82, 1.05, 0.48, 0x24312f);
     this.#box(center.x + 4.6, 1.2, center.z + 3.4, 0.92, 0.12, 0.58, 0xe6a92f, { solid: false });
 
     this.cubeGeometry = new T.BoxGeometry(1, 1, 1);
