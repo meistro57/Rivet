@@ -17,16 +17,29 @@ import {
   selectAttraction,
   setWaypoint,
   updateWaypoint,
-  waypointArrowDegrees,
 } from "./attractions.js";
+import { fillWaypointGuidance } from "./waypoint-guidance.js";
+import { createWaypointHud } from "./waypoint-hud.js";
+import { drawCompactMap } from "./town-map.js";
+import { createTownMapView } from "./town-map-view.js";
 import { KioskModal } from "./kiosk-modal.js";
 import { createGrommetKioskView, createMiniPlayer } from "./grommet-kiosk.js";
 import { StorefrontMusic } from "./storefront-music.js";
 import { createWorksKioskView } from "./works-kiosk.js";
+import { WeatherView, weatherSummary } from "./weather.js";
+import { WorldClient } from "./world-client.js";
+import { CAVERN_HATCH } from "./plot.js";
+import {
+  createCavernView,
+  createTestPlotView,
+  createTownHallView,
+  describeWorldError,
+} from "./world-kiosk.js";
 import { World } from "./world.js";
 import { Train } from "./train.js";
 import { Player } from "./player.js";
 import { Ball } from "./ball.js";
+import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
 import { Avatar, COATS, SKINS, HATS, EMOTES, cleanLook } from "./avatar.js";
 import { Net } from "./net.js";
@@ -104,6 +117,8 @@ save.listenVolume = Number.isFinite(Number(save.listenVolume))
   : 0.7;
 save.listenConsent = save.listenConsent === true;
 save.sharePlayback = save.sharePlayback !== false;
+save.surpriseOptOut = save.surpriseOptOut === true;
+save.reducedFlash = save.reducedFlash === true;
 
 const deployment = deploymentProfile(config);
 const touch = matchMedia("(pointer: coarse)").matches || !matchMedia("(any-pointer: fine)").matches;
@@ -166,6 +181,7 @@ world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualit
 const train = new Train(scene);
 const player = new Player(world.physics, train);
 const ball = new Ball(scene, world.physics, world.pitch);
+const football = new FootballScoring({ peerId: randomNonce(12), pitch: world.pitch });
 const RIVETS = world.rivets.length;
 save.rivets = save.rivets.filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS);
 
@@ -190,6 +206,7 @@ const profile = () => ({ look: save.look, rivets: save.rivets.length });
 
 const nav = createNavigationState();
 const kioskModal = new KioskModal({ root: $("kiosk") });
+const mapModal = new KioskModal({ root: $("map-dialog") });
 let grommetView = null;
 let openKioskId = null;
 let miniPlayer = null;
@@ -199,6 +216,72 @@ const POI_PENDING_KEY = "rivet:poi:" + location.pathname;
 function refreshMusicUI(state = music.view()) {
   miniPlayer?.refresh(state);
   grommetView?.refresh(state);
+}
+
+function refreshFootballUI() {
+  const node = $("football-score");
+  if (!node) return;
+  const score = football.view().score;
+  node.textContent = `Football · North ${score.north} — ${score.south} South`;
+}
+
+function resetBallForFootball(ballSeq, local) {
+  const resetFrom = Number.isSafeInteger(ballSeq) && ballSeq >= 0 ? ballSeq : ball.seq;
+  ball.reset();
+  ball.seq = Math.max(ball.seq, resetFrom + 1);
+  ball.mine = false;
+  if (local && net?.players.size) net.broadcast(net.ball, ball.packet());
+}
+
+function celebrateFootballGoal(side) {
+  const label = FOOTBALL_END_LABELS[side] ?? "Pitch";
+  const score = football.view().score;
+  const summary = `North ${score.north} — ${score.south} South`;
+  toast(`Goal at the ${label.toLowerCase()} end! ${summary}`, false, 5000);
+  line(null, `Goal at the ${label.toLowerCase()} end — ${summary}`);
+  sound.play("all");
+  avatar?.play(4);
+  for (const other of others.values()) other.avatar.play(4);
+}
+
+function applyFootballResult(result, local) {
+  if (!result?.accepted) return;
+  const { message, event } = result;
+  if (local && net?.players.size) {
+    net.broadcast(net.score, message);
+  }
+  if (event === "goal" || event === "reset") {
+    resetBallForFootball(message.ballSeq, local);
+    refreshFootballUI();
+    if (event === "goal") celebrateFootballGoal(message.side);
+    else toast("Football score reset.", false, 4000);
+  } else {
+    refreshFootballUI();
+  }
+}
+
+function onLocalFootballGoal(goal) {
+  const result = football.observeGoal({ side: goal.side, ballSeq: ball.seq });
+  applyFootballResult(result, true);
+}
+
+function checkFootballGoal(previous) {
+  if (!inTown) return;
+  const goal = detectFootballGoal(previous, ball.p, world.pitch);
+  if (goal) onLocalFootballGoal(goal);
+}
+
+function resetFootballScore() {
+  const result = football.resetScore({ ballSeq: ball.seq });
+  applyFootballResult(result, true);
+}
+
+function footballControls() {
+  return [
+    el("h3", {}, "Football"),
+    el("p", { className: "note" }, "The football score, goal events and resets are shared peer-to-peer. Any resident can claim a goal or reset the score; there is no authoritative match server."),
+    confirmButton("Reset football score", "Sure? Reset score", resetFootballScore),
+  ];
 }
 
 const music = new StorefrontMusic({
@@ -228,6 +311,32 @@ miniPlayer = createMiniPlayer({
   },
 });
 $("hud").append(miniPlayer.root);
+
+let worldState = null;
+let worldClient = null;
+let activeWorldView = null;
+let activeKioskKind = null;
+let profileApplied = false;
+
+const weatherView = new WeatherView({
+  canvas: $("weather"),
+  flash: $("lightning"),
+  getReducedFlash: () =>
+    save.reducedFlash === true ||
+    (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches),
+  getQuality: () => qualityPreset,
+  getTouch: () => touch,
+  isMuted: () => sound.muted,
+  onThunder: () => sound.play("thunder"),
+});
+
+worldClient = new WorldClient({
+  config,
+  getSession: () =>
+    discordSession ? { ...discordSession, auth: config.DISCORD_AUTH } : null,
+  onState: (state) => handleWorldState(state),
+  onError: () => {},
+});
 
 // ---------- Graphics quality and diagnostics ----------
 
@@ -547,6 +656,8 @@ function showDiscordReturning(error) {
 async function signOutDiscord() {
   await stopPresence();
   music.dispose();
+  worldClient?.dispose();
+  weatherView?.stop();
   const d = save.discord;
   if (d?.refreshToken && d.secret && d.publicKey && !validateDiscordConfig(config.DISCORD_AUTH)) {
     try {
@@ -572,7 +683,17 @@ async function signOutDiscord() {
 
 function leaveDiscordTown(code) {
   if (kioskModal.isOpen) kioskModal.close("left-town");
+  if (mapModal.isOpen) mapModal.close("left-town");
   music.dispose();
+  worldClient?.stop();
+  weatherView?.stop();
+  world.setHatchVisible(false);
+  world.setConstructionObjects([]);
+  world.setConstructionPreview(null);
+  activeWorldView?.dispose?.();
+  activeWorldView = null;
+  worldState = null;
+  profileApplied = false;
   void stopPresence();
   clearInterval(discordRenewTimer);
   discordRenewTimer = null;
@@ -642,7 +763,10 @@ async function stopPresence() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && inTown && discordSession) void presence?.wake();
+  if (!document.hidden && inTown && discordSession) {
+    void presence?.wake();
+    void worldClient?.refreshState();
+  }
 });
 addEventListener("online", () => {
   if (inTown && discordSession) void presence?.wake();
@@ -901,10 +1025,17 @@ async function enter() {
   input.enabled = true;
   if (discord) startPresence();
   player.spawn();
+  profileApplied = false;
+  worldState = null;
+  weatherView.setWeather(null);
+  world.setConstructionObjects([]);
+  world.setHatchVisible(false);
   refreshMusicUI();
+  refreshFootballUI();
   consumeDestination();
   updatePoiHud();
   void music.prepare().catch(() => {});
+  if (worldClient.enabled) worldClient.start();
   if (deployment.isTest) {
     const problems = testProfileConfigProblems(config);
     if (problems.length) toast(`Test profile needs attention: ${problems.join(" ")}`, true, 12000);
@@ -930,10 +1061,12 @@ async function enter() {
       net.send(net.state, player.packet(avatar.emote), id);
       if (ball.seq) net.send(net.ball, ball.packet(), id);
       music.sendSnapshotTo(id);
+      if (football.view().rev > 0) net.send(net.score, football.snapshot(), id);
       refreshPeople();
     },
     leave(id, p, removed, reason) {
       music.forgetPeer(id);
+      football.forgetPeer(id);
       others.get(id)?.avatar.dispose();
       others.delete(id);
       if (removed !== null) {
@@ -971,9 +1104,18 @@ async function enter() {
       line(o.name, text);
       sound.play("say");
     },
-    ball: (id, d) => ball.receive(d),
+    ball: (id, d) => {
+      const before = { x: ball.p.x, y: ball.p.y, z: ball.p.z };
+      ball.receive(d);
+      checkFootballGoal(before);
+    },
     shop: (id, d) => {
       if (others.has(id)) music.receive(d, id);
+    },
+    score: (id, d) => {
+      if (!others.has(id)) return;
+      const result = football.receive(d, id);
+      if (result.accepted) applyFootballResult(result, false);
     },
     refused(reason) {
       const outcome = classifyRefusal(reason, discordEnabled() ? "discord" : "invite");
@@ -1002,6 +1144,7 @@ async function enter() {
   }
   try {
     await net.start(profile());
+    if (net.self) football.setPeerId(net.self);
   } catch (e) {
     console.error(e);
     toast("Couldn't start multiplayer. You can look around, but nobody else will show up until you reload.", true, 12000);
@@ -1011,6 +1154,8 @@ const refusedOnce = new Set();
 let warnedConnect = false;
 addEventListener("pagehide", () => {
   music.dispose();
+  worldClient?.dispose();
+  weatherView?.stop();
   void stopPresence();
   net?.leave();
 });
@@ -1053,10 +1198,14 @@ $("chat").addEventListener("submit", (e) => {
   net.broadcast(net.say, text);
 });
 $("chat-text").addEventListener("keydown", (e) => e.key === "Escape" && e.target.blur());
-$("chat-text").addEventListener("blur", () => setTimeout(() => $("hud").classList.remove("talking"), 200));
+$("chat-text").addEventListener("blur", () => setTimeout(() => {
+  $("hud").classList.remove("talking");
+  waypointHud.reflow();
+}, 200));
 function startTalking() {
   document.exitPointerLock?.();
   $("hud").classList.add("talking");
+  waypointHud.reflow();
   $("chat-text").focus();
 }
 $("talk-btn").addEventListener("click", startTalking);
@@ -1073,6 +1222,7 @@ $("emotes").append(
 function toggleEmotes(show) {
   $("emotes").hidden = !show;
   $("emote-btn").setAttribute("aria-expanded", String(show));
+  waypointHud.reflow();
 }
 $("emote-btn").addEventListener("click", () => toggleEmotes($("emotes").hidden));
 
@@ -1084,9 +1234,8 @@ const input = new Input(canvas, {
       e.preventDefault();
       startTalking();
     } else if (/^Digit[1-4]$/.test(e.code)) emote(Number(e.code.at(-1)));
-    else if (e.code === "KeyE" && !openPanel && !kioskModal.isOpen) {
-      const attraction = promptAttraction(player.pos);
-      if (attraction) openKiosk(attraction);
+    else if (e.code === "KeyE" && !openPanel && !kioskModal.isOpen && !mapModal.isOpen) {
+      void handleNearbyInteraction();
     } else if (e.code === "Escape") closePanel();
   },
 });
@@ -1099,6 +1248,7 @@ function closePanel() {
   openPanel = null;
   $("panel").hidden = true;
   $("version").setAttribute("aria-expanded", "false");
+  waypointHud.reflow();
   if (wasChangelog) $("version").focus();
 }
 for (const b of document.querySelectorAll("[data-panel]"))
@@ -1115,6 +1265,7 @@ function showPanel(name) {
     ...PANELS[name]().flat().filter(Boolean),
   );
   $("panel").hidden = false;
+  waypointHud.reflow();
 }
 const refreshPeople = () => {
   $("count").textContent = others.size + 1;
@@ -1372,13 +1523,28 @@ const PANELS = {
               showPanel("you");
             },
           }, label))));
+    const flashPicker = el("fieldset", {}, el("legend", {}, "Weather flashes"),
+      el("div", { className: "choices" },
+        ...[["Full", false], ["Reduced", true]].map(([label, reduced]) =>
+          el("button", {
+            type: "button",
+            "aria-pressed": String(save.reducedFlash === reduced),
+            onclick: () => {
+              save.reducedFlash = reduced;
+              persist();
+              showPanel("you");
+            },
+          }, label))),
+      el("p", { className: "note" }, "Reduced caps lightning brightness; the system reduced-motion preference is always respected. Sound Off also mutes thunder."));
     if (discordEnabled()) {
       return [
         ...lookPicker(change),
         soundPicker,
         graphicsPicker,
         perfPicker,
+        flashPicker,
         ...testProfileControls(),
+        ...footballControls(),
         el("h3", {}, "Discord resident"),
         el("p", {}, `Signed in as ${myPass ? myPass.name : "resident"}.`),
         el("p", { className: "note" }, "Your browser holds a local resident key bound to your short-lived Discord credential. Access is renewed while you are in town."),
@@ -1396,7 +1562,9 @@ const PANELS = {
           el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t)))),
       graphicsPicker,
       perfPicker,
+      flashPicker,
       ...testProfileControls(),
+      ...footballControls(),
       el("h3", {}, "Your pass"),
       el("p", {}, "Your pass lives in this browser. Copy your pass link to use it on another device, or keep it somewhere safe in case you clear your browser data."),
       el("p", { className: "note" }, "Keep this link private. Whoever opens it becomes you."),
@@ -1412,16 +1580,57 @@ function relayNote() {
 // ---------- Points of interest and storefront kiosks ----------
 
 const mapCanvas = $("map");
-let mapPins = [];
 let placesOpen = false;
-const wpArrow = el("span", { className: "arrow", "aria-hidden": "true" }, "▲");
-const wpText = el("span", {});
-const wpCancel = el("button", { type: "button" }, "Cancel");
-wpCancel.addEventListener("click", () => {
-  cancelWaypoint(nav);
-  renderPoiCard();
-  updatePoiHud();
+const waypointHud = createWaypointHud({
+  root: $("waypoint"),
+  onCancel: () => {
+    cancelWaypoint(nav);
+    renderPoiCard();
+    updatePoiHud();
+  },
 });
+const mapOtherDots = [];
+const compactMapPins = [];
+const waypointGuidanceState = {};
+function refreshMapOtherDots() {
+  mapOtherDots.length = 0;
+  for (const o of others.values()) if (o.target && o.pos) mapOtherDots.push(o.pos);
+}
+const townMapView = createTownMapView({
+  nav,
+  getPlayer: () => player,
+  getWinter: () => world.winter,
+  getTrainCars: () => train.cars,
+  getOthers: () => mapOtherDots,
+  onWaypointChange: (attraction) => {
+    renderPoiCard();
+    updatePoiHud();
+    if (attraction) toast(`Waypoint set: ${attraction.name}`, false, 4000);
+  },
+});
+function openTownMap() {
+  if (!inTown || kioskModal.isOpen || mapModal.isOpen) return;
+  if (openPanel) closePanel();
+  document.exitPointerLock?.();
+  input.cancel();
+  input.enabled = false;
+  refreshMapOtherDots();
+  mapCanvas.focus?.({ preventScroll: true });
+  townMapView.activate();
+  mapModal.open({
+    title: "Town map",
+    content: townMapView.root,
+    onClose: closeTownMap,
+  });
+  townMapView.refresh();
+  updatePoiHud();
+}
+function closeTownMap() {
+  townMapView.deactivate();
+  if (inTown && !kioskModal.isOpen) input.enabled = true;
+  updatePoiHud();
+  waypointHud.reflow();
+}
 
 function rememberDestinationHash() {
   const id = parseDestinationHash(location.hash);
@@ -1458,6 +1667,7 @@ function renderPoiCard() {
   if (!attraction) {
     card.hidden = true;
     card.replaceChildren();
+    waypointHud.reflow();
     return;
   }
   const distance = distanceToAttraction(attraction.id, player.pos);
@@ -1502,6 +1712,7 @@ function renderPoiCard() {
     ),
   );
   card.hidden = false;
+  waypointHud.reflow();
 }
 
 function renderPlacesList() {
@@ -1542,24 +1753,110 @@ function renderPlacesList() {
     ),
   );
   card.hidden = false;
+  waypointHud.reflow();
+}
+
+function scenarioHatchVisible(state) {
+  if (config.WORLD?.ENABLED !== true || save.surpriseOptOut === true) return false;
+  const status = state?.scenario?.status;
+  return Boolean(status && status !== "idle");
+}
+
+function nearHatchActive() {
+  if (!worldState || save.surpriseOptOut === true || config.WORLD?.ENABLED !== true) return false;
+  if (worldState.scenario?.status !== "active") return false;
+  const hatch = worldState.scenario.hatch ?? CAVERN_HATCH;
+  const radius = worldState.scenario.discoveryRadius ?? 2.7;
+  return Math.hypot(hatch.x - player.pos.x, hatch.z - player.pos.z) <= radius;
+}
+
+function applySyncedProfile(profile) {
+  if (!profile || !profile.look) return;
+  const merged = [...new Set([...save.rivets, ...(profile.rivets ?? [])])]
+    .filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS)
+    .sort((a, b) => a - b);
+  save.look = cleanLook(profile.look);
+  save.rivets = merged;
+  persist();
+  for (const rivet of world.rivets) if (save.rivets.includes(rivet.id)) hideRivet(rivet);
+  showRivets();
+  avatar?.setLook(save.look, allFound());
+  net?.updateProfile(profile());
+  toast("Loaded your synced resident profile.", false, 4000);
+}
+
+function handleWorldState(state) {
+  worldState = state;
+  weatherView?.setWeather(state.weather);
+  world.setConstructionObjects(state.construction?.objects ?? []);
+  world.setHatchVisible(scenarioHatchVisible(state));
+  if (!profileApplied) {
+    profileApplied = true;
+    if (state.myProfile?.syncEnabled) applySyncedProfile(state.myProfile);
+  }
+  activeWorldView?.refresh?.(state);
+  updatePoiHud();
+}
+
+async function interactHatch() {
+  if (!worldClient || !worldState || worldState.scenario?.status !== "active") return;
+  if (kioskModal.isOpen) return;
+  document.exitPointerLock?.();
+  try {
+    await worldClient.scenarioInteract({ action: "discover" });
+    openCavern();
+  } catch (error) {
+    toast(describeWorldError(error?.code), true, 5000);
+  }
+}
+
+function openCavern() {
+  if (kioskModal.isOpen) return;
+  const view = createCavernView({ worldClient });
+  activeWorldView = view;
+  activeKioskKind = "cavern";
+  kioskModal.open({
+    title: "Hidden Cavern",
+    content: view.node,
+    onClose: () => closeKiosk(),
+  });
+  view.refresh(worldState ?? worldClient.state);
+  void worldClient.refreshState();
+}
+
+async function handleNearbyInteraction() {
+  if (!inTown || kioskModal.isOpen || mapModal.isOpen) return;
+  if (nearHatchActive()) {
+    await interactHatch();
+    return;
+  }
+  if (openPanel) return;
+  const attraction = promptAttraction(player.pos);
+  if (attraction) openKiosk(attraction);
 }
 
 function updatePoiHud() {
   const prompt = $("prompt");
-  const waypoint = $("waypoint");
   if (!inTown) {
     prompt.hidden = true;
-    waypoint.hidden = true;
+    waypointHud.hide();
     return;
   }
   const near = promptAttraction(player.pos);
-  if (near && !kioskModal.isOpen) {
-    prompt.hidden = false;
-    prompt.textContent = touch ? `Tap to open ${near.name}` : `Press E to open ${near.name}`;
-    prompt.setAttribute("aria-label", `${near.name}: ${near.purpose}`);
-  } else {
-    prompt.hidden = true;
+  const hatch = nearHatchActive();
+  const promptHidden = !((hatch || near) && !kioskModal.isOpen && !mapModal.isOpen);
+  const promptChanged = prompt.hidden !== promptHidden;
+  if (!promptHidden) {
+    if (hatch) {
+      prompt.textContent = touch ? "Tap to inspect the strange hatch" : "Press E to inspect the strange hatch";
+      prompt.setAttribute("aria-label", "Inspect the strange hatch");
+    } else {
+      prompt.textContent = touch ? `Tap to open ${near.name}` : `Press E to open ${near.name}`;
+      prompt.setAttribute("aria-label", `${near.name}: ${near.purpose}`);
+    }
   }
+  prompt.hidden = promptHidden;
+  if (promptChanged) waypointHud.reflow();
   if (poiDistanceNode && nav.selectedId) {
     poiDistanceNode.textContent = `About ${Math.round(distanceToAttraction(nav.selectedId, player.pos))} m away`;
   }
@@ -1571,23 +1868,22 @@ function updatePoiHud() {
     }
   }
   if (nav.waypointId) {
-    const attraction = getAttraction(nav.waypointId);
-    const distance = distanceToAttraction(attraction.id, player.pos);
-    wpArrow.style.transform = `rotate(${waypointArrowDegrees(attraction.id, player.pos, player.cam.yaw)}deg)`;
-    wpText.textContent = `${attraction.name} · ${Math.round(distance)} m`;
-    waypoint.hidden = false;
+    const guidance = fillWaypointGuidance(waypointGuidanceState, nav.waypointId, player.pos, player.cam.yaw);
+    if (guidance) waypointHud.update(guidance);
+    else waypointHud.hide();
   } else {
-    waypoint.hidden = true;
+    waypointHud.hide();
   }
 }
 
 function openKiosk(attraction) {
-  if (!inTown || !attraction || kioskModal.isOpen) return;
+  if (!inTown || !attraction || kioskModal.isOpen || mapModal.isOpen) return;
   if (openPanel) closePanel();
   document.exitPointerLock?.();
   input.enabled = false;
   $("prompt").hidden = true;
   openKioskId = attraction.id;
+  activeKioskKind = attraction.kind;
   if (attraction.kind === "music") {
     grommetView = createGrommetKioskView({ music });
     grommetView.refresh(music.view());
@@ -1597,6 +1893,38 @@ function openKiosk(attraction) {
       onClose: closeKiosk,
     });
     if (!music.catalog && !music.loading) grommetView.load();
+  } else if (attraction.kind === "community") {
+    const view = createTownHallView({
+      worldClient,
+      getLocalSave: () => save,
+      persist,
+      appVersion: APP_VERSION,
+      onSurpriseOptOutChange: () => {
+        world.setHatchVisible(scenarioHatchVisible(worldState));
+        updatePoiHud();
+      },
+    });
+    activeWorldView = view;
+    kioskModal.open({
+      title: attraction.name,
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
+    view.refresh(worldState ?? worldClient.state);
+    void worldClient.refreshState();
+  } else if (attraction.kind === "plot") {
+    const view = createTestPlotView({
+      worldClient,
+      onPreview: (preview) => world.setConstructionPreview(preview),
+    });
+    activeWorldView = view;
+    kioskModal.open({
+      title: attraction.name,
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
+    view.refresh(worldState ?? worldClient.state);
+    void worldClient.refreshState();
   } else {
     const worksView = createWorksKioskView({
       config,
@@ -1609,10 +1937,11 @@ function openKiosk(attraction) {
         platform: (navigator.userAgentData?.platform || navigator.platform || "unknown").slice(0, 40),
       }),
     });
+    activeWorldView = worksView;
     kioskModal.open({
       title: attraction.name,
       content: worksView.node,
-      onClose: closeKiosk,
+      onClose: () => closeKiosk(),
     });
     void worksView.loadIssues();
   }
@@ -1620,15 +1949,18 @@ function openKiosk(attraction) {
 }
 
 function closeKiosk() {
+  activeWorldView?.dispose?.();
+  activeWorldView = null;
+  activeKioskKind = null;
   openKioskId = null;
   grommetView = null;
+  world.setConstructionPreview(null);
   if (inTown) input.enabled = true;
   updatePoiHud();
 }
 
 $("prompt").addEventListener("click", () => {
-  const attraction = promptAttraction(player.pos);
-  if (attraction) openKiosk(attraction);
+  void handleNearbyInteraction();
 });
 $("places").addEventListener("click", () => {
   if (placesOpen) {
@@ -1639,42 +1971,13 @@ $("places").addEventListener("click", () => {
     renderPlacesList();
   }
 });
-mapCanvas.addEventListener("click", (event) => {
-  if (!inTown || kioskModal.isOpen) return;
-  const rect = mapCanvas.getBoundingClientRect();
-  const x = ((event.clientX - rect.left) / rect.width) * mapCanvas.width;
-  const y = ((event.clientY - rect.top) / rect.height) * mapCanvas.height;
-  let best = null;
-  let bestDistance = 26;
-  for (const pin of mapPins) {
-    const distance = Math.hypot(pin.x - x, pin.y - y);
-    if (distance <= bestDistance) {
-      best = pin;
-      bestDistance = distance;
-    }
-  }
-  if (best) {
-    placesOpen = false;
-    selectAttraction(nav, best.id);
-    renderPoiCard();
-  } else {
-    nav.selectedId = null;
-    renderPoiCard();
-  }
-});
+mapCanvas.addEventListener("click", () => openTownMap());
 mapCanvas.addEventListener("keydown", (event) => {
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    if (placesOpen) {
-      placesOpen = false;
-      nav.selectedId = null;
-      renderPoiCard();
-    } else {
-      renderPlacesList();
-    }
+    openTownMap();
   }
 });
-$("waypoint").append(wpArrow, wpText, wpCancel);
 
 // ---------- Rivets ----------
 
@@ -1708,110 +2011,19 @@ function checkRivets() {
 
 const map = $("map").getContext("2d");
 function drawMap() {
-  const S = 240;
-  const scale = 1.75;
-  const g = map;
-  const mapPoint = (x, z) => {
-    const theta = player.cam.yaw - Math.PI;
-    const dx = x - player.pos.x;
-    const dz = z - player.pos.z;
-    const rx = dx * Math.cos(theta) - dz * Math.sin(theta);
-    const rz = dx * Math.sin(theta) + dz * Math.cos(theta);
-    return { x: S / 2 + rx * scale, y: S / 2 + rz * scale };
-  };
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.fillStyle = world.winter ? "#dfe8ea" : "#8aa765";
-  g.fillRect(0, 0, S, S);
-  g.translate(S / 2, S / 2);
-  g.rotate(player.cam.yaw - Math.PI);
-  g.scale(scale, scale);
-  g.translate(-player.pos.x, -player.pos.z);
-  const r = (x, z, w, d, c) => {
-    g.fillStyle = c;
-    g.fillRect(x - w / 2, z - d / 2, w, d);
-  };
-  r(90, 0, 10, 300, "#5f9db0");
-  r(0, 0, 134, 134, "#5a5d63");
-  r(0, 0, 9, 240, "#5a5d63");
-  r(0, 0, 240, 9, "#5a5d63");
-  for (const x of [-1, 1]) for (const z of [-1, 1]) {
-    r(x * 30.75, z * 45.75, 51.5, 22.5, "#b9b2a3");
-    r(x * 45.75, z * 30.75, 22.5, 51.5, "#b9b2a3");
-  }
-  r(0, 0, 51, 51, "#c9bfa9");
-  for (const x of [-1, 1]) for (const z of [-1, 1]) {
-    r(x * 14.5, z * 14.5, 17, 17, world.winter ? "#eef3f4" : "#8aa765");
-    r(x * 20.7, z * 45.75, 28, 14.5, "#a3604a");
-    r(z * 45.75, x * 20.7, 14.5, 28, "#a3604a");
-  }
-  g.lineWidth = 2.6;
-  g.strokeStyle = "#2f5a4b";
-  g.beginPath();
-  g.roundRect(-62, -62, 124, 124, 14);
-  g.stroke();
-  const dot = (x, z, size, c) => {
-    g.beginPath();
-    g.arc(x, z, size, 0, 7);
-    g.fillStyle = c;
-    g.fill();
-  };
-  dot(45, -45, 5, "#b84a30");
-  for (const c of train.cars) dot(c.x, c.z, 3.4, "#e6a92f");
-  g.strokeStyle = "#fff";
-  g.lineWidth = 1;
-  for (const o of others.values())
-    if (o.target) {
-      dot(o.pos.x, o.pos.z, 3.4, "#c23f18");
-      g.stroke();
-    }
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  mapPins = ATTRACTIONS.map((attraction) => ({
-    id: attraction.id,
-    ...mapPoint(attraction.entrance.x, attraction.entrance.z),
-  }));
-  if (nav.waypointId) {
-    const pin = mapPins.find((item) => item.id === nav.waypointId);
-    if (pin) {
-      g.strokeStyle = "#e6a92f";
-      g.lineWidth = 2;
-      g.setLineDash([4, 4]);
-      g.beginPath();
-      g.moveTo(S / 2, S / 2);
-      g.lineTo(pin.x, pin.y);
-      g.stroke();
-      g.setLineDash([]);
-    }
-  }
-  for (const attraction of ATTRACTIONS) {
-    const pin = mapPins.find((item) => item.id === attraction.id);
-    if (!pin) continue;
-    const selected = nav.selectedId === attraction.id;
-    g.beginPath();
-    g.arc(pin.x, pin.y, selected ? 8 : 6, 0, Math.PI * 2);
-    g.fillStyle = attraction.color;
-    g.fill();
-    g.lineWidth = selected ? 3 : 2;
-    g.strokeStyle = selected ? "#fff3d6" : "#16332c";
-    g.stroke();
-    g.fillStyle = "#fff3d6";
-    g.font = "700 8px Barlow, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText(attraction.name.slice(0, 1), pin.x, pin.y + 0.5);
-  }
-  g.setTransform(1, 0, 0, 1, S / 2, S / 2);
-  g.rotate(player.cam.yaw - player.yaw);
-  g.beginPath();
-  g.moveTo(0, -13);
-  g.lineTo(9, 9);
-  g.lineTo(0, 4);
-  g.lineTo(-9, 9);
-  g.closePath();
-  g.fillStyle = "#16332c";
-  g.strokeStyle = "#fff";
-  g.lineWidth = 3;
-  g.stroke();
-  g.fill();
+  refreshMapOtherDots();
+  drawCompactMap(map, {
+    size: 240,
+    scale: 1.75,
+    player,
+    cameraYaw: player.cam.yaw,
+    nav,
+    winter: world.winter,
+    trainCars: train.cars,
+    others: mapOtherDots,
+    attractions: ATTRACTIONS,
+    pins: compactMapPins,
+  });
 }
 
 // ---------- Sending ----------
@@ -1875,6 +2087,7 @@ let musicUiTimer = 0;
 let stepPhase = 0;
 let wasStopped = train.now.stopped;
 const listenForward = new T.Vector3();
+const priorBall = { x: 0, y: 0, z: 0 };
 
 function tick(dt) {
   const now = Date.now() / 1000;
@@ -1917,9 +2130,14 @@ function tick(dt) {
     camera.position.set(Math.sin(a) * 34, 15, Math.cos(a) * 34);
     camera.lookAt(0, 6, 0);
   }
+  priorBall.x = ball.p.x;
+  priorBall.y = ball.p.y;
+  priorBall.z = ball.p.z;
   ball.update(dt);
+  checkFootballGoal(priorBall);
   updateOthers(dt);
   const { day } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
+  if (inTown) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
     wasStopped = train.now.stopped;
@@ -1931,6 +2149,7 @@ function tick(dt) {
       mapTimer = 0.07;
       drawMap();
       updatePoiHud();
+      if (mapModal.isOpen) townMapView.refresh();
       const mins = Math.floor((day * 1440) / 10) * 10;
       $("clock").textContent = `${((Math.floor(mins / 60) + 11) % 12) + 1}:${String(mins % 60).padStart(2, "0")} ${mins < 720 ? "am" : "pm"}`;
       const t = train.now;

@@ -1,6 +1,6 @@
 # Rivet — Living Roadmap
 
-Updated **2026-12-25** · Current released baseline **v0.4.1**
+Updated **2026-12-25** · Released baseline **v0.5.0** on main · v0.6.0 integration candidate combines Mission 05, peer-to-peer football scoring and waypoint/expandable map workstreams (not merged/deployed)
 
 Rivet is a human-first shared town. People already meet, ride trains, chat and play on desktop and mobile. The next step is to give that town durable institutions, interactive attractions, weather and construction, then introduce clearly identified AI residents with bounded roles.
 
@@ -27,8 +27,9 @@ Targets below are planning proposals, not delivery dates or commitments. GitHub 
 | Stage | Target | Scope | Tracking |
 | --- | --- | --- | --- |
 | Foundation | v0.4.1 — released | Browser multiplayer, Discord role gate, signed credentials, bot, presence/renewal repair, responsive graphics and diagnostics | [#1](https://github.com/meistro57/Rivet/issues/1), #2, #3, #4, #17, #18, #22 |
-| Circus test grounds | v0.5.0 — next | Isolated test/live towns; reusable attractions, map navigation, Discord deep links, Grommet's Grooves, Rivet Works | [#27](https://github.com/meistro57/Rivet/issues/27), #26, #23, #25 |
-| Town memory and community | Proposed next | Durable resident profiles, consent-based journal and feedback, town noticeboard, activities and events, voice/text bridges | #5, #6, #7, #10, #16, #19 |
+| Circus test grounds | v0.5.0 — merged to main | Isolated test/live towns; reusable attractions, map navigation, Discord deep links, Grommet's Grooves, Rivet Works; external Hive/GitHub/test credentials still owner-supplied, integrations default inactive/draft | [#27](https://github.com/meistro57/Rivet/issues/27), #26, #23, #25 |
+| Town memory, football and waypoint map | v0.6.0 — integration candidate | Versioned per-town store outside web root; opt-in profiles, consent feedback journal, noticeboard; deterministic shared weather; protected test plot preview/place/remove/undo; hidden-cavern cartridge with director review/rollback/opt-out; peer-to-peer football scoring; camera-relative waypoint HUD and expandable town map; live destructive mutations disabled | #31, #34, #7, #16, #28, #30 |
+| Town memory and community (remaining) | Proposed next | Cross-device profile/leaderboard polish, activity/events, voice/text bridges, live promotion decisions | #5, #6, #7, #10, #16, #19 |
 | Embodied AI residents | After isolation and access review | Agent identity, world observation/actions, MCP gateway, one supervised agent then larger trials | [#14](https://github.com/meistro57/Rivet/issues/14) |
 | Living world | Staged after persistent world foundation | Shared weather, simulated damage and repair, construction plots, safe edits, test chaos events | [#28](https://github.com/meistro57/Rivet/issues/28) |
 | Attractions and performances | Incremental, after POI system | ChatBridge amphitheatre, StageMind, escape-room cartridges and additional storefronts | [#29](https://github.com/meistro57/Rivet/issues/29), [#30](https://github.com/meistro57/Rivet/issues/30) |
@@ -76,8 +77,8 @@ Future roles may include venue hosts, event organisers, repair crews, municipal 
 
 ### 3. Human social play and durable memory
 
-- [#7](https://github.com/meistro57/Rivet/issues/7): persistent resident identity/profile, clothing, collectibles/achievements, privacy controls, cross-device progress, optional leaderboard and timezone-aware events.
-- [#16](https://github.com/meistro57/Rivet/issues/16): opt-in town conversation journal, explicit feedback, retention/deletion/export, approved suggestions and upgrade review. No blanket surveillance or raw public transcripts.
+- [#7](https://github.com/meistro57/Rivet/issues/7): **first slice implemented in the v0.6.0 review branch** — opt-in verified profile look/collectible sync, client-reported achievement labeling, privacy flags, export/delete; leaderboard/events and server-validated scoring remain future work.
+- [#16](https://github.com/meistro57/Rivet/issues/16): **first slice implemented in the v0.6.0 review branch** — explicit consented private feedback journal with redaction, retention, own-entry deletion/export and owner CLI summary; no passive chat/Discord capture, no auto issue publishing.
 - [#5](https://github.com/meistro57/Rivet/issues/5): optional Discord voice channel The Choir; voice stays in Discord initially, no recording.
 - [#6](https://github.com/meistro57/Rivet/issues/6): optional labeled local/bridged text for one configured Discord channel, prevent loops and unwanted mentions.
 - Proximity voice research: separate opt-in push-to-talk, per-user mute, short range, TURN and permissions; no default capture or archive.
@@ -96,7 +97,7 @@ Future roles may include venue hosts, event organisers, repair crews, municipal 
 
 ### 5. Living World and construction
 
-- [#28](https://github.com/meistro57/Rivet/issues/28): seeded shared weather, rain/snow/fog/wind/lightning/thunder, stylized tornadoes in test zones; accessible reduced flash and volume options.
+- [#28](https://github.com/meistro57/Rivet/issues/28): **first slices implemented in the v0.6.0 review branch** — deterministic seeded shared clear/cloud/rain/snow/fog/wind/thunder with reduced-flash/audio controls, and one protected Experimental Test Plot with approved primitives, grid/rotation/3D preview, collision/quota/ownership validation, durable place/remove/undo and operator rollback (live mutations disabled); damage/repair, tornadoes, physics collisions and general building remain future work.
 - Bounded simulated damage, collisions, repair and restoration. Persistent server-authoritative world snapshots/events, protected infrastructure, deletion limits and audited undo. Weather and damage must agree across reconnects; effects scale per device.
 - Buildable plots with verified ownership/roles, snapping, rotation and placement previews, collision/size limits; modular walls, roofs, floors, foundations, steel columns/beams/bracing and decoration. First small protected plot before general building.
 - Construction vehicles, cranes, material inventories, cooperative construction/repair, municipal upgrades and shared public structures as follow-on. Optional simplified Flow suite geometry import behind a reviewed schema and asset budget; no reliance on engineering-grade simulation for safety decisions.
@@ -108,7 +109,7 @@ Future roles may include venue hosts, event organisers, repair crews, municipal 
 - **StageMind Theatre**: approved presentation/effects cartridges, stage audio/cues, live audience discussion, screens/draw tools, optional shared presentations. Keep GPU and audio budgets; do not autoplay.
 - [#30](https://github.com/meistro57/Rivet/issues/30): reusable escape-room cartridges: keys, locks, logic gates, triggers, sequences, multiplayer puzzle state, hints, timers, resets and designer. Clockmaker shop, railway mystery, observatory, Hive Lab and Circus Theatre mysteries.
 - Ambient soundscape: train rumble, footsteps by surface, creek, wind, rain, thunder; positional sound sources with master sound controls. Use original/authorized assets.
-- **Surprise scenario director:** authored, reversible scenario cartridges can introduce hidden caverns under basements, lost tunnels, secret doors and mysteries triggered by time/weather/discoveries. Keep twists unannounced within a clearly opt-in surprise-event town; no hidden monitoring or targeting. Persist discovery state, bound changes, test reproducibly and allow director rollback. AI characters see only their scoped in-world observations. Track under #30.
+- **Surprise scenario director:** **first cartridge implemented in the v0.6.0 review branch** — authored `hidden-cavern` with seed-derived seven-dimensional metadata, armed weather trigger, operator preview/trigger/pause/reset/rollback CLI, opt-out, persistent discovery and cooperative clues with one approved public notice. Further cartridges, actual 3D interiors and AI observers remain future work under #30; no hidden monitoring or omniscient AI access.
 - Future interiors, recording studio, listening parties, collectable records, venue events, original mini-games, custom scenario/mod kits. Only build interiors when a gameplay purpose justifies the added cost.
 
 ## Architecture direction

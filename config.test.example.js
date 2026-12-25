@@ -50,4 +50,11 @@ export default {
   WORKS: {
     ENABLED: false,
   },
+
+  // Mission 05 durable world memory (profiles, journal, shared weather, test
+  // plot and authored surprise scenario). The server must also set
+  // WORLD_STATE_ENABLED=true and WORLD_STATE_FILE outside the static web root.
+  WORLD: {
+    ENABLED: true,
+  },
 };

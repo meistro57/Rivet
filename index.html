@@ -13,6 +13,8 @@
 </head>
 <body>
   <canvas id="view" aria-label="The town"></canvas>
+  <canvas id="weather" aria-hidden="true"></canvas>
+  <div id="lightning" aria-hidden="true"></div>
 
   <main id="gate"><p class="loading">Opening the town…</p></main>
 
@@ -22,6 +24,7 @@
         <strong id="town"></strong>
         <span id="clock"></span>
         <span id="line"></span>
+        <span id="football-score" class="football-score" aria-live="polite"></span>
         <button id="version" type="button" data-panel="changelog" aria-expanded="false" aria-controls="panel" aria-label="Open changelog">Version</button>
         <span id="environment" class="env-badge" hidden></span>
       </div>
@@ -32,7 +35,7 @@
       </nav>
     </header>
 
-    <canvas id="map" width="240" height="240" aria-label="Map of the town with shop pins" tabindex="0"></canvas>
+    <canvas id="map" width="240" height="240" aria-label="Open the expanded town map with shop pins" aria-haspopup="dialog" title="Open town map" tabindex="0"></canvas>
     <button id="places" type="button" class="map-button" aria-haspopup="dialog">Places</button>
     <div id="poi-card" class="poi-card" hidden></div>
     <div id="waypoint" class="waypoint" hidden></div>
@@ -72,6 +75,10 @@
 
   <div id="kiosk" class="kiosk" hidden>
     <div class="kiosk-card" role="dialog" aria-modal="true" tabindex="-1"></div>
+  </div>
+
+  <div id="map-dialog" class="kiosk map-dialog" hidden>
+    <div class="kiosk-card map-dialog-card" role="dialog" aria-modal="true" tabindex="-1"></div>
   </div>
 
   <noscript>This town needs JavaScript to run.</noscript>

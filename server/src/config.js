@@ -207,6 +207,34 @@ export function loadConfig(env = process.env) {
     max: 3600,
   });
 
+  // Mission 05 durable world state. Optional and disabled by default; the
+  // snapshot file must live outside the static web root.
+  const worldEnabled = booleanEnv(env, "WORLD_STATE_ENABLED", false);
+  const worldFileRaw = env.WORLD_STATE_FILE?.trim() || "";
+  if (worldFileRaw && isInside(STATIC_WEB_ROOT, resolve(worldFileRaw))) {
+    throw new ConfigError("WORLD_STATE_FILE must be outside the static web root");
+  }
+  if (worldEnabled && !worldFileRaw) {
+    throw new ConfigError("WORLD_STATE_ENABLED requires WORLD_STATE_FILE");
+  }
+  const worldAllowLiveMutations = booleanEnv(env, "WORLD_ALLOW_LIVE_MUTATIONS", false);
+  const weatherSegmentSeconds = integerEnv(env, "WORLD_WEATHER_SEGMENT_SECONDS", 120, {
+    min: 10,
+    max: 3600,
+  });
+  const feedbackRetentionDays = integerEnv(env, "WORLD_FEEDBACK_RETENTION_DAYS", 180, {
+    min: 1,
+    max: 3650,
+  });
+  const worldMutationRatePerMinute = integerEnv(env, "WORLD_MUTATION_RATE_PER_MINUTE", 60, {
+    min: 1,
+    max: 10000,
+  });
+  const worldJournalRatePerTenMinutes = integerEnv(env, "WORLD_JOURNAL_RATE_PER_TEN_MINUTES", 10, {
+    min: 1,
+    max: 1000,
+  });
+
   const https = publicUrl.protocol === "https:";
   const secureCookies = booleanEnv(env, "COOKIE_SECURE", https);
   if (https && !secureCookies) {
@@ -373,6 +401,15 @@ export function loadConfig(env = process.env) {
       apiToken: hiveApiToken || null,
       timeoutMs: hiveTimeoutMs,
       cacheTtlMs: hiveCacheTtlSeconds * 1000,
+    },
+    world: {
+      enabled: worldEnabled,
+      filePath: worldFileRaw ? resolve(worldFileRaw) : null,
+      allowLiveMutations: worldAllowLiveMutations,
+      weatherSegmentSeconds,
+      feedbackRetentionDays,
+      mutationRatePerMinute: worldMutationRatePerMinute,
+      journalRatePerTenMinutes: worldJournalRatePerTenMinutes,
     },
   };
 }

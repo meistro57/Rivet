@@ -35,6 +35,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Shared 20-minute day/night cycle | Desktop and mobile controls |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
+| Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
 
 ## Version and changelog
 
@@ -82,6 +83,7 @@ No package installation or compilation is required. Opening `index.html` directl
 | Jump | Space | Jump |
 | Talk | Enter | Talk |
 | Emote | 1–4 | Emote |
+| Map & waypoints | Click the minimap or focus it + Enter; drag/wheel/+/-/Reset/Center on me | Tap the minimap; drag, pinch or use the map controls |
 
 ## How Rivet fits together
 
@@ -138,6 +140,7 @@ Each browser checks a new peer's pass before exchanging town data with that peer
 | `ENVIRONMENT` | `live` | Set `test` (or `development`) for an isolated Experimental Laboratory deployment; shows a TEST badge |
 | `HIVE_LIBRARY` | Disabled | Optional Grommet's Grooves Hive catalog/media settings (see `docs/grommets-grooves.md`); silent fixtures when off |
 | `WORKS` | Disabled | Optional Rivet Works live GitHub submission setting (see `docs/rivet-works.md`); draft-only when off |
+| `WORLD` | Disabled | Optional Mission 05 durable world memory UI (requires test service `WORLD_STATE_ENABLED`; see `docs/world-state.md`) |
 
 See [config.js](config.js) for the settings. Anything written there is public.
 
@@ -151,6 +154,7 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 - **Network privacy:** direct WebRTC connections may expose peers' IP addresses to one another. Do not treat Rivet as an anonymous chat service.
 - **Connectivity:** restrictive networks may require a TURN server. Public matchmaking relays have no guaranteed uptime.
 - **Scale:** every player connects to every other player, so upload bandwidth and device performance limit practical town size.
+- **Shared football score:** goals, resets and the score are agreed peer-to-peer; there is no authoritative match server. Revision rules and deterministic tie-breaks reject stale, duplicate and replayed events, but malicious, disconnected or conflicting peers can still claim goals or reset the score. Match state is in memory and clears when everyone leaves.
 
 ### Optional Discord resident mode
 
@@ -178,6 +182,44 @@ rollback, promotion and playtest checklists are in
 [`docs/rivet-works.md`](docs/rivet-works.md) and
 [`docs/mission04-playtest.md`](docs/mission04-playtest.md).
 
+### Mission 05 — durable world, profiles, weather, test plot and hidden cavern
+
+Version 0.6.0 adds the first durable server-authoritative vertical slices behind
+optional `WORLD_STATE_ENABLED` server config (disabled by default; live
+`config.js` unchanged): a versioned atomic per-town store outside the static
+root, opt-in cross-device resident profiles and privacy/export/delete controls,
+an explicit consent-based private feedback journal, a curated fictional
+noticeboard, deterministic seeded shared weather with reduced-flash
+accessibility, a protected Experimental Test Plot with approved-kit preview/
+place/remove/undo and operator rollback, and the first authored hidden-cavern
+surprise scenario with opt-out and director controls. Town Hall and the Test
+Plot are new map/POI destinations with kiosk UIs. Construction/scenario
+mutations are refused on the live profile by default; see
+[`docs/world-state.md`](docs/world-state.md) and
+[`docs/mission05-playtest.md`](docs/mission05-playtest.md). The v0.6.0
+candidate also integrates the shared football scoring and waypoint/navigation
+workstreams below.
+
+### Waypoint navigation and expandable map
+
+The v0.6.0 candidate includes a prominent camera-relative honey-gold waypoint
+arrow with behind-camera guidance, distance/hint text, a high-contrast Cancel
+button and responsive placement that avoids HUD, minimap, cards and touch
+controls. The compact minimap now opens an accessible north-up town map with
+player heading, labeled POI pins, waypoint selection without teleporting,
+zoom/pan/pinch, reset/recenter controls and input/focus blocking while open.
+Waypoint arrows show direct bearing rather than obstacle-aware routing. Behavior,
+tests and the unperformed real-device/benchmark checks are documented in
+[`docs/waypoint-map.md`](docs/waypoint-map.md).
+
+### Shared football scoring
+
+The v0.6.0 candidate also includes peer-to-peer shared football scoring with
+goal detection at both ends, HUD score display, celebrations, deterministic
+duplicate/replay handling, late-join sync and a shared match reset. Goals,
+resets and the score are agreed peer-to-peer with no authoritative match
+server.
+
 ### Graphics settings and diagnostics
 
 Open **You** in town to choose persisted **Auto**, **Low**, **Medium** or **High** graphics quality and toggle the optional performance diagnostics overlay (FPS, draw calls, triangles, render scale and active preset). Auto adapts resolution within bounded hysteresis and recovers when frames improve; Low lowers shadow-map cost first, while High keeps the full visual detail.
@@ -197,15 +239,19 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/presence.js`](js/presence.js) | Presence heartbeat health, bounded recovery and safe diagnostics |
 | [`js/quality.js`](js/quality.js) | Graphics presets and adaptive resolution governor |
 | [`js/attractions.js`](js/attractions.js) / [`js/kiosk-modal.js`](js/kiosk-modal.js) | Reusable attraction registry, waypoint/PoI logic and accessible modal |
+| [`js/waypoint-guidance.js`](js/waypoint-guidance.js) / [`js/hud-layout.js`](js/hud-layout.js) / [`js/waypoint-hud.js`](js/waypoint-hud.js) | Camera-relative waypoint guidance, responsive HUD placement and HUD controls |
+| [`js/town-map.js`](js/town-map.js) / [`js/town-map-view.js`](js/town-map-view.js) | Compact and expandable town map rendering, zoom/pan/recenter and pin selection |
 | [`js/grommet-kiosk.js`](js/grommet-kiosk.js) / [`js/storefront-music.js`](js/storefront-music.js) / [`js/spatial-audio.js`](js/spatial-audio.js) | Grommet's Grooves UI, shared metadata playback, spatial distance audio |
 | [`js/hive-library.js`](js/hive-library.js) | Authorized Hive catalog client and clearly marked silent fixtures |
 | [`js/works-kiosk.js`](js/works-kiosk.js) / [`js/works-submission.js`](js/works-submission.js) | Rivet Works UI, preview/validation and proof digest helpers |
 | [`js/shared-playback.js`](js/shared-playback.js) / [`js/environment.js`](js/environment.js) | Metadata-only shop playback state and deployment profile helpers |
+| [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |
+| [`js/world-kiosk.js`](js/world-kiosk.js) / [`js/scenario-client.js`](js/scenario-client.js) | Town Hall, Test Plot and hidden-cavern UI views |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
 | [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
-| [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, input and sound |
+| [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/football-scoring.js`](js/football-scoring.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, shared scoring, input and sound |
 | [`bench/`](bench/) + [`scripts/benchmark.mjs`](scripts/benchmark.mjs) | Fixed-camera rendering benchmark and measured results |
 | [`vendor/`](vendor/) | Bundled dependencies |
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
@@ -213,6 +259,8 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) + [`docs/discord-bot.md`](docs/discord-bot.md) | Self-hosted Discord authentication, bot gateway, live presence and browser/peer contract |
 | [`docs/deployment-profiles.md`](docs/deployment-profiles.md) + [`docs/mission04-playtest.md`](docs/mission04-playtest.md) | Isolated Experimental Laboratory profile setup, rollback, promotion and playtest checklist |
 | [`docs/grommets-grooves.md`](docs/grommets-grooves.md) + [`docs/rivet-works.md`](docs/rivet-works.md) | Hive music adapter/spatial audio and GitHub Works integration contracts |
+| [`docs/world-state.md`](docs/world-state.md) + [`docs/mission05-playtest.md`](docs/mission05-playtest.md) | Durable store/API contracts, operator CLI, weather/plot/scenario setup and rollback |
+| [`docs/waypoint-map.md`](docs/waypoint-map.md) | Waypoint bearing/HUD behavior, expandable map controls, responsive layouts and verification notes |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 
