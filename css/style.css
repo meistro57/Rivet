@@ -82,6 +82,7 @@ textarea { font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; min-height: 
 #board strong { font-size: 25px; line-height: 1; }
 #clock { text-align: right; font-variant-numeric: tabular-nums; }
 #line { grid-column: 1 / -1; color: var(--brass); font-variant-numeric: tabular-nums; }
+#football-score { grid-column: 1 / -1; color: var(--cream); font-size: 15px; font-variant-numeric: tabular-nums; }
 nav { display: flex; gap: 6px; }
 nav button, #acts button, #emotes button { border: 0; border-radius: 6px; min-height: 44px; padding: 8px 14px; background: var(--cream); font-weight: 600; box-shadow: 0 2px 8px #0003; white-space: nowrap; }
 nav button:hover, #emotes button:hover { background: #fff; }
