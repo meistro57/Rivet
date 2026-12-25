@@ -110,6 +110,26 @@ export class MemoryStore {
     return true;
   }
 
+  hasActiveCredential({ credentialId, residentId, playerPublicKey }) {
+    if (typeof credentialId !== "string" || !credentialId) return false;
+    const now = this.clock();
+    for (const [hash, session] of this.sessions) {
+      if (this.#expired(session)) {
+        this.sessions.delete(hash);
+        continue;
+      }
+      if (
+        session.expiresAt > now &&
+        session.currentCredentialId === credentialId &&
+        session.residentId === residentId &&
+        session.playerPublicKey === playerPublicKey
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   cleanup() {
     const now = this.clock();
     for (const map of [this.oauthStates, this.tickets, this.challenges, this.sessions]) {

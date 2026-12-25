@@ -2,6 +2,18 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.3.0",
+    date: "2026-12-24",
+    title: "Discord bot and live presence",
+    changes: [
+      "Added guild-scoped Discord bot commands: /rivet enter, who, profile, and staff-only invite.",
+      "Added authenticated live resident presence with heartbeats, TTL expiry, multi-tab tracking, and disconnect cleanup.",
+      "Added optional role management constrained to the configured Rivet role, off by default.",
+      "Prepared resident records for future AI and MCP gateways without enabling autonomous access.",
+      "Added bot setup docs and idempotent guild command registration.",
+    ],
+  },
+  {
     version: "0.2.1",
     date: "2026-12-24",
     title: "Discord resident live test",

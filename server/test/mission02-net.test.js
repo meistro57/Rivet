@@ -622,7 +622,6 @@ test("replayed proofs and legacy invitation greetings cannot bypass Discord admi
 });
 
 test("standalone legacy invite mode still connects normally", async (t) => {
-  assert.equal(config.DISCORD_AUTH?.ENABLED, false);
   const network = new FakeNetwork();
   const found = await foundTown("Founder");
   const founderPass = await checkPass(found.pass, "");

@@ -4,6 +4,9 @@
 import {
   OAUTH_COOKIE_NAME,
   exchangeMessage,
+  presenceDisconnectMessage,
+  presenceHeartbeatMessage,
+  presenceListMessage,
   refreshMessage,
   revokeMessage,
 } from "./contract.js";
@@ -12,10 +15,13 @@ import {
   isRawEd25519PublicKey,
   issueCredential,
   residentIdFor,
+  verifyCredential,
   verifyEd25519,
 } from "./crypto.js";
 import { DiscordClient } from "./discord.js";
+import { DiscordBot } from "./bot.js";
 import { AuthError } from "./errors.js";
+import { PresenceRegistry } from "./presence.js";
 import { RateLimiter } from "./rate-limit.js";
 import { MemoryStore } from "./store.js";
 import {
@@ -39,7 +45,16 @@ const REDIRECT_HEADERS = {
   "x-content-type-options": "nosniff",
 };
 
-const API_ROUTES = new Set(["/auth/exchange", "/auth/challenge", "/auth/refresh", "/auth/revoke"]);
+const API_ROUTES = new Set([
+  "/auth/exchange",
+  "/auth/challenge",
+  "/auth/refresh",
+  "/auth/revoke",
+  "/presence/heartbeat",
+  "/presence/disconnect",
+  "/presence/list",
+]);
+const PRESENCE_PROOF_WINDOW_MS = 120_000;
 
 export function createLogger() {
   return {
@@ -96,10 +111,28 @@ export function createAuthService(config, deps = {}) {
       fetchImpl: deps.fetch,
       clock,
     });
+  const presence =
+    deps.presence ??
+    new PresenceRegistry({
+      ttlMs: (config.presenceTtlSeconds ?? 45) * 1000,
+      clock,
+      allowAgents: false,
+    });
+  const bot =
+    deps.bot ??
+    new DiscordBot({
+      config,
+      presence,
+      logger,
+      clock,
+      fetchImpl: deps.fetch,
+      rest: deps.discordRest,
+    });
 
   const cleanupTimer = setInterval(() => {
     store.cleanup();
     limiter.cleanup();
+    presence.cleanup();
   }, 30_000);
   cleanupTimer.unref?.();
 
@@ -162,6 +195,27 @@ export function createAuthService(config, deps = {}) {
     }
     if (!isObject(parsed)) throw new AuthError("invalid_json", 400);
     return parsed;
+  }
+
+  async function readRawBody(req) {
+    const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+    if (!contentType.startsWith("application/json")) {
+      throw new AuthError("unsupported_media_type", 415);
+    }
+    if (Number(req.headers["content-length"] ?? 0) > config.maxBodyBytes) {
+      throw new AuthError("payload_too_large", 413);
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > config.maxBodyBytes) {
+        req.resume();
+        throw new AuthError("payload_too_large", 413);
+      }
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
   }
 
   function apiCors(req, res) {
@@ -552,6 +606,130 @@ export function createAuthService(config, deps = {}) {
     sendJson(res, 200, { ok: true });
   }
 
+  function verifyPresenceAuth(body, purpose) {
+    const credential = requireString(body.credential, "invalid_credential", { max: 4096 });
+    const needsPresenceId = purpose !== "list";
+    const presenceId = needsPresenceId
+      ? requireString(body.presenceId, "invalid_presence_id", {
+          max: 128,
+          pattern: /^[A-Za-z0-9_-]{8,128}$/,
+        })
+      : null;
+    const issuedAt = body.issuedAt;
+    if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const signature = requireString(body.signature, "invalid_proof", { max: 256 });
+    if (!isEd25519Signature(signature)) throw new AuthError("invalid_proof", 401);
+    const now = clock();
+    if (Math.abs(now - issuedAt) > PRESENCE_PROOF_WINDOW_MS) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    let payload;
+    try {
+      payload = verifyCredential(credential, {
+        issuer: config.issuer,
+        audience: config.audience,
+        publicKeys: config.verificationKeys,
+        now,
+        maxTtlSeconds: 300,
+      });
+    } catch (error) {
+      if (error instanceof AuthError) throw error;
+      throw new AuthError("invalid_credential", 401);
+    }
+    let message;
+    if (purpose === "heartbeat") {
+      message = presenceHeartbeatMessage(config.audience, payload.jti, presenceId, issuedAt);
+    } else if (purpose === "disconnect") {
+      message = presenceDisconnectMessage(config.audience, payload.jti, presenceId, issuedAt);
+    } else {
+      message = presenceListMessage(config.audience, payload.jti, issuedAt);
+    }
+    if (!verifyEd25519(payload.pub, message, signature)) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    if (
+      purpose === "list" &&
+      !store.hasActiveCredential({
+        credentialId: payload.jti,
+        residentId: payload.sub,
+        playerPublicKey: payload.pub,
+      })
+    ) {
+      throw new AuthError("invalid_session", 401);
+    }
+    return { payload, presenceId, issuedAt, now };
+  }
+
+  async function handlePresenceHeartbeat(req, res) {
+    enforceRateLimit(req, "presence-heartbeat");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const { payload, presenceId, issuedAt } = verifyPresenceAuth(body, "heartbeat");
+    const record = presence.heartbeat({
+      residentId: payload.sub,
+      displayName: payload.name,
+      credentialId: payload.jti,
+      credentialExpiresAt: payload.exp * 1000,
+      presenceId,
+      issuedAt,
+      kind: "human",
+      source: "browser",
+    });
+    sendJson(res, 200, {
+      ok: true,
+      resident: { id: payload.sub, displayName: payload.name },
+      expiresAt: record.connection.expiresAt,
+      ttlSeconds: config.presenceTtlSeconds,
+    });
+  }
+
+  async function handlePresenceDisconnect(req, res) {
+    enforceRateLimit(req, "presence-disconnect");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const { payload, presenceId, issuedAt } = verifyPresenceAuth(body, "disconnect");
+    const disconnected = presence.disconnect({
+      residentId: payload.sub,
+      presenceId,
+      issuedAt,
+    });
+    sendJson(res, 200, { ok: true, disconnected });
+  }
+
+  async function handlePresenceList(req, res) {
+    enforceRateLimit(req, "presence-list");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    verifyPresenceAuth(body, "list");
+    const summary = presence.summary();
+    sendJson(res, 200, {
+      ok: true,
+      count: summary.count,
+      connections: summary.connections,
+      ttlSeconds: config.presenceTtlSeconds,
+      residents: summary.residents,
+    });
+  }
+
+  async function handleDiscordInteraction(req, res) {
+    if (!config.bot?.publicKey) throw new AuthError("bot_not_configured", 503);
+    const body = await readRawBody(req);
+    const signature = req.headers["x-signature-ed25519"];
+    const timestamp = req.headers["x-signature-timestamp"];
+    if (typeof signature !== "string" || typeof timestamp !== "string") {
+      throw new AuthError("invalid_signature", 401);
+    }
+    const response = await bot.verifyAndHandleRequest({
+      signature,
+      timestamp,
+      body,
+      now: clock(),
+    });
+    sendJson(res, 200, response);
+  }
+
   async function handler(req, res) {
     const url = new URL(req.url ?? "/", "http://rivet.internal");
     const path = url.pathname;
@@ -586,13 +764,27 @@ export function createAuthService(config, deps = {}) {
         });
         return;
       }
+      if (path === "/presence" && req.method === "GET") {
+        publicCors(res);
+        const summary = presence.summary();
+        sendJson(res, 200, {
+          ok: true,
+          count: summary.count,
+          ttlSeconds: config.presenceTtlSeconds,
+        });
+        return;
+      }
       if (
-        (path === "/health" || path === "/ready" || path === "/auth/keys") &&
+        (path === "/health" || path === "/ready" || path === "/auth/keys" || path === "/presence") &&
         req.method === "OPTIONS"
       ) {
         publicCors(res);
         res.statusCode = 204;
         res.end();
+        return;
+      }
+      if (path === "/discord/interactions" && req.method === "POST") {
+        await handleDiscordInteraction(req, res);
         return;
       }
       if (path === "/auth/discord/start" && req.method === "GET") {
@@ -617,6 +809,9 @@ export function createAuthService(config, deps = {}) {
         else if (path === "/auth/challenge") await handleChallenge(req, res);
         else if (path === "/auth/refresh") await handleRefresh(req, res);
         else if (path === "/auth/revoke") await handleRevoke(req, res);
+        else if (path === "/presence/heartbeat") await handlePresenceHeartbeat(req, res);
+        else if (path === "/presence/disconnect") await handlePresenceDisconnect(req, res);
+        else if (path === "/presence/list") await handlePresenceList(req, res);
         return;
       }
       sendJson(res, 404, { error: "not_found" });
@@ -639,6 +834,8 @@ export function createAuthService(config, deps = {}) {
     store,
     limiter,
     discord,
+    bot,
+    presence,
     config,
     stop() {
       clearInterval(cleanupTimer);

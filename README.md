@@ -149,7 +149,7 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 
 ### Optional Discord resident mode
 
-A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [`server/`](server/) with setup, API and credential-contract documentation in [`docs/discord-auth.md`](docs/discord-auth.md). Discord mode is opt-in via `DISCORD_AUTH.ENABLED` in [`config.js`](config.js) and is off by default; standalone founder/invite mode remains the default and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. No credentials or client-side secrets are required for the static build.
+A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-scoped `/rivet` bot and authenticated live presence lives in [`server/`](server/). Setup, API and credential-contract documentation is in [`docs/discord-auth.md`](docs/discord-auth.md) and [`docs/discord-bot.md`](docs/discord-bot.md). Discord mode is controlled by `DISCORD_AUTH.ENABLED` in [`config.js`](config.js); standalone founder/invite mode remains available and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. The bot uses signed HTTP interactions with no gateway intents or Administrator permission, answers `/rivet enter`, `who`, `profile` and staff-only `invite`, and reads live presence from authenticated browser heartbeats. No credentials or client-side secrets are required for the static build, and autonomous AI agents are not enabled.
 
 ## Project map
 
@@ -157,9 +157,9 @@ A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [
 | --- | --- |
 | [`index.html`](index.html) and [`css/style.css`](css/style.css) | Browser interface and controls |
 | [`config.js`](config.js) | Town settings |
-| [`js/main.js`](js/main.js) | Entry gate, Discord resident flow, panels, chat and game loop |
+| [`js/main.js`](js/main.js) | Entry gate, Discord resident flow, live presence heartbeat, panels, chat and game loop |
 | [`js/invite.js`](js/invite.js) | Signed invitations, passes and cancellations |
-| [`js/discord-auth.js`](js/discord-auth.js) | Browser Discord auth client, player keys and credential verification |
+| [`js/discord-auth.js`](js/discord-auth.js) | Browser Discord auth client, player keys, credential verification and presence heartbeats |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
@@ -168,7 +168,7 @@ A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [
 | [`vendor/`](vendor/) | Bundled dependencies |
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
 | [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |
-| [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) | Self-hosted Discord authentication service and browser/peer contract |
+| [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) + [`docs/discord-bot.md`](docs/discord-bot.md) | Self-hosted Discord authentication, bot gateway, live presence and browser/peer contract |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 

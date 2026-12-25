@@ -1,9 +1,14 @@
-# Rivet Discord authentication (Missions 01–02)
+# Rivet Discord authentication (Missions 01–03)
 
 This directory contains the self-hosted, Node-based Discord OAuth and
 Rivet-role admission service delivered by
-[issue #2](https://github.com/meistro57/Rivet/issues/2), plus the browser and
-peer-to-peer integration from [issue #3](https://github.com/meistro57/Rivet/issues/3).
+[issue #2](https://github.com/meistro57/Rivet/issues/2), the browser and
+peer-to-peer integration from
+[issue #3](https://github.com/meistro57/Rivet/issues/3), and the Discord bot
+gateway plus authenticated live presence from
+[issue #4](https://github.com/meistro57/Rivet/issues/4). Bot setup, slash
+commands, presence API and the future AI/MCP resident interface are documented
+in [`discord-bot.md`](discord-bot.md).
 
 > **Status:** Discord resident mode is **opt-in and off by default** in
 > `config.js` (`DISCORD_AUTH.ENABLED: false`). Deployments that want it enable
@@ -167,21 +172,27 @@ for exact formats and Mission 03+ integration notes.
 | `server/src/config.js` | Fail-closed environment configuration |
 | `server/src/discord.js` | Discord token exchange and guild-member lookups |
 | `server/src/crypto.js` | Ed25519 raw keys, credential signing/verification |
-| `server/src/contract.js` | Canonical proof message formats for Mission 02 |
+| `server/src/contract.js` | Canonical proof message formats for Missions 02–03 |
+| `server/src/bot.js` | Discord signed-interaction bot gateway, guild commands and optional constrained role grants |
+| `server/src/presence.js` | Authenticated live resident presence registry (TTL, multi-tab, future agent fields) |
 | `server/src/store.js` | In-memory states, tickets, challenges, sessions |
 | `server/src/rate-limit.js` | Per-route/client fixed-window limiter |
 | `server/src/paths.js` | Static-web-root path guard and private config defaults |
-| `js/discord-auth.js` | Browser player keys, credential verification, API/PoP client and error messages |
-| `js/main.js` | Branded Discord gate, local session/renewal, panel identity behavior |
+| `js/discord-auth.js` | Browser player keys, credential verification, presence heartbeats, API/PoP client and error messages |
+| `js/main.js` | Branded Discord gate, local session/renewal, live presence heartbeat, panel identity behavior |
 | `js/net.js` | Discord credential + fresh PoP handshake, gating, renewal and legacy invite path |
 | `server/.env.example` | Example environment variables (no secrets) |
 | `server/scripts/generate-signing-key.js` | Operator key generator |
+| `server/scripts/register-commands.js` | Idempotent guild-scoped slash command registration |
+| `docs/discord-bot.md` | Bot installation, slash commands, presence API and future agent interface |
 | `server/test/*.test.js` | Automated tests with mock OAuth/Discord API |
 
 ## Discord developer setup
 
-1. In the Discord Developer Portal create an application (and, later for
-   Mission 03+, a bot; Mission 01 needs no bot and no privileged intents).
+1. In the Discord Developer Portal create an application. Mission 01 needs no
+   bot and no privileged intents; Mission 03 adds the same application as an
+   HTTP-interactions bot (see [`discord-bot.md`](discord-bot.md) for its public
+   key, bot token, guild command registration and optional role permission).
 2. Add an OAuth2 redirect URL that exactly matches
    `DISCORD_REDIRECT_URI`, for example
    `https://auth.example.com/auth/discord/callback`.
@@ -223,10 +234,17 @@ Important variables:
 | `DISCORD_ROLE_ID` | yes | Numeric **Rivet** role id |
 | `DISCORD_REDIRECT_URI` | yes | Exact OAuth callback URL registered in Discord |
 | `ALLOWED_RETURN_URLS` | yes | Exact comma-separated frontend return URLs (no open redirects) |
+| `TOWN_URL` | no | Public town link used by the bot; must exactly match an `ALLOWED_RETURN_URLS` entry (defaults to the first) |
+| `DISCORD_PUBLIC_KEY` | for bot endpoint | 64-hex Ed25519 application public key verifying `/discord/interactions` signatures |
+| `DISCORD_BOT_TOKEN` | for registration / role grants | Server-only bot token; required by command registration and role management |
+| `DISCORD_APPLICATION_ID` | no | Defaults to `DISCORD_CLIENT_ID` |
+| `DISCORD_STAFF_ROLE_ID`, `DISCORD_STAFF_USER_IDS` | no | Staff authorization for `/rivet invite`; checked in addition to the Rivet role |
+| `DISCORD_ROLE_MANAGEMENT_ENABLED` | no | `false`; permits staff-only grants of only `DISCORD_ROLE_ID` in `DISCORD_GUILD_ID`; requires `DISCORD_BOT_TOKEN` |
 | `DISCORD_AUTHORIZE_URL`, `DISCORD_TOKEN_URL`, `DISCORD_API_BASE` | no | Official Discord endpoints; override only for local mocks/tests |
 | `CREDENTIAL_TTL_SECONDS` | no | `300`, enforced max 300 (5 minutes) |
 | `SESSION_TTL_SECONDS` | no | `28800` (8 hours) |
 | `STATE_TTL_SECONDS`, `TICKET_TTL_SECONDS`, `CHALLENGE_TTL_SECONDS` | no | `300`, `60`, `60` |
+| `PRESENCE_TTL_SECONDS` | no | `45` (min 10, max 300); live presence expires without heartbeats |
 | `DISCORD_TIMEOUT_MS` | no | `5000`; timeouts fail closed |
 | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_SECONDS` | no | `60` per route/client per `60` seconds |
 | `TRUST_PROXY` | no | `false`; only enable behind a trusted proxy that sets `X-Forwarded-For` |
@@ -397,6 +415,11 @@ All timestamps in credentials (`iat`, `exp`) are integer Unix seconds. API
 | `POST` | `/auth/challenge` | Body `{ playerPublicKey, purpose: "refresh" \| "revoke" }`; returns `{ challengeId, nonce, purpose, expiresAt }` (single-use, 60 s TTL). |
 | `POST` | `/auth/refresh` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP, re-checks pending membership, guild and Discord role live, rotates refresh token and issues a new short-lived credential plus current `matchmaking` material. Role removal/guild loss/pending membership revokes the session; Discord outage returns 503 without issuing a credential. |
 | `POST` | `/auth/revoke` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP and invalidates the refresh session (idempotent for an already-gone session). |
+| `POST` | `/presence/heartbeat` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential and fresh player-key PoP over the presence message, then records live presence for the credential's opaque `sub` under a per-tab `presenceId`. Multiple tabs share one resident with a connection count; expiry is bounded by `PRESENCE_TTL_SECONDS` and credential expiry. |
+| `POST` | `/presence/disconnect` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential and fresh PoP over the disconnect message, rejects proofs older than the active connection's heartbeat, removes only that resident/tab presence and records a bounded replay tombstone. |
+| `GET` | `/presence` | Public read-only aggregate `{ ok, count, ttlSeconds }`; never exposes resident names, ids, individual connection counts, timestamps, credentials, Discord ids, tokens or room material. |
+| `POST` | `/presence/list` | Authenticated detailed presence: body `{ credential, issuedAt, signature }` signed over the presence-list message by the credential's bound player key. Returns the detailed summary only when the credential belongs to an active current auth session (revoked, rotated-out and expired sessions are rejected). The Discord bot reads the registry internally. |
+| `POST` | `/discord/interactions` | Discord signed HTTP interaction endpoint (verified with `X-Signature-Ed25519` + `X-Signature-Timestamp` and `DISCORD_PUBLIC_KEY`). Handles PING and guild-scoped `/rivet enter\|who\|profile\|invite`; replies ephemerally. See [`discord-bot.md`](discord-bot.md). |
 
 Error responses are `{ "error": "<stable_code>" }` with appropriate status
 codes. Rate-limited requests return `429` with `Retry-After`. Common safe
@@ -457,6 +480,9 @@ validated to exclude it; tickets/nonces/ids/tokens are base64url).
 | Refresh (`/auth/challenge` purpose `refresh`, then `/auth/refresh`) | `rivet-auth-v1\|refresh\|<aud>\|<challengeId>\|<nonce>\|<refreshToken>` |
 | Revoke (`/auth/challenge` purpose `revoke`, then `/auth/revoke`) | `rivet-auth-v1\|revoke\|<aud>\|<challengeId>\|<nonce>\|<refreshToken>` |
 | Peer proof of possession (Mission 02 handshake) | `rivet-auth-v1\|pop\|<aud>\|<jti>\|<verifierPeerId>\|<proverPeerId>\|<nonce>` |
+| Presence heartbeat (Mission 03) | `rivet-auth-v1\|presence\|<aud>\|<jti>\|<presenceId>\|<issuedAt>` |
+| Presence disconnect (Mission 03) | `rivet-auth-v1\|presence-disconnect\|<aud>\|<jti>\|<presenceId>\|<issuedAt>` |
+| Presence detail read (Mission 03) | `rivet-auth-v1\|presence-list\|<aud>\|<jti>\|<issuedAt>` |
 
 For the peer handshake, the verifying peer sends a fresh random base64url
 `nonce` (at least 16 bytes) tied to the connection/hello exchange. The prover
@@ -524,7 +550,8 @@ separate matchmaking rooms.
 
 ## Testing summary
 
-`cd server && npm test` passes the Mission 01 + hardening + Mission 02 suite:
+`cd server && npm test` passes the Mission 01 + hardening + Mission 02 +
+Mission 03 suite:
 
 - Mock Discord OAuth token exchange and guild-member API for allowed member,
   missing role, wrong guild, pending membership, denied consent, timeout and
@@ -553,6 +580,16 @@ separate matchmaking rooms.
   forged/expired/wrong-town/key-mismatch/replayed proof rejection, legacy
   invitation greeting rejection, legacy invite mode regression, mixed-mode
   matchmaking isolation, credential renewal and expired-peer disconnection.
+- Mission 03 bot/presence tests: signed interaction PING/verification and stale
+  timestamps, wrong guild/DM/malformed roles/missing Rivet role, staff-only
+  invitations, disabled and constrained role management, truthful empty/live/
+  expired/offline `/rivet who` and `/rivet profile`, signed heartbeat proof
+  replay/expiry/spoof rejection, replay rejection after disconnect and stale
+  disconnect-proof rejection, sanitized public presence with
+  unauthenticated/revoked/rotated-out detailed-read rejection, multi-tab
+  presence without duplicate residents, disconnect cleanup, agent-access
+  refusal, browser presence helper round trips and idempotent guild command
+  registration.
 
 ## Limitations and known constraints
 
@@ -565,8 +602,9 @@ separate matchmaking rooms.
   XSS or shared-device access can read it; keep the static site free of
   third-party scripts and sign out on shared devices.
 - In-memory single-process state only: horizontal scaling would need shared
-  state; a restart forces re-authentication for refresh but does not
-  invalidate already-issued credentials before expiry.
+  state; a restart forces re-authentication for refresh and clears live
+  presence, but does not invalidate already-issued credentials before expiry.
+  Browsers re-heartbeat presence after restart.
 - Role revocation is bounded by credential expiry (≤ 5 minutes) and live
   refresh re-checks, not instant peer eviction or server push. Offline or
   modified peers may retain a valid credential until expiry; P2P IP exposure
@@ -584,10 +622,13 @@ separate matchmaking rooms.
 - Rate limiting trusts the direct socket address by default; configure the
   reverse proxy and `TRUST_PROXY` carefully to avoid shared proxy buckets or
   spoofed headers.
-- No bot, voice, text bridge, profiles or deployment automation yet
-  (Missions 03–07). No paid services are introduced.
+- Bot gateway is limited to signed HTTP interactions (no gateway intents, no
+  Administrator, ephemeral replies, no unsolicited DMs). Presence/intent
+  coverage is limited to the bot and live browser presence; voice, text bridge,
+  resident profiles, deployment automation and autonomous AI/MCP agents remain
+  future work (Missions 04–07 and epic #14). No paid services are introduced.
 
-## Mission 02 implementation notes and Mission 03+ handoff
+## Mission 02–03 implementation notes and handoff to later missions
 
 Implemented in Mission 02:
 
@@ -607,6 +648,21 @@ Implemented in Mission 02:
    rejected in Discord mode.
 4. Standalone invite mode remains the default (`DISCORD_AUTH.ENABLED: false`)
    and its regression tests pass unchanged.
+
+Implemented in Mission 03 (see [`discord-bot.md`](discord-bot.md)):
+
+1. Signed HTTP interactions endpoint and guild-scoped `/rivet enter`, `who`,
+   `profile` and staff-only `invite` with Rivet-role/guild checks, ephemeral
+   replies, no DM/mentions and optional role management constrained to the
+   configured Rivet role.
+2. Authenticated presence heartbeats with per-tab ids, TTL expiry, replay
+   protection (including after disconnect), stale disconnect-proof rejection,
+   multi-tab tracking under one resident, disconnect endpoint and stale cleanup,
+   a sanitized public aggregate and authenticated detailed reads gated by an
+   active current auth session, plus truthful bot status when empty/offline.
+3. Resident presence records include future `kind`/`source`/`label`/
+   `capabilities` fields, while agent presence fails closed
+   (`agent_access_disabled`) and no autonomous agent route is enabled.
 
 For Mission 03+ (bot, voice presence, text bridge, profiles, deployment):
 
