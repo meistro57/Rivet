@@ -8,7 +8,7 @@ GitHub Pages, with no server, no accounts and no build step.
 1. In this repository, open **Settings > Pages** and choose **Deploy from a
    branch**.
 2. Pick `main` and `/ (root)`, then save. After a minute or two the town is at
-   <https://meistro57.github.io/Rivit/>.
+   <https://meistro57.github.io/Rivet/>.
 3. Open that address, choose **Claim this town** and pick your name.
 4. Press **Invite**. Copy the `FOUNDER: "..."` line it shows, put it in
    `config.js` in place of the empty one, and commit. The town is now yours.
