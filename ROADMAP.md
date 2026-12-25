@@ -1,6 +1,6 @@
 # Rivet — Living Roadmap
 
-Updated **2026-12-25** · Owner-confirmed released baseline **v0.4.1** · v0.5.0 and v0.6.0 slices are implemented on review branches (not merged/deployed)
+Updated **2026-12-25** · Released baseline **v0.5.0** on main · v0.6.0 integration candidate combines Mission 05, peer-to-peer football scoring and waypoint/expandable map workstreams (not merged/deployed)
 
 Rivet is a human-first shared town. People already meet, ride trains, chat and play on desktop and mobile. The next step is to give that town durable institutions, interactive attractions, weather and construction, then introduce clearly identified AI residents with bounded roles.
 
@@ -27,8 +27,8 @@ Targets below are planning proposals, not delivery dates or commitments. GitHub 
 | Stage | Target | Scope | Tracking |
 | --- | --- | --- | --- |
 | Foundation | v0.4.1 — released | Browser multiplayer, Discord role gate, signed credentials, bot, presence/renewal repair, responsive graphics and diagnostics | [#1](https://github.com/meistro57/Rivet/issues/1), #2, #3, #4, #17, #18, #22 |
-| Circus test grounds | v0.5.0 — implemented on review PR #32 | Isolated test/live towns; reusable attractions, map navigation, Discord deep links, Grommet's Grooves, Rivet Works; external Hive/GitHub/test credentials still owner-supplied, integrations default inactive/draft | [#27](https://github.com/meistro57/Rivet/issues/27), #26, #23, #25 |
-| Town memory and durable world | v0.6.0 — implemented slices on stacked review branch | Versioned per-town store outside web root; opt-in profiles, consent feedback journal, noticeboard; deterministic shared weather; protected test plot preview/place/remove/undo; hidden-cavern cartridge with director review/rollback/opt-out; live destructive mutations disabled | #31, #7, #16, #28, #30 |
+| Circus test grounds | v0.5.0 — merged to main | Isolated test/live towns; reusable attractions, map navigation, Discord deep links, Grommet's Grooves, Rivet Works; external Hive/GitHub/test credentials still owner-supplied, integrations default inactive/draft | [#27](https://github.com/meistro57/Rivet/issues/27), #26, #23, #25 |
+| Town memory, football and waypoint map | v0.6.0 — integration candidate | Versioned per-town store outside web root; opt-in profiles, consent feedback journal, noticeboard; deterministic shared weather; protected test plot preview/place/remove/undo; hidden-cavern cartridge with director review/rollback/opt-out; peer-to-peer football scoring; camera-relative waypoint HUD and expandable town map; live destructive mutations disabled | #31, #34, #7, #16, #28, #30 |
 | Town memory and community (remaining) | Proposed next | Cross-device profile/leaderboard polish, activity/events, voice/text bridges, live promotion decisions | #5, #6, #7, #10, #16, #19 |
 | Embodied AI residents | After isolation and access review | Agent identity, world observation/actions, MCP gateway, one supervised agent then larger trials | [#14](https://github.com/meistro57/Rivet/issues/14) |
 | Living world | Staged after persistent world foundation | Shared weather, simulated damage and repair, construction plots, safe edits, test chaos events | [#28](https://github.com/meistro57/Rivet/issues/28) |

@@ -1,9 +1,10 @@
 # Waypoint navigation and expandable town map (Mission 003 / issue #34)
 
 Mission 003 implements the mobile waypoint/navigation HUD fixes and the
-expandable minimap acceptance feedback from issue #34. It is built on the
-current reviewed `main` plus the existing attraction registry; it does not
-change live `config.js`, auth, networking, deployment profiles or merge state.
+expandable minimap acceptance feedback from issue #34; it is included in the
+v0.6.0 integration candidate. It is built on the existing attraction registry
+and does not change live `config.js`, auth, networking, deployment profiles or
+merge state.
 
 ## Architecture
 

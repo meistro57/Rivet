@@ -1,8 +1,9 @@
 # Mission 05 deployment and playtest checklist
 
-Mission 05 targets **v0.6.0** on a branch stacked on the pushed Mission 04
-checkpoint (PR dependency documented in the PR). Live `config.js`, live service
-env and live deployment are intentionally untouched.
+Mission 05 is integrated into the **v0.6.0 integration candidate** alongside the
+peer-to-peer football scoring (#37) and waypoint/expandable map (#39)
+workstreams. Live `config.js`, live service env and live deployment are
+intentionally untouched.
 
 ## Reviewable slices / commits
 1. Durable versioned world store + authenticated signed `/world/*` API +
