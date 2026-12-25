@@ -10,6 +10,7 @@ import { ConfigError } from "../src/errors.js";
 import { refreshMessage } from "../src/contract.js";
 import { worldDigest } from "../src/world-format.js";
 import { WorldStore } from "../src/world-store.js";
+import { STATIC_WEB_ROOT } from "../src/paths.js";
 import { weatherAt, weatherSeedForTown } from "../src/weather.js";
 import { completeLogin, createTestContext, makeClientKey, signMessage } from "./helpers.js";
 import { idKey, validJournal, validWorldProfile, worldCall } from "./mission05-helpers.js";
@@ -185,7 +186,7 @@ test("test/live profile isolation, live mutation guard and safe config validatio
     MATCHMAKING_ROOM_PASSWORD: "x".repeat(40),
   };
   assert.throws(
-    () => loadConfig({ ...base, WORLD_STATE_FILE: "/home/dev/Rivet/world.json" }),
+    () => loadConfig({ ...base, WORLD_STATE_FILE: join(STATIC_WEB_ROOT, "world.json") }),
     ConfigError,
   );
   assert.throws(
