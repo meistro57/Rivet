@@ -155,3 +155,33 @@ kbd { font: 600 13px Barlow, sans-serif; color: var(--brass); }
   #emotes { bottom: calc(var(--safe-b) + 112px); right: var(--safe-r); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---------- Build version and release notes ---------- */
+#board { min-width: 0; grid-template-columns: minmax(0, 1fr) auto; }
+#board strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#board #version {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 32px;
+  padding: 2px 8px;
+  margin-top: 4px;
+  border: 1px solid #e6a92f80;
+  border-radius: 4px;
+  background: var(--enamel-2);
+  color: var(--brass);
+  font: 600 13px/1 Barlow, sans-serif;
+  pointer-events: auto;
+}
+#board #version:hover, #board #version[aria-expanded="true"] { background: var(--brass); color: var(--enamel); }
+.panel .release-entry { display: grid; gap: 8px; border-top: 1px solid #d9c89d; padding-top: 12px; }
+.panel .release-heading { display: grid; gap: 4px; }
+.panel .release-heading h3 { margin: 0; line-height: 1.2; }
+.panel .release-heading time { font-size: 13px; color: var(--ink-2); }
+.panel .release-changes { list-style: disc; padding-left: 20px; gap: 5px; }
+.panel .release-changes li { display: list-item; border: 0; padding: 0; line-height: 1.35; }
+@media (max-width: 620px) {
+  #board #version { min-height: 44px; padding: 4px 6px; }
+  #hud header { gap: 6px; }
+  #board { padding-inline: 8px; }
+  #hud nav { flex-shrink: 0; }
+}
