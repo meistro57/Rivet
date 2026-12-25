@@ -387,7 +387,12 @@ test("test and live towns have different puzzles, and one's solution won't open 
 
 test("each new feature is opt-in and can be switched off independently", () => {
   assert.equal(featureEnabled({}, "VOICE"), false);
-  assert.equal(featureEnabled(liveConfig, "CAVERN"), false);
+  // Operator configuration can opt in; an unconfigured live town must still be off.
+  const { FEATURES: configuredFeatures, ...unconfiguredLive } = liveConfig;
+  for (const name of ["CAVERN", "RACES", "VOICE"]) {
+    assert.equal(featureEnabled(unconfiguredLive, name), false);
+    assert.equal(featureEnabled(liveConfig, name), configuredFeatures?.[name] === true);
+  }
   assert.equal(featureEnabled(testConfig, "CAVERN"), true);
   assert.equal(featureEnabled({ FEATURES: { VOICE: true } }, "VOICE"), true);
   assert.equal(featureEnabled({ FEATURES: { VOICE: false } }, "VOICE"), false);
