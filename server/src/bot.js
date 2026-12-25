@@ -7,6 +7,7 @@
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { AuthError } from "./errors.js";
 import { residentIdFor } from "./crypto.js";
+import { RIVET_DESTINATIONS, destinationDeepLink, findDestination } from "./destinations.js";
 import { sanitizeDisplayName } from "./util.js";
 
 const DISCORD_ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
@@ -47,6 +48,28 @@ export const RIVET_COMMANDS = Object.freeze([
             name: "member",
             description: "Optional guild member to grant the configured Rivet role",
             required: false,
+          },
+        ],
+      },
+      {
+        type: 1,
+        name: "map",
+        description: "Get allowlisted destination links for the town map",
+      },
+      {
+        type: 1,
+        name: "goto",
+        description: "Get a town link that selects an allowlisted map destination",
+        options: [
+          {
+            type: 3,
+            name: "destination",
+            description: "Allowlisted town destination",
+            required: true,
+            choices: RIVET_DESTINATIONS.map((destination) => ({
+              name: destination.name,
+              value: destination.id,
+            })),
           },
         ],
       },
@@ -323,7 +346,7 @@ export class DiscordBot {
 
   async #command(payload) {
     if (payload.data?.name !== "rivet") {
-      return "Unknown command. Try /rivet enter, /rivet who, /rivet profile, or /rivet invite.";
+      return "Unknown command. Try /rivet enter, who, profile, invite, map, or goto.";
     }
     const member = this.#verification(payload);
     if (!member.ok) return member.content;
@@ -338,6 +361,8 @@ export class DiscordBot {
         "• /rivet who — verified residents currently in town",
         "• /rivet profile — your residence status",
         "• /rivet invite — staff access sharing",
+        "• /rivet map — allowlisted destination deep links",
+        "• /rivet goto — deep link to one allowlisted destination",
       ].join("\n");
     }
 
@@ -353,9 +378,41 @@ export class DiscordBot {
         return this.#profile(member);
       case "invite":
         return this.#invite(subcommand, member);
+      case "map":
+        return this.#map();
+      case "goto":
+        return this.#goto(subcommand);
       default:
-        return "Unknown Rivet subcommand. Try enter, who, profile, or invite.";
+        return "Unknown Rivet subcommand. Try enter, who, profile, invite, map, or goto.";
     }
+  }
+
+  #map() {
+    const lines = RIVET_DESTINATIONS.map((destination) => {
+      const link = destinationDeepLink(this.townUrl, destination.id);
+      return `• ${escapeDiscordText(destination.name)} — ${escapeDiscordText(destination.purpose)}\n  ${link}`;
+    });
+    return [
+      "Town map destinations (links only select a waypoint after normal sign-in and role checks):",
+      ...lines,
+    ].join("\n");
+  }
+
+  #goto(subcommand) {
+    const options = Array.isArray(subcommand.options) ? subcommand.options : [];
+    const option = options.find((entry) => entry?.name === "destination" && entry.type === 3);
+    const value = option?.value;
+    if (typeof value !== "string" || !findDestination(value)) {
+      const allowed = RIVET_DESTINATIONS.map((destination) => destination.id).join(", ");
+      return `Choose an allowlisted destination: ${allowed}.`;
+    }
+    const link = destinationDeepLink(this.townUrl, value);
+    if (!link) return "That destination is unavailable right now.";
+    const destination = findDestination(value);
+    return [
+      `${destination.name}: ${link}`,
+      "The link selects a map waypoint and does not teleport or bypass sign-in, Discord role checks, or the kiosk preview.",
+    ].join("\n");
   }
 
   #who() {

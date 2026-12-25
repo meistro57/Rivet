@@ -62,6 +62,18 @@ function parseUrl(value, name, { allowPath = true, allowQuery = true, allowHash 
   return url;
 }
 
+function originSet(raw, name) {
+  const origins = new Set();
+  for (const entry of String(raw ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean)) {
+    const parsed = parseUrl(entry, `${name} entry`, { allowPath: false, allowQuery: false, allowHash: false });
+    origins.add(parsed.origin);
+  }
+  return origins;
+}
+
 function parsePreviousKeys(raw, activeKid, verificationKeys) {
   if (!raw) return;
   for (const entry of raw.split(",")) {
@@ -85,6 +97,10 @@ function parsePreviousKeys(raw, activeKid, verificationKeys) {
 }
 
 export function loadConfig(env = process.env) {
+  const deploymentProfile = (env.DEPLOYMENT_PROFILE || "live").trim().toLowerCase();
+  if (!["live", "test", "development"].includes(deploymentProfile)) {
+    throw new ConfigError("DEPLOYMENT_PROFILE must be live, test, or development");
+  }
   const publicBaseUrl = required(env, "PUBLIC_BASE_URL");
   const publicUrl = parseUrl(publicBaseUrl, "PUBLIC_BASE_URL", {
     allowQuery: false,
@@ -235,7 +251,62 @@ export function loadConfig(env = process.env) {
     throw new ConfigError("DISCORD_ROLE_MANAGEMENT_ENABLED requires DISCORD_BOT_TOKEN");
   }
 
+  // Mission 04 optional integrations. Disabled by default; no endpoints or
+  // credentials are invented. See docs/grommets-grooves.md and docs/rivet-works.md.
+  const worksEnabled = booleanEnv(env, "GITHUB_WORKS_ENABLED", false);
+  const worksRepository = (env.GITHUB_REPOSITORY || "meistro57/Rivet").trim();
+  if (worksRepository !== "meistro57/Rivet") {
+    throw new ConfigError("GITHUB_REPOSITORY must be meistro57/Rivet");
+  }
+  const worksToken = env.GITHUB_TOKEN?.trim() || "";
+  if (worksToken.length > 512 || /\s/.test(worksToken)) {
+    throw new ConfigError("GITHUB_TOKEN is invalid");
+  }
+  const worksApiBaseUrl = (env.GITHUB_API_BASE || "https://api.github.com").trim().replace(/\/+$/, "");
+  parseUrl(worksApiBaseUrl, "GITHUB_API_BASE", { allowQuery: false, allowHash: false });
+  const worksTimeoutMs = integerEnv(env, "GITHUB_TIMEOUT_MS", 5000, { min: 50, max: 30000 });
+  const worksRateLimitPerResident = integerEnv(env, "WORKS_RATE_LIMIT_PER_RESIDENT", 5, {
+    min: 1,
+    max: 1000,
+  });
+  const worksRateLimitGlobal = integerEnv(env, "WORKS_RATE_LIMIT_GLOBAL", 30, {
+    min: 1,
+    max: 100000,
+  });
+  const worksRateWindowSeconds = integerEnv(env, "WORKS_RATE_WINDOW_SECONDS", 600, {
+    min: 1,
+    max: 86400,
+  });
+  const worksIdempotencyTtlSeconds = integerEnv(env, "WORKS_IDEMPOTENCY_TTL_SECONDS", 600, {
+    min: 10,
+    max: 86400,
+  });
+  const worksDuplicateWindowSeconds = integerEnv(env, "WORKS_DUPLICATE_WINDOW_SECONDS", 60, {
+    min: 0,
+    max: 86400,
+  });
+
+  const hiveEnabled = booleanEnv(env, "HIVE_LIBRARY_ENABLED", false);
+  const hiveCatalogUrl = env.HIVE_CATALOG_URL?.trim() || "";
+  if (hiveCatalogUrl) {
+    parseUrl(hiveCatalogUrl, "HIVE_CATALOG_URL", { allowQuery: false, allowHash: false });
+  }
+  if (hiveEnabled && !hiveCatalogUrl) {
+    throw new ConfigError("HIVE_LIBRARY_ENABLED requires HIVE_CATALOG_URL");
+  }
+  const hiveMediaOrigins = originSet(env.HIVE_MEDIA_ORIGINS, "HIVE_MEDIA_ORIGINS");
+  const hiveApiToken = env.HIVE_API_TOKEN?.trim() || "";
+  if (hiveApiToken.length > 512 || /\s/.test(hiveApiToken)) {
+    throw new ConfigError("HIVE_API_TOKEN is invalid");
+  }
+  const hiveTimeoutMs = integerEnv(env, "HIVE_TIMEOUT_MS", 5000, { min: 50, max: 30000 });
+  const hiveCacheTtlSeconds = integerEnv(env, "HIVE_CACHE_TTL_SECONDS", 60, {
+    min: 0,
+    max: 3600,
+  });
+
   return {
+    deploymentProfile,
     host: env.HOST?.trim() || "127.0.0.1",
     port: integerEnv(env, "PORT", 8787, { min: 0, max: 65535 }),
     publicBaseUrl: normalizedBase,
@@ -283,5 +354,25 @@ export function loadConfig(env = process.env) {
       roleManagementEnabled,
     },
     tls: tlsCertFile ? { certFile: tlsCertFile, keyFile: tlsKeyFile } : null,
+    works: {
+      enabled: worksEnabled,
+      repository: worksRepository,
+      token: worksToken || null,
+      apiBaseUrl: worksApiBaseUrl,
+      timeoutMs: worksTimeoutMs,
+      rateLimitPerResident: worksRateLimitPerResident,
+      rateLimitGlobal: worksRateLimitGlobal,
+      rateWindowMs: worksRateWindowSeconds * 1000,
+      idempotencyTtlMs: worksIdempotencyTtlSeconds * 1000,
+      duplicateWindowMs: worksDuplicateWindowSeconds * 1000,
+    },
+    hive: {
+      enabled: hiveEnabled,
+      catalogUrl: hiveCatalogUrl || null,
+      mediaOrigins: hiveMediaOrigins,
+      apiToken: hiveApiToken || null,
+      timeoutMs: hiveTimeoutMs,
+      cacheTtlMs: hiveCacheTtlSeconds * 1000,
+    },
   };
 }

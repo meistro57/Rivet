@@ -48,3 +48,31 @@ export function presenceDisconnectMessage(audience, credentialId, presenceId, is
 export function presenceListMessage(audience, credentialId, issuedAt) {
   return [PROOF_PREFIX, "presence-list", audience, credentialId, issuedAt].join("|");
 }
+
+/**
+ * Mission 04 read-only integration proofs. The library and Works kiosks only
+ * work for residents with an active, current credential bound to the browser
+ * player key. The Works submission proof commits to the exact previewed
+ * payload digest and idempotency key so a write cannot be altered in flight.
+ */
+export function hiveCatalogMessage(audience, credentialId, issuedAt) {
+  return [PROOF_PREFIX, "hive-catalog", audience, credentialId, issuedAt].join("|");
+}
+
+export function worksSubmitMessage(
+  audience,
+  credentialId,
+  issuedAt,
+  idempotencyKey,
+  submissionDigest,
+) {
+  return [
+    PROOF_PREFIX,
+    "works-submit",
+    audience,
+    credentialId,
+    issuedAt,
+    idempotencyKey,
+    submissionDigest,
+  ].join("|");
+}

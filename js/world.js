@@ -9,6 +9,7 @@
 import * as T from "../vendor/three.js";
 import { Physics } from "./physics.js";
 import { track, turn, trackDistance, LOOP, DECK, RAIL } from "./train.js";
+import { ATTRACTIONS } from "./attractions.js";
 
 export const EDGE = 128; // how far you can walk from the middle
 export const CHUNK_SIZE = 64; // static mesh chunk size for frustum culling
@@ -69,6 +70,7 @@ export class World {
     this.#streets();
     this.#square();
     for (let k = 0; k < 4; k++) this.#shops(k);
+    this.#attractions();
     this.#railway();
     this.#station(0);
     this.#station(2);
@@ -338,6 +340,32 @@ export class World {
       if (r() < 0.7) this.#sideBox(k, u + (r() - 0.5) * 4, base + h + 0.2, v + 2 + r() * 2, 1.4, 1.1, 1.4, 0x8a9094, { mat: "steel" });
       if (r() < 0.6) this.#sideBox(k, u + 3, base + h + 0.2, v - 4, 0.8, 1.6, 0.8, 0x8f4536);
     });
+  }
+
+  #attractions() {
+    for (const attraction of ATTRACTIONS) {
+      const front = attraction.front;
+      const out = front.z - Math.sign(front.z || 1) * 0.2;
+      this.#box(front.x, attraction.signY - 0.45, out, 6.4, 0.9, 0.16, 0x24312f, { solid: false });
+      this.signs.push({
+        text: attraction.name,
+        x: front.x,
+        y: attraction.signY,
+        z: out + (front.z < 0 ? 0.1 : -0.1),
+        w: 5.6,
+        yaw: attraction.facing,
+      });
+      for (const side of [-1, 1]) {
+        const sx = front.x + side * 2.55;
+        this.#box(sx, 3.55, out + (front.z < 0 ? 0.12 : -0.12), 0.58, 0.84, 0.34, 0x1f2a28, { solid: false });
+        this.#box(sx, 3.7, out + (front.z < 0 ? 0.31 : -0.31), 0.4, 0.34, 0.06, 0xe6a92f, { solid: false });
+      }
+      const standX = front.x + 3.35;
+      const standZ = attraction.entrance.z;
+      this.#box(standX, 0.15, standZ, 0.82, 1.05, 0.48, 0x24312f, { solid: false });
+      this.#box(standX, 1.2, standZ, 0.92, 0.12, 0.58, 0xe6a92f, { solid: false });
+      this.#box(standX, 1.32, standZ, 0.62, 0.42, 0.38, attraction.color === "#c8452c" ? 0xc8452c : 0x31597a, { solid: false });
+    }
   }
 
   /** Side-of-town rectangle as the arguments Physics.box takes. */

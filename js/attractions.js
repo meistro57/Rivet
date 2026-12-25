@@ -1,0 +1,126 @@
+// filename: js/attractions.js
+// Stable world attraction registry and non-teleporting waypoint logic shared
+// by map pins, proximity prompts, kiosk routing and Discord deep links.
+
+export const ATTRACTIONS = Object.freeze([
+  Object.freeze({
+    id: "grommet-grooves",
+    name: "Grommet's Grooves",
+    purpose: "Browse the Hive library and hear the shop speakers.",
+    kind: "music",
+    color: "#c8452c",
+    entrance: Object.freeze({ x: -20.6, y: 0.15, z: -35.5 }),
+    front: Object.freeze({ x: -20.6, z: -38.42 }),
+    speaker: Object.freeze({ x: -20.6, y: 4.05, z: -38.28 }),
+    facing: 0,
+    signY: 4.75,
+    promptRadius: 3.2,
+    arrivalRadius: 2.6,
+  }),
+  Object.freeze({
+    id: "rivet-works",
+    name: "Rivet Works",
+    purpose: "Browse issues and submit a reviewed report or idea.",
+    kind: "works",
+    color: "#31597a",
+    entrance: Object.freeze({ x: 11.3, y: 0.15, z: 35.5 }),
+    front: Object.freeze({ x: 11.3, z: 38.42 }),
+    speaker: Object.freeze({ x: 11.3, y: 4.05, z: 38.28 }),
+    facing: Math.PI,
+    signY: 4.75,
+    promptRadius: 3.2,
+    arrivalRadius: 2.6,
+  }),
+]);
+
+export const ATTRACTION_IDS = Object.freeze(ATTRACTIONS.map((a) => a.id));
+
+export function getAttraction(id) {
+  return ATTRACTIONS.find((a) => a.id === id) ?? null;
+}
+
+export function distanceToAttraction(id, pos) {
+  const attraction = getAttraction(id);
+  if (!attraction || !pos) return Infinity;
+  return Math.hypot(attraction.entrance.x - pos.x, attraction.entrance.z - pos.z);
+}
+
+export function nearestAttraction(pos, { radius = Infinity, ignoreId = null } = {}) {
+  let best = null;
+  let bestDistance = radius;
+  for (const attraction of ATTRACTIONS) {
+    if (attraction.id === ignoreId) continue;
+    const distance = distanceToAttraction(attraction.id, pos);
+    if (distance <= bestDistance) {
+      best = attraction;
+      bestDistance = distance;
+    }
+  }
+  return best ? { attraction: best, distance: bestDistance } : null;
+}
+
+export const promptAttraction = (pos) => {
+  const hit = nearestAttraction(pos, { radius: 3.2 });
+  return hit ? hit.attraction : null;
+};
+
+export function createNavigationState() {
+  return { selectedId: null, waypointId: null };
+}
+
+export function selectAttraction(nav, id) {
+  if (!getAttraction(id)) {
+    nav.selectedId = null;
+    return false;
+  }
+  nav.selectedId = id;
+  return true;
+}
+
+export function setWaypoint(nav, id) {
+  if (!getAttraction(id)) return false;
+  nav.selectedId = id;
+  nav.waypointId = id;
+  return true;
+}
+
+export function cancelWaypoint(nav) {
+  const had = nav.waypointId !== null;
+  nav.waypointId = null;
+  return had;
+}
+
+export function updateWaypoint(nav, pos) {
+  if (!nav.waypointId) return null;
+  const attraction = getAttraction(nav.waypointId);
+  if (!attraction) {
+    nav.waypointId = null;
+    return null;
+  }
+  const distance = distanceToAttraction(attraction.id, pos);
+  if (distance <= attraction.arrivalRadius) {
+    nav.waypointId = null;
+    return { arrived: attraction, distance };
+  }
+  return { attraction, distance };
+}
+
+/** Clockwise heading from the player to an attraction, in radians from +z. */
+export function bearingToAttraction(id, pos) {
+  const attraction = getAttraction(id);
+  if (!attraction || !pos) return 0;
+  return Math.atan2(attraction.entrance.x - pos.x, attraction.entrance.z - pos.z);
+}
+
+/** Arrow rotation in degrees for the HUD, relative to camera yaw. */
+export function waypointArrowDegrees(id, pos, cameraYaw) {
+  const target = bearingToAttraction(id, pos);
+  return ((target - cameraYaw) * 180) / Math.PI;
+}
+
+export function parseDestinationHash(hash) {
+  if (typeof hash !== "string" || !hash.startsWith("#")) return null;
+  const params = new URLSearchParams(hash.slice(1));
+  const id = params.get("poi");
+  return id && getAttraction(id) ? id : null;
+}

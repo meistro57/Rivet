@@ -34,6 +34,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Creek, steel truss bridge and distant hills | Collect 28 golden rivets for a golden hard hat |
 | Shared 20-minute day/night cycle | Desktop and mobile controls |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
+| Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 
 ## Version and changelog
 
@@ -134,6 +135,9 @@ Each browser checks a new peer's pass before exchanging town data with that peer
 | `TURN_SERVERS` | Empty | Optional relay servers for difficult networks |
 | `RELAYS` | Empty | Optional custom Nostr matchmaking relays |
 | `DISCORD_AUTH` | Disabled | Optional Discord resident gate (see `docs/discord-auth.md`; off by default) |
+| `ENVIRONMENT` | `live` | Set `test` (or `development`) for an isolated Experimental Laboratory deployment; shows a TEST badge |
+| `HIVE_LIBRARY` | Disabled | Optional Grommet's Grooves Hive catalog/media settings (see `docs/grommets-grooves.md`); silent fixtures when off |
+| `WORKS` | Disabled | Optional Rivet Works live GitHub submission setting (see `docs/rivet-works.md`); draft-only when off |
 
 See [config.js](config.js) for the settings. Anything written there is public.
 
@@ -151,6 +155,28 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 ### Optional Discord resident mode
 
 A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-scoped `/rivet` bot and authenticated live presence lives in [`server/`](server/). Setup, API and credential-contract documentation is in [`docs/discord-auth.md`](docs/discord-auth.md) and [`docs/discord-bot.md`](docs/discord-bot.md). Discord mode is controlled by `DISCORD_AUTH.ENABLED` in [`config.js`](config.js); standalone founder/invite mode remains available and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. The bot uses signed HTTP interactions with no gateway intents or Administrator permission, answers `/rivet enter`, `who`, `profile` and staff-only `invite`, and reads live presence from authenticated browser heartbeats. No credentials or client-side secrets are required for the static build, and autonomous AI agents are not enabled. The Resident panel shows this tab's server-confirmed presence health (connecting, confirmed, retrying or expired), while the People panel lists direct credential-verified peer connections separately from the presence registry used by `/rivet who`.
+
+### Mission 04 — Experimental Laboratory storefronts
+
+Version 0.5.0 adds the reusable storefront interaction layer behind two new
+attractions: **Grommet's Grooves** (browse the authorized Hive library and hear
+opted-in spatial audio from fixed shop speakers, with metadata-only shared shop
+playback) and **Rivet Works** (browse open issues, preview and consent to a
+GitHub report through a narrowly scoped server-side integration). Map pins,
+waypoints, arrival/cancel, nearby E/tap prompts, an accessible modal and
+`#poi=<id>` deep links work for both. Discord `/rivet map` and `/rivet goto`
+return only allowlisted destination links and still enforce role checks.
+
+An isolated Experimental Laboratory test profile (`ENVIRONMENT: "test"`, separate
+auth service/Discord guild/role/issuer/audience/keys/room) can be deployed from
+[`config.test.example.js`](config.test.example.js). Live `config.js` is unchanged;
+both external integrations default to clearly marked inactive/draft behavior
+until the owner provides authorized endpoints/credentials. Setup, isolation,
+rollback, promotion and playtest checklists are in
+[`docs/deployment-profiles.md`](docs/deployment-profiles.md),
+[`docs/grommets-grooves.md`](docs/grommets-grooves.md),
+[`docs/rivet-works.md`](docs/rivet-works.md) and
+[`docs/mission04-playtest.md`](docs/mission04-playtest.md).
 
 ### Graphics settings and diagnostics
 
@@ -170,6 +196,11 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/resident-session.js`](js/resident-session.js) | Local Discord session lifecycle, key attachment and peer-refusal policy |
 | [`js/presence.js`](js/presence.js) | Presence heartbeat health, bounded recovery and safe diagnostics |
 | [`js/quality.js`](js/quality.js) | Graphics presets and adaptive resolution governor |
+| [`js/attractions.js`](js/attractions.js) / [`js/kiosk-modal.js`](js/kiosk-modal.js) | Reusable attraction registry, waypoint/PoI logic and accessible modal |
+| [`js/grommet-kiosk.js`](js/grommet-kiosk.js) / [`js/storefront-music.js`](js/storefront-music.js) / [`js/spatial-audio.js`](js/spatial-audio.js) | Grommet's Grooves UI, shared metadata playback, spatial distance audio |
+| [`js/hive-library.js`](js/hive-library.js) | Authorized Hive catalog client and clearly marked silent fixtures |
+| [`js/works-kiosk.js`](js/works-kiosk.js) / [`js/works-submission.js`](js/works-submission.js) | Rivet Works UI, preview/validation and proof digest helpers |
+| [`js/shared-playback.js`](js/shared-playback.js) / [`js/environment.js`](js/environment.js) | Metadata-only shop playback state and deployment profile helpers |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
@@ -180,6 +211,8 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
 | [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |
 | [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) + [`docs/discord-bot.md`](docs/discord-bot.md) | Self-hosted Discord authentication, bot gateway, live presence and browser/peer contract |
+| [`docs/deployment-profiles.md`](docs/deployment-profiles.md) + [`docs/mission04-playtest.md`](docs/mission04-playtest.md) | Isolated Experimental Laboratory profile setup, rollback, promotion and playtest checklist |
+| [`docs/grommets-grooves.md`](docs/grommets-grooves.md) + [`docs/rivet-works.md`](docs/rivet-works.md) | Hive music adapter/spatial audio and GitHub Works integration contracts |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 
