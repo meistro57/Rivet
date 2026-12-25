@@ -8,6 +8,18 @@ Rivet is a human-first shared town. People already meet, ride trains, chat and p
 
 [Misfits](https://github.com/meistro57/Misfits) is Mark's earlier AI-first simulation project: its README describes individual AI personalities, memory, relationships, emergent dialogue, configurable chaos and an architect who changes the environment. Rivet reverses the order: **establish real human multiplayer first, then invite AI characters into a world people already inhabit**. Explore reusable concepts or adapters after reviewing Misfits' actual code; do not assume its features are already integrated or migrate its data blindly. Human agency and consent stay central. The town itself is not an experiment on unsuspecting participants.
 
+## The SoulSmith connection
+
+[SoulSmith](https://github.com/meistro57/SoulSmith) is Mark's collaborative mythology engine. Its README describes seven-dice story grammar (discovery, place, intensity, rarity, presence, energy, turn), a Soulkeeper that interprets and weaves encounters, persistent canon/chronicle, phenomena and evolving relics. Borrow those design ideas for Rivet's opt-in fictional scenario director rather than importing the entire game or assuming service compatibility.
+
+- **Worldsmith:** select bounded authored scenario templates and seed outcomes; map symbolic results to approved locations, objects, weather, NPCs and clues. Surprise discoveries include basements opening into caverns, lost rail tunnels, echoes, knots, veils, wells and awakenings.
+- **Weaver:** connect multiple residents' voluntary discoveries into a cooperative mystery. No profiling humans or forcing character emotions; players choose what the story means.
+- **Chronicler and canon guardian:** preserve fictional discoveries, relic states, unresolved threads and public consequences in a versioned town chronicle; check consistency before committing world mutations. Keep this separate from opt-in chat archives and private character memory.
+- **Relics and clues:** persistent inventory items with safe, game-specific evolution stages; cross-venue clues can unlock new encounters without forcing a quest path. Use original or authorized assets.
+- **Soulkeeper-style director:** optional in-world storyteller/guide plus operator controls, reproducible seeds, preview/rollback, scoped permissions, cost and event budgets, accessibility and opt-out. Never disclose secrets or privileged hidden state to autonomous participants. Begin with one deterministic cartridge and synthetic story events; investigate any real SoulSmith API adapter only after actual contract review and approval.
+
+The dice and mythic lenses are fictional creative mechanics, not claims about actual people or predictions. Rivet's human-first shared world remains the foundation. Track the first prototype with #30 and #28.
+
 ## Release sequence
 
 Targets below are planning proposals, not delivery dates or commitments. GitHub issues remain the authoritative implementation checklists. Earlier issue titles use overlapping mission numbers; follow issue IDs and dependencies, not numbering alone.
