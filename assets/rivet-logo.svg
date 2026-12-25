@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 292" role="img" aria-labelledby="title desc">
+  <title id="title">Rivet</title>
+  <desc id="desc">A brass rivet rising over a green town, with a steel truss bridge and a custom industrial wordmark.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#23463b"/><stop offset="1" stop-color="#102a24"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2=".3" y2="1">
+      <stop stop-color="#ffedb0"/><stop offset=".48" stop-color="#e6ae46"/><stop offset="1" stop-color="#ac7021"/>
+    </linearGradient>
+    <pattern id="grain" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M0 20 20 0" stroke="#cfe5d2" stroke-opacity=".035"/>
+    </pattern>
+    <clipPath id="badge"><circle cx="155" cy="146" r="99"/></clipPath>
+  </defs>
+  <rect x="2" y="2" width="956" height="288" rx="30" fill="url(#bg)" stroke="#4e6f57" stroke-width="4"/>
+  <rect x="4" y="4" width="952" height="284" rx="28" fill="url(#grain)"/>
+  <!-- Mechanical badge -->
+  <circle cx="155" cy="146" r="117" fill="#102a24" stroke="#6b825b" stroke-width="1.5"/>
+  <circle cx="155" cy="146" r="109" fill="url(#brass)"/>
+  <circle cx="155" cy="146" r="101" fill="#183b30" stroke="#102a24" stroke-width="3"/>
+  <g clip-path="url(#badge)">
+    <circle cx="155" cy="86" r="37" fill="url(#brass)" stroke="#f7d780" stroke-width="2"/>
+    <circle cx="155" cy="86" r="25" fill="none" stroke="#97601c" stroke-width="1.7"/>
+    <path d="M134 79a23 23 0 0 1 24-16" fill="none" stroke="#fff1c4" stroke-width="4" stroke-linecap="round"/>
+    <path d="M39 157 94 113 126 137 179 103 272 158V244H39Z" fill="#355748"/>
+    <path d="M40 178 84 151 110 161 169 132 214 151 270 128V247H40Z" fill="#42634c"/>
+    <path d="M49 190 49 151 76 130 103 151V190 M110 190V154L134 137 158 154V190 M164 190V145L191 123 218 145V190 M222 190V160L241 143 260 160V190" fill="#f0d99d" stroke="#15342c" stroke-width="4" stroke-linejoin="round"/>
+    <g fill="#254b3d">
+      <path d="M59 157h12v14H59zM81 157h12v14H81zM121 161h11v13h-11zM139 161h10v13h-10zM177 151h11v13h-11zM196 151h11v13h-11zM229 166h10v12h-10zM246 166h8v12h-8z"/>
+      <path d="M68 175h14v19H68zM127 177h15v17h-15zM185 170h17v24h-17zM237 181h12v13h-12z"/>
+    </g>
+    <!-- Creek and elevated steel truss -->
+    <path d="M30 194H280V250H30Z" fill="#122d28"/>
+    <path d="M42 227q36-10 70 0t67 0 68 0" fill="none" stroke="#527669" stroke-width="2"/>
+    <path d="M38 190H272M38 216H272M49 216l22-26 22 26 22-26 22 26 22-26 22 26 22-26 22 26 22-26 22 26" fill="none" stroke="#d6aa59" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M38 216H272" stroke="#f2d18a" stroke-width="4"/>
+  </g>
+  <circle cx="155" cy="146" r="99" fill="none" stroke="#f9d980" stroke-width="1.5"/>
+  <g fill="#ffe5a3">
+    <circle cx="155" cy="37" r="3"/><circle cx="264" cy="146" r="3"/><circle cx="155" cy="255" r="3"/><circle cx="46" cy="146" r="3"/>
+  </g>
+  <!-- Original geometric wordmark: outlined shapes, no font dependency -->
+  <g transform="translate(310 67)" fill="#f4edda">
+    <path fill-rule="evenodd" d="M0 0h83l31 25v36L87 83l34 47H86L55 87H29v43H0ZM29 25v37h43l13-11V36L72 25Z"/>
+    <path d="M139 0h31v130h-31Z"/>
+    <path d="M191 0h33l36 94 36-94h32l-52 130h-32Z"/>
+    <path d="M348 0h99v27h-70v24h59v26h-59v26h70v27h-99Z"/>
+    <path d="M462 0h114v28h-42v102h-30V28h-42Z"/>
+  </g>
+  <path d="M311 212H886" stroke="#d9ab58" stroke-width="2"/>
+  <text x="313" y="249" fill="#e9c276" font-family="system-ui, sans-serif" font-weight="650" font-size="19" letter-spacing="4.6">A TOWN BUILT ON TRUST</text>
+  <g fill="#dcb267"><circle cx="905" cy="212" r="3"/><circle cx="916" cy="212" r="3"/></g>
+</svg>
