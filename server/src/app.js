@@ -1,0 +1,647 @@
+// filename: server/src/app.js
+// HTTP request handler for the Rivet Discord authentication service.
+
+import {
+  OAUTH_COOKIE_NAME,
+  exchangeMessage,
+  refreshMessage,
+  revokeMessage,
+} from "./contract.js";
+import {
+  isEd25519Signature,
+  isRawEd25519PublicKey,
+  issueCredential,
+  residentIdFor,
+  verifyEd25519,
+} from "./crypto.js";
+import { DiscordClient } from "./discord.js";
+import { AuthError } from "./errors.js";
+import { RateLimiter } from "./rate-limit.js";
+import { MemoryStore } from "./store.js";
+import {
+  b64urlEncode,
+  parseCookies,
+  randomToken,
+  sanitizeDisplayName,
+  sha256,
+  sha256B64url,
+} from "./util.js";
+
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
+
+const REDIRECT_HEADERS = {
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+};
+
+const API_ROUTES = new Set(["/auth/exchange", "/auth/challenge", "/auth/refresh", "/auth/revoke"]);
+
+export function createLogger() {
+  return {
+    info: (line) => console.log(`[rivet-auth] ${line}`),
+    warn: (line) => console.warn(`[rivet-auth] ${line}`),
+    error: (line) => console.error(`[rivet-auth] ${line}`),
+  };
+}
+
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function requireString(value, code, { max = 512, pattern } = {}) {
+  if (typeof value !== "string" || value.length === 0 || value.length > max) {
+    throw new AuthError(code, 400);
+  }
+  if (pattern && !pattern.test(value)) throw new AuthError(code, 400);
+  return value;
+}
+
+function callbackErrorCode(error) {
+  if (!(error instanceof AuthError)) return "server_error";
+  if (error.code === "guild_required") return "guild_required";
+  if (error.code === "role_required") return "role_required";
+  if (error.code === "membership_pending") return "membership_pending";
+  if (error.code === "oauth_failed" || error.code === "invalid_session") return "oauth_failed";
+  if (error.code === "reauth_required") return "oauth_failed";
+  if (error.code === "auth_unavailable") return "auth_unavailable";
+  return "server_error";
+}
+
+export function createAuthService(config, deps = {}) {
+  const clock = deps.clock ?? Date.now;
+  const logger = deps.logger ?? createLogger();
+  const store = new MemoryStore({ clock });
+  const limiter = new RateLimiter({
+    max: config.rateLimit.max,
+    windowMs: config.rateLimit.windowMs,
+    clock,
+  });
+  const discord =
+    deps.discord ??
+    new DiscordClient({
+      clientId: config.discord.clientId,
+      clientSecret: config.discord.clientSecret,
+      guildId: config.discord.guildId,
+      roleId: config.discord.roleId,
+      authorizeUrl: config.discord.authorizeUrl,
+      tokenUrl: config.discord.tokenUrl,
+      apiBaseUrl: config.discord.apiBaseUrl,
+      redirectUri: config.discord.redirectUri,
+      timeoutMs: config.discordTimeoutMs,
+      fetchImpl: deps.fetch,
+      clock,
+    });
+
+  const cleanupTimer = setInterval(() => {
+    store.cleanup();
+    limiter.cleanup();
+  }, 30_000);
+  cleanupTimer.unref?.();
+
+  function sendJson(res, status, body) {
+    res.statusCode = status;
+    for (const [name, value] of Object.entries(JSON_HEADERS)) res.setHeader(name, value);
+    res.end(JSON.stringify(body));
+  }
+
+  function sendRedirect(res, location, cookies = []) {
+    res.statusCode = 302;
+    for (const [name, value] of Object.entries(REDIRECT_HEADERS)) res.setHeader(name, value);
+    res.setHeader("location", location);
+    if (cookies.length) res.setHeader("set-cookie", cookies);
+    res.end();
+  }
+
+  function clientIp(req) {
+    if (config.trustProxy) {
+      const forwarded = req.headers["x-forwarded-for"];
+      if (typeof forwarded === "string" && forwarded.trim()) {
+        return forwarded.split(",")[0].trim().slice(0, 128);
+      }
+    }
+    return req.socket.remoteAddress ?? "unknown";
+  }
+
+  function enforceRateLimit(req, route) {
+    const result = limiter.check(`${route}|${clientIp(req)}`);
+    if (!result.allowed) {
+      const error = new AuthError("rate_limited", 429);
+      error.retryAfter = result.retryAfterSeconds;
+      throw error;
+    }
+  }
+
+  async function readJson(req) {
+    const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+    if (!contentType.startsWith("application/json")) {
+      throw new AuthError("unsupported_media_type", 415);
+    }
+    if (Number(req.headers["content-length"] ?? 0) > config.maxBodyBytes) {
+      throw new AuthError("payload_too_large", 413);
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > config.maxBodyBytes) {
+        req.resume();
+        throw new AuthError("payload_too_large", 413);
+      }
+      chunks.push(chunk);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      throw new AuthError("invalid_json", 400);
+    }
+    if (!isObject(parsed)) throw new AuthError("invalid_json", 400);
+    return parsed;
+  }
+
+  function apiCors(req, res) {
+    const origin = req.headers.origin;
+    if (origin !== undefined && !config.allowedOrigins.has(origin)) return false;
+    if (origin) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+      res.setHeader("access-control-allow-headers", "content-type");
+      res.setHeader("access-control-max-age", "300");
+      res.setHeader("vary", "Origin");
+    }
+    return true;
+  }
+
+  function publicCors(res) {
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-methods", "GET, OPTIONS");
+  }
+
+  function bindingCookie(binding) {
+    return [
+      `${OAUTH_COOKIE_NAME}=${binding}`,
+      "Path=/auth/discord",
+      "HttpOnly",
+      "SameSite=Lax",
+      `Max-Age=${config.stateTtlSeconds}`,
+      config.secureCookies ? "Secure" : null,
+    ]
+      .filter(Boolean)
+      .join("; ");
+  }
+
+  function clearBindingCookie() {
+    return [
+      `${OAUTH_COOKIE_NAME}=`,
+      "Path=/auth/discord",
+      "HttpOnly",
+      "SameSite=Lax",
+      "Max-Age=0",
+      config.secureCookies ? "Secure" : null,
+    ]
+      .filter(Boolean)
+      .join("; ");
+  }
+
+  function redirectError(res, returnUrl, code) {
+    sendRedirect(res, `${returnUrl}#rivet_auth_error=${encodeURIComponent(code)}`, [
+      clearBindingCookie(),
+    ]);
+  }
+
+  function issueForSession(session) {
+    return issueCredential({
+      signingKey: config.signingKey,
+      signingKeyId: config.signingKeyId,
+      issuer: config.issuer,
+      audience: config.audience,
+      subject: session.residentId,
+      displayName: session.displayName,
+      playerPublicKey: session.playerPublicKey,
+      ttlSeconds: config.credentialTtlSeconds,
+      now: clock(),
+    });
+  }
+
+  function sessionResponse(session, issued, refreshToken) {
+    return {
+      credential: issued.credential,
+      credentialId: issued.credentialId,
+      credentialExpiresAt: issued.expiresAt,
+      refreshToken,
+      sessionExpiresAt: new Date(session.expiresAt).toISOString(),
+      resident: { id: session.residentId, displayName: session.displayName },
+      matchmaking: {
+        appId: config.matchmaking.appId,
+        roomId: config.matchmaking.roomId,
+        password: config.matchmaking.password,
+      },
+      issuer: config.issuer,
+      audience: config.audience,
+    };
+  }
+
+  async function verifyMembership({ discordTokens: initialTokens, discordUserId, revoke }) {
+    const now = clock();
+    let discordTokens = { ...(initialTokens ?? {}) };
+    if (!discordTokens.accessToken || discordTokens.accessTokenExpiresAt <= now + 30_000) {
+      if (!discordTokens.refreshToken) {
+        revoke();
+        throw new AuthError("reauth_required", 401);
+      }
+      try {
+        const refreshed = await discord.refreshAccessToken({
+          refreshToken: discordTokens.refreshToken,
+        });
+        discordTokens = {
+          ...discordTokens,
+          accessToken: refreshed.accessToken,
+          accessTokenExpiresAt: refreshed.accessTokenExpiresAt,
+          refreshToken: refreshed.refreshToken ?? discordTokens.refreshToken,
+        };
+      } catch (error) {
+        if (error instanceof AuthError && error.code === "reauth_required") revoke();
+        throw error;
+      }
+    }
+
+    let member;
+    try {
+      member = await discord.fetchMember(discordTokens.accessToken);
+    } catch (error) {
+      if (
+        error instanceof AuthError &&
+        ["role_required", "guild_required", "oauth_failed"].includes(error.code)
+      ) {
+        revoke();
+        if (error.code === "oauth_failed") throw new AuthError("reauth_required", 401);
+      }
+      throw error;
+    }
+
+    if (member.user?.id && member.user.id !== discordUserId) {
+      revoke();
+      throw new AuthError("invalid_session", 401);
+    }
+    if (discord.isPending(member)) {
+      revoke();
+      throw new AuthError("membership_pending", 403);
+    }
+    if (!discord.hasRole(member)) {
+      revoke();
+      throw new AuthError("role_required", 403);
+    }
+    return discordTokens;
+  }
+
+  async function revalidateSession(session, refreshToken) {
+    return verifyMembership({
+      discordTokens: session.discord,
+      discordUserId: session.discordUserId,
+      revoke: () => store.revokeSession(refreshToken, session.playerPublicKey),
+    });
+  }
+
+  async function handleStart(req, res, url) {
+    enforceRateLimit(req, "start");
+    const playerPublicKey = url.searchParams.get("player_pub");
+    if (!isRawEd25519PublicKey(playerPublicKey)) {
+      throw new AuthError("invalid_player_key", 400);
+    }
+    const requestedReturn = url.searchParams.get("return");
+    const returnUrl =
+      requestedReturn === null || requestedReturn === ""
+        ? config.allowedReturnUrls[0]
+        : requestedReturn;
+    if (!config.allowedReturnUrlSet.has(returnUrl)) {
+      throw new AuthError("invalid_return_url", 400);
+    }
+
+    const state = randomToken(32);
+    const binding = randomToken(32);
+    const codeVerifier = randomToken(32);
+    const codeChallenge = b64urlEncode(sha256(codeVerifier));
+    const now = clock();
+
+    store.putOAuthState({
+      stateHash: sha256B64url(state),
+      bindingHash: sha256B64url(binding),
+      playerPublicKey,
+      returnUrl,
+      redirectUri: config.discord.redirectUri,
+      codeVerifier,
+      expiresAt: now + config.stateTtlSeconds * 1000,
+    });
+
+    const authorizeUrl = discord.authorizationUrl({ state, codeChallenge });
+    sendRedirect(res, authorizeUrl, [bindingCookie(binding)]);
+  }
+
+  async function handleCallback(req, res, url) {
+    enforceRateLimit(req, "callback");
+    const state = url.searchParams.get("state");
+    if (!state || state.length > 256) throw new AuthError("invalid_state", 400);
+    const cookies = parseCookies(req.headers.cookie);
+    const binding = cookies.get(OAUTH_COOKIE_NAME) ?? "";
+    const record = store.consumeOAuthState(state, binding);
+    if (!record) throw new AuthError("invalid_state", 400);
+
+    const oauthError = url.searchParams.get("error");
+    if (oauthError) {
+      redirectError(res, record.returnUrl, oauthError === "access_denied" ? "discord_denied" : "oauth_failed");
+      return;
+    }
+    const code = url.searchParams.get("code");
+    if (!code || code.length > 512) {
+      redirectError(res, record.returnUrl, "invalid_request");
+      return;
+    }
+
+    try {
+      const tokens = await discord.exchangeCode({
+        code,
+        redirectUri: record.redirectUri,
+        codeVerifier: record.codeVerifier,
+      });
+      const user = await discord.fetchMe(tokens.accessToken);
+      const verifiedTokens = await verifyMembership({
+        discordTokens: tokens,
+        discordUserId: user.id,
+        revoke: () => {},
+      });
+
+      const displayName = sanitizeDisplayName(user.global_name || user.username || "");
+      const residentId = residentIdFor({
+        audience: config.audience,
+        guildId: config.discord.guildId,
+        discordUserId: user.id,
+      });
+      const ticket = randomToken(32);
+      store.putTicket({
+        ticketHash: sha256B64url(ticket),
+        playerPublicKey: record.playerPublicKey,
+        residentId,
+        discordUserId: user.id,
+        displayName,
+        discordTokens: verifiedTokens,
+        expiresAt: clock() + config.ticketTtlSeconds * 1000,
+      });
+      sendRedirect(res, `${record.returnUrl}#rivet_auth=${encodeURIComponent(ticket)}`, [
+        clearBindingCookie(),
+      ]);
+    } catch (error) {
+      const codeName = callbackErrorCode(error);
+      logger.warn(`callback_rejected:${codeName}`);
+      redirectError(res, record.returnUrl, codeName);
+    }
+  }
+
+  async function handleExchange(req, res) {
+    enforceRateLimit(req, "exchange");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const ticket = requireString(body.ticket, "invalid_ticket", {
+      max: 256,
+      pattern: /^[A-Za-z0-9_-]+$/,
+    });
+    const signature = requireString(body.signature, "invalid_proof", { max: 256 });
+    if (!isEd25519Signature(signature)) throw new AuthError("invalid_proof", 401);
+
+    const record = store.consumeTicket(ticket);
+    if (!record) throw new AuthError("invalid_ticket", 401);
+    const message = exchangeMessage(config.audience, ticket);
+    if (!verifyEd25519(record.playerPublicKey, message, signature)) {
+      throw new AuthError("invalid_proof", 401);
+    }
+
+    const discordTokens = await verifyMembership({
+      discordTokens: record.discordTokens,
+      discordUserId: record.discordUserId,
+      revoke: () => {},
+    });
+
+    const now = clock();
+    const refreshToken = randomToken(32);
+    const session = {
+      id: randomToken(16),
+      playerPublicKey: record.playerPublicKey,
+      residentId: record.residentId,
+      discordUserId: record.discordUserId,
+      displayName: record.displayName,
+      guildId: config.discord.guildId,
+      roleId: config.discord.roleId,
+      discord: discordTokens,
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: now + config.sessionTtlSeconds * 1000,
+      currentCredentialId: null,
+    };
+    const issued = issueForSession(session);
+    session.currentCredentialId = issued.credentialId;
+    store.createSession(refreshToken, session);
+
+    sendJson(res, 200, sessionResponse(session, issued, refreshToken));
+  }
+
+  async function handleChallenge(req, res) {
+    enforceRateLimit(req, "challenge");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const playerPublicKey = requireString(body.playerPublicKey, "invalid_player_key", {
+      max: 128,
+      pattern: /^[A-Za-z0-9_-]+$/,
+    });
+    if (!isRawEd25519PublicKey(playerPublicKey)) throw new AuthError("invalid_player_key", 400);
+    const purpose = body.purpose;
+    if (purpose !== "refresh" && purpose !== "revoke") {
+      throw new AuthError("invalid_purpose", 400);
+    }
+    const challengeId = randomToken(16);
+    const nonce = randomToken(24);
+    const expiresAt = clock() + config.challengeTtlSeconds * 1000;
+    store.putChallenge({
+      challengeId,
+      playerPublicKey,
+      purpose,
+      nonce,
+      expiresAt,
+    });
+    sendJson(res, 200, {
+      challengeId,
+      nonce,
+      purpose,
+      expiresAt: new Date(expiresAt).toISOString(),
+    });
+  }
+
+  async function handleRefresh(req, res) {
+    enforceRateLimit(req, "refresh");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const refreshToken = requireString(body.refreshToken, "invalid_session", {
+      max: 256,
+      pattern: /^[A-Za-z0-9_-]+$/,
+    });
+    const challengeId = requireString(body.challengeId, "invalid_challenge", {
+      max: 256,
+      pattern: /^[A-Za-z0-9_-]+$/,
+    });
+    const signature = requireString(body.signature, "invalid_proof", { max: 256 });
+    if (!isEd25519Signature(signature)) throw new AuthError("invalid_proof", 401);
+
+    const session = store.getSession(refreshToken);
+    if (!session) throw new AuthError("invalid_session", 401);
+    const challenge = store.consumeChallenge(challengeId);
+    if (!challenge || challenge.purpose !== "refresh") {
+      throw new AuthError("invalid_challenge", 400);
+    }
+    if (challenge.playerPublicKey !== session.playerPublicKey) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const message = refreshMessage(config.audience, challengeId, challenge.nonce, refreshToken);
+    if (!verifyEd25519(session.playerPublicKey, message, signature)) {
+      throw new AuthError("invalid_proof", 401);
+    }
+
+    const discordTokens = await revalidateSession(session, refreshToken);
+    const nextRefreshToken = randomToken(32);
+    const issued = issueForSession(session);
+    const updated = store.rotateSession(refreshToken, nextRefreshToken, {
+      discord: discordTokens,
+      updatedAt: clock(),
+      currentCredentialId: issued.credentialId,
+    });
+    if (!updated) throw new AuthError("invalid_session", 401);
+    sendJson(res, 200, sessionResponse(updated, issued, nextRefreshToken));
+  }
+
+  async function handleRevoke(req, res) {
+    enforceRateLimit(req, "revoke");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const refreshToken = requireString(body.refreshToken, "invalid_session", {
+      max: 256,
+      pattern: /^[A-Za-z0-9_-]+$/,
+    });
+    const challengeId = requireString(body.challengeId, "invalid_challenge", {
+      max: 256,
+      pattern: /^[A-Za-z0-9_-]+$/,
+    });
+    const signature = requireString(body.signature, "invalid_proof", { max: 256 });
+    if (!isEd25519Signature(signature)) throw new AuthError("invalid_proof", 401);
+    const challenge = store.consumeChallenge(challengeId);
+    if (!challenge || challenge.purpose !== "revoke") {
+      throw new AuthError("invalid_challenge", 400);
+    }
+    const message = revokeMessage(config.audience, challengeId, challenge.nonce, refreshToken);
+    if (!verifyEd25519(challenge.playerPublicKey, message, signature)) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const session = store.getSession(refreshToken);
+    if (session) {
+      if (session.playerPublicKey !== challenge.playerPublicKey) {
+        throw new AuthError("invalid_proof", 401);
+      }
+      store.revokeSession(refreshToken, challenge.playerPublicKey);
+    }
+    sendJson(res, 200, { ok: true });
+  }
+
+  async function handler(req, res) {
+    const url = new URL(req.url ?? "/", "http://rivet.internal");
+    const path = url.pathname;
+    res.on("finish", () => logger.info(`${req.method} ${path.slice(0, 80)} ${res.statusCode}`));
+
+    try {
+      if (path === "/health" && req.method === "GET") {
+        publicCors(res);
+        sendJson(res, 200, { ok: true, service: "rivet-auth", time: new Date(clock()).toISOString() });
+        return;
+      }
+      if (path === "/ready" && req.method === "GET") {
+        publicCors(res);
+        sendJson(res, 200, {
+          ok: true,
+          ready: true,
+          issuer: config.issuer,
+          audience: config.audience,
+        });
+        return;
+      }
+      if (path === "/auth/keys" && req.method === "GET") {
+        publicCors(res);
+        sendJson(res, 200, {
+          issuer: config.issuer,
+          audience: config.audience,
+          keys: [...config.verificationKeys.entries()].map(([kid, publicKey]) => ({
+            kid,
+            alg: "Ed25519",
+            publicKey,
+          })),
+        });
+        return;
+      }
+      if (
+        (path === "/health" || path === "/ready" || path === "/auth/keys") &&
+        req.method === "OPTIONS"
+      ) {
+        publicCors(res);
+        res.statusCode = 204;
+        res.end();
+        return;
+      }
+      if (path === "/auth/discord/start" && req.method === "GET") {
+        await handleStart(req, res, url);
+        return;
+      }
+      if (path === "/auth/discord/callback" && req.method === "GET") {
+        await handleCallback(req, res, url);
+        return;
+      }
+      if (API_ROUTES.has(path)) {
+        if (!apiCors(req, res)) {
+          sendJson(res, 403, { error: "origin_not_allowed" });
+          return;
+        }
+        if (req.method === "OPTIONS") {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        if (path === "/auth/exchange") await handleExchange(req, res);
+        else if (path === "/auth/challenge") await handleChallenge(req, res);
+        else if (path === "/auth/refresh") await handleRefresh(req, res);
+        else if (path === "/auth/revoke") await handleRevoke(req, res);
+        return;
+      }
+      sendJson(res, 404, { error: "not_found" });
+    } catch (error) {
+      if (!(error instanceof AuthError)) {
+        logger.error("internal_error");
+      }
+      const safe = error instanceof AuthError ? error : new AuthError("internal_error", 500);
+      if (safe.retryAfter) res.setHeader("retry-after", String(safe.retryAfter));
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
+      sendJson(res, safe.status, { error: safe.code });
+    }
+  }
+
+  return {
+    handler,
+    store,
+    limiter,
+    discord,
+    config,
+    stop() {
+      clearInterval(cleanupTimer);
+    },
+  };
+}

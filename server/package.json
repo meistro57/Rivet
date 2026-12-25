@@ -1,0 +1,14 @@
+{
+  "name": "rivet-auth-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted Discord OAuth and Rivet-role admission service for Rivet",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/*.test.js"
+  }
+}
