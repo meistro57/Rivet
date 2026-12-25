@@ -6,6 +6,7 @@ import {
   exchangeMessage,
   presenceDisconnectMessage,
   presenceHeartbeatMessage,
+  presenceListMessage,
   refreshMessage,
   revokeMessage,
 } from "./contract.js";
@@ -51,6 +52,7 @@ const API_ROUTES = new Set([
   "/auth/revoke",
   "/presence/heartbeat",
   "/presence/disconnect",
+  "/presence/list",
 ]);
 const PRESENCE_PROOF_WINDOW_MS = 120_000;
 
@@ -606,10 +608,13 @@ export function createAuthService(config, deps = {}) {
 
   function verifyPresenceAuth(body, purpose) {
     const credential = requireString(body.credential, "invalid_credential", { max: 4096 });
-    const presenceId = requireString(body.presenceId, "invalid_presence_id", {
-      max: 128,
-      pattern: /^[A-Za-z0-9_-]{8,128}$/,
-    });
+    const needsPresenceId = purpose !== "list";
+    const presenceId = needsPresenceId
+      ? requireString(body.presenceId, "invalid_presence_id", {
+          max: 128,
+          pattern: /^[A-Za-z0-9_-]{8,128}$/,
+        })
+      : null;
     const issuedAt = body.issuedAt;
     if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) {
       throw new AuthError("invalid_proof", 401);
@@ -633,12 +638,26 @@ export function createAuthService(config, deps = {}) {
       if (error instanceof AuthError) throw error;
       throw new AuthError("invalid_credential", 401);
     }
-    const message =
-      purpose === "heartbeat"
-        ? presenceHeartbeatMessage(config.audience, payload.jti, presenceId, issuedAt)
-        : presenceDisconnectMessage(config.audience, payload.jti, presenceId, issuedAt);
+    let message;
+    if (purpose === "heartbeat") {
+      message = presenceHeartbeatMessage(config.audience, payload.jti, presenceId, issuedAt);
+    } else if (purpose === "disconnect") {
+      message = presenceDisconnectMessage(config.audience, payload.jti, presenceId, issuedAt);
+    } else {
+      message = presenceListMessage(config.audience, payload.jti, issuedAt);
+    }
     if (!verifyEd25519(payload.pub, message, signature)) {
       throw new AuthError("invalid_proof", 401);
+    }
+    if (
+      purpose === "list" &&
+      !store.hasActiveCredential({
+        credentialId: payload.jti,
+        residentId: payload.sub,
+        playerPublicKey: payload.pub,
+      })
+    ) {
+      throw new AuthError("invalid_session", 401);
     }
     return { payload, presenceId, issuedAt, now };
   }
@@ -670,12 +689,28 @@ export function createAuthService(config, deps = {}) {
     enforceRateLimit(req, "presence-disconnect");
     if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
     const body = await readJson(req);
-    const { payload, presenceId } = verifyPresenceAuth(body, "disconnect");
+    const { payload, presenceId, issuedAt } = verifyPresenceAuth(body, "disconnect");
     const disconnected = presence.disconnect({
       residentId: payload.sub,
       presenceId,
+      issuedAt,
     });
     sendJson(res, 200, { ok: true, disconnected });
+  }
+
+  async function handlePresenceList(req, res) {
+    enforceRateLimit(req, "presence-list");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    verifyPresenceAuth(body, "list");
+    const summary = presence.summary();
+    sendJson(res, 200, {
+      ok: true,
+      count: summary.count,
+      connections: summary.connections,
+      ttlSeconds: config.presenceTtlSeconds,
+      residents: summary.residents,
+    });
   }
 
   async function handleDiscordInteraction(req, res) {
@@ -735,9 +770,7 @@ export function createAuthService(config, deps = {}) {
         sendJson(res, 200, {
           ok: true,
           count: summary.count,
-          connections: summary.connections,
           ttlSeconds: config.presenceTtlSeconds,
-          residents: summary.residents,
         });
         return;
       }
@@ -778,6 +811,7 @@ export function createAuthService(config, deps = {}) {
         else if (path === "/auth/revoke") await handleRevoke(req, res);
         else if (path === "/presence/heartbeat") await handlePresenceHeartbeat(req, res);
         else if (path === "/presence/disconnect") await handlePresenceDisconnect(req, res);
+        else if (path === "/presence/list") await handlePresenceList(req, res);
         return;
       }
       sendJson(res, 404, { error: "not_found" });

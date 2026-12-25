@@ -87,6 +87,10 @@ export function presenceDisconnectMessage(audience, credentialId, presenceId, is
   return [PROOF_PREFIX, "presence-disconnect", audience, credentialId, presenceId, issuedAt].join("|");
 }
 
+export function presenceListMessage(audience, credentialId, issuedAt) {
+  return [PROOF_PREFIX, "presence-list", audience, credentialId, issuedAt].join("|");
+}
+
 async function signText(secret, message) {
   try {
     return b64(await signAsync(enc.encode(message), unb64(secret)));
@@ -113,6 +117,9 @@ export const signPresenceHeartbeat = (secret, audience, credentialId, presenceId
 
 export const signPresenceDisconnect = (secret, audience, credentialId, presenceId, issuedAt) =>
   signText(secret, presenceDisconnectMessage(audience, credentialId, presenceId, issuedAt));
+
+export const signPresenceList = (secret, audience, credentialId, issuedAt) =>
+  signText(secret, presenceListMessage(audience, credentialId, issuedAt));
 
 export async function verifyPlayerProof(publicKey, message, signature) {
   try {
@@ -502,6 +509,39 @@ export async function sendPresenceDisconnect({
     timeoutMs,
   });
   if (data.ok !== true) throw new AuthClientError("bad_response");
+  return data;
+}
+
+export async function listPresence({
+  auth,
+  secret,
+  credential,
+  credentialId,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 4000,
+  now = Date.now(),
+}) {
+  if (typeof credential !== "string" || !credential) {
+    throw new AuthClientError("invalid_credential");
+  }
+  if (typeof credentialId !== "string" || !credentialId) {
+    throw new AuthClientError("invalid_credential");
+  }
+  const issuedAt = Math.trunc(now);
+  const signature = await signPresenceList(secret, auth.AUDIENCE, credentialId, issuedAt);
+  const data = await requestJson(`${authBase(auth)}/presence/list`, {
+    method: "POST",
+    body: { credential, issuedAt, signature },
+    fetchImpl,
+    timeoutMs,
+  });
+  if (
+    data.ok !== true ||
+    !Number.isInteger(data.count) ||
+    !Array.isArray(data.residents)
+  ) {
+    throw new AuthClientError("bad_response");
+  }
   return data;
 }
 

@@ -44,3 +44,7 @@ export function presenceHeartbeatMessage(audience, credentialId, presenceId, iss
 export function presenceDisconnectMessage(audience, credentialId, presenceId, issuedAt) {
   return [PROOF_PREFIX, "presence-disconnect", audience, credentialId, presenceId, issuedAt].join("|");
 }
+
+export function presenceListMessage(audience, credentialId, issuedAt) {
+  return [PROOF_PREFIX, "presence-list", audience, credentialId, issuedAt].join("|");
+}

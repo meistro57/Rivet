@@ -17,20 +17,55 @@ const RESIDENT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const PRESENCE_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 const SOURCE_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9_.:-]{0,63}$/;
+const DEFAULT_TOMBSTONE_TTL_MS = 300_000;
+const MAX_TOMBSTONES = 4096;
 
 export class PresenceRegistry {
-  constructor({ ttlMs = 45_000, clock = Date.now, allowAgents = false } = {}) {
+  constructor({
+    ttlMs = 45_000,
+    tombstoneTtlMs = DEFAULT_TOMBSTONE_TTL_MS,
+    clock = Date.now,
+    allowAgents = false,
+  } = {}) {
     if (!Number.isFinite(ttlMs) || ttlMs <= 0) throw new Error("ttlMs must be positive");
+    if (!Number.isFinite(tombstoneTtlMs) || tombstoneTtlMs <= 0) {
+      throw new Error("tombstoneTtlMs must be positive");
+    }
     this.ttlMs = ttlMs;
+    this.tombstoneTtlMs = tombstoneTtlMs;
     this.clock = clock;
     this.allowAgents = allowAgents === true;
     this.residents = new Map();
+    this.tombstones = new Map();
+  }
+
+  #tombstoneKey(residentId, presenceId) {
+    return `${residentId}|${presenceId}`;
+  }
+
+  #putTombstone(residentId, presenceId, issuedAt, now) {
+    const key = this.#tombstoneKey(residentId, presenceId);
+    const previous = this.tombstones.get(key);
+    this.tombstones.delete(key);
+    this.tombstones.set(key, {
+      issuedAt: Math.max(previous?.issuedAt ?? 0, issuedAt),
+      expiresAt: now + this.tombstoneTtlMs,
+    });
+    while (this.tombstones.size > MAX_TOMBSTONES) {
+      this.tombstones.delete(this.tombstones.keys().next().value);
+    }
   }
 
   #purge(now) {
+    for (const [key, tombstone] of this.tombstones) {
+      if (tombstone.expiresAt <= now) this.tombstones.delete(key);
+    }
     for (const [residentId, resident] of this.residents) {
       for (const [presenceId, connection] of resident.connections) {
-        if (connection.expiresAt <= now) resident.connections.delete(presenceId);
+        if (connection.expiresAt <= now) {
+          resident.connections.delete(presenceId);
+          this.#putTombstone(residentId, presenceId, connection.issuedAt, now);
+        }
       }
       if (resident.connections.size === 0) this.residents.delete(residentId);
     }
@@ -135,6 +170,12 @@ export class PresenceRegistry {
       throw new AuthError("invalid_proof", 401);
     }
 
+    const tombstoneKey = this.#tombstoneKey(identity.residentId, presenceId);
+    const tombstone = this.tombstones.get(tombstoneKey);
+    if (tombstone && issuedAt <= tombstone.issuedAt) {
+      throw new AuthError("invalid_presence_proof", 401);
+    }
+
     let resident = this.residents.get(identity.residentId);
     if (resident && resident.kind !== identity.kind) {
       throw new AuthError("resident_kind_conflict", 409);
@@ -156,6 +197,7 @@ export class PresenceRegistry {
     if (previous && issuedAt <= previous.issuedAt) {
       throw new AuthError("invalid_presence_proof", 401);
     }
+    this.tombstones.delete(tombstoneKey);
 
     resident.displayName = identity.displayName;
     resident.source = identity.source;
@@ -183,21 +225,41 @@ export class PresenceRegistry {
     };
   }
 
-  disconnect({ residentId, presenceId }) {
+  disconnect({ residentId, presenceId, issuedAt }) {
     const now = this.clock();
     this.#purge(now);
     this.#requirePresenceId(presenceId);
+    if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const tombstoneKey = this.#tombstoneKey(residentId, presenceId);
+    const tombstone = this.tombstones.get(tombstoneKey);
     const resident = this.residents.get(residentId);
-    if (!resident) return false;
-    const removed = resident.connections.delete(presenceId);
-    if (removed && resident.connections.size === 0) this.residents.delete(residentId);
-    return removed;
+    const connection = resident?.connections.get(presenceId);
+    const floor = Math.max(connection?.issuedAt ?? 0, tombstone?.issuedAt ?? 0);
+    if (issuedAt < floor) {
+      throw new AuthError("invalid_presence_proof", 401);
+    }
+    if (!connection) {
+      this.#putTombstone(residentId, presenceId, issuedAt, now);
+      return false;
+    }
+    resident.connections.delete(presenceId);
+    if (resident.connections.size === 0) this.residents.delete(residentId);
+    this.#putTombstone(residentId, presenceId, Math.max(connection.issuedAt, issuedAt), now);
+    return true;
   }
 
   disconnectResident(residentId) {
     const now = this.clock();
     this.#purge(now);
-    return this.residents.delete(residentId);
+    const resident = this.residents.get(residentId);
+    if (!resident) return false;
+    for (const [presenceId, connection] of resident.connections) {
+      this.#putTombstone(residentId, presenceId, connection.issuedAt, now);
+    }
+    this.residents.delete(residentId);
+    return true;
   }
 
   get(residentId) {
@@ -235,5 +297,6 @@ export class PresenceRegistry {
 
   clear() {
     this.residents.clear();
+    this.tombstones.clear();
   }
 }

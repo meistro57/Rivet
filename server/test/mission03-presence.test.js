@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import {
   generatePlayerKey,
   exchangeTicket,
+  listPresence,
   presenceDisconnectMessage as browserDisconnectMessage,
   presenceHeartbeatMessage as browserHeartbeatMessage,
+  presenceListMessage as browserListMessage,
   sendPresenceDisconnect,
   sendPresenceHeartbeat,
   startUrl,
@@ -13,6 +15,7 @@ import {
 import {
   presenceDisconnectMessage,
   presenceHeartbeatMessage,
+  presenceListMessage,
 } from "../src/contract.js";
 import { PresenceRegistry } from "../src/presence.js";
 import {
@@ -25,6 +28,7 @@ import {
 import {
   disconnectPresence,
   heartbeatPresence,
+  listPresenceDetail,
 } from "./mission03-helpers.js";
 
 async function withContext(env = {}, deps = {}) {
@@ -81,6 +85,10 @@ test("browser presence contract messages match the server contract", () => {
   assert.equal(
     browserDisconnectMessage("town", "jti", "presence-id-1", 12345),
     presenceDisconnectMessage("town", "jti", "presence-id-1", 12345),
+  );
+  assert.equal(
+    browserListMessage("town", "jti", 12345),
+    presenceListMessage("town", "jti", 12345),
   );
 });
 
@@ -161,7 +169,10 @@ test("presence lifecycle is authenticated, multi-tab aware, expiring and cleaned
   const empty = await (await ctx.authFetch("/presence")).json();
   assert.equal(empty.ok, true);
   assert.equal(empty.count, 0);
-  assert.deepEqual(empty.residents, []);
+  assert.equal("residents" in empty, false);
+  assert.equal("connections" in empty, false);
+  assert.equal("lastSeenAt" in empty, false);
+  assert.equal("expiresAt" in empty, false);
 
   const aliceKey = makeClientKey();
   const bobKey = makeClientKey();
@@ -197,35 +208,67 @@ test("presence lifecycle is authenticated, multi-tab aware, expiring and cleaned
 
   const live = await (await ctx.authFetch("/presence")).json();
   assert.equal(live.count, 2);
-  assert.equal(live.connections, 3);
-  assert.deepEqual(live.residents.map((resident) => resident.displayName), ["Alice", "Bob"]);
-  assert.equal(live.residents.find((resident) => resident.id === alice.data.resident.id).connections, 2);
-  const serialized = JSON.stringify(live);
-  assert.equal(serialized.includes("100000000000000001"), false);
-  assert.equal(serialized.includes(alice.data.credential), false);
-  assert.equal(serialized.includes(ctx.config.matchmaking.password), false);
+  assert.equal("residents" in live, false);
+  assert.equal("connections" in live, false);
+  const publicSerialized = JSON.stringify(live);
+  for (const privateValue of [
+    "Alice",
+    "Bob",
+    alice.data.resident.id,
+    bob.data.resident.id,
+    "lastSeenAt",
+    "expiresAt",
+    "100000000000000001",
+    alice.data.credential,
+    ctx.config.matchmaking.password,
+  ]) {
+    assert.equal(publicSerialized.includes(privateValue), false);
+  }
+
+  const detail = await listPresenceDetail(ctx, aliceKey, alice.data, now + 3);
+  assert.equal(detail.res.status, 200);
+  assert.equal(detail.data.connections, 3);
+  assert.deepEqual(
+    detail.data.residents.map((resident) => resident.displayName),
+    ["Alice", "Bob"],
+  );
+  assert.equal(
+    detail.data.residents.find((resident) => resident.id === alice.data.resident.id).connections,
+    2,
+  );
+  const detailedSerialized = JSON.stringify(detail.data);
+  assert.equal(detailedSerialized.includes("100000000000000001"), false);
+  assert.equal(detailedSerialized.includes(alice.data.credential), false);
+  assert.equal(detailedSerialized.includes(ctx.config.matchmaking.password), false);
 
   const disconnected = await disconnectPresence(
     ctx,
     aliceKey,
     alice.data,
     "alice-tab-1-abcdef",
-    now + 3,
+    now + 4,
   );
   assert.equal(disconnected.res.status, 200);
   assert.equal(disconnected.data.disconnected, true);
-  const afterDisconnect = await (await ctx.authFetch("/presence")).json();
-  assert.equal(afterDisconnect.count, 2);
-  assert.equal(afterDisconnect.connections, 2);
+  const afterDisconnect = await listPresenceDetail(ctx, aliceKey, alice.data, now + 5);
+  assert.equal(afterDisconnect.res.status, 200);
+  assert.equal(afterDisconnect.data.count, 2);
+  assert.equal(afterDisconnect.data.connections, 2);
   assert.equal(
-    afterDisconnect.residents.find((resident) => resident.id === alice.data.resident.id).connections,
+    afterDisconnect.data.residents.find(
+      (resident) => resident.id === alice.data.resident.id,
+    ).connections,
     1,
   );
 
   now += 31_000;
   const expired = await (await ctx.authFetch("/presence")).json();
   assert.equal(expired.count, 0);
-  assert.deepEqual(expired.residents, []);
+  assert.equal("residents" in expired, false);
+  const expiredDetail = await listPresenceDetail(ctx, aliceKey, alice.data, now);
+  assert.equal(expiredDetail.res.status, 200);
+  assert.equal(expiredDetail.data.count, 0);
+  assert.deepEqual(expiredDetail.data.residents, []);
 
   now += 301_000;
   const dead = await heartbeatPresence(
@@ -266,12 +309,16 @@ test("presence rejects spoofed identities, bad proofs and wrong disconnect purpo
     discordUserId: "100000000000000001",
   });
   assert.equal(spoof.status, 200);
-  const listed = await (await ctx.authFetch("/presence")).json();
-  assert.equal(listed.count, 1);
-  assert.equal(listed.residents[0].id, alice.data.resident.id);
-  assert.equal(listed.residents[0].displayName, "Alice");
-  assert.equal(listed.residents[0].kind, "human");
-  assert.equal(JSON.stringify(listed).includes("Mallory"), false);
+  const publicListed = await (await ctx.authFetch("/presence")).json();
+  assert.equal(publicListed.count, 1);
+  assert.equal(JSON.stringify(publicListed).includes("Mallory"), false);
+  assert.equal(JSON.stringify(publicListed).includes("Alice"), false);
+  const listed = await listPresenceDetail(ctx, aliceKey, alice.data, now + 1);
+  assert.equal(listed.res.status, 200);
+  assert.equal(listed.data.residents[0].id, alice.data.resident.id);
+  assert.equal(listed.data.residents[0].displayName, "Alice");
+  assert.equal(listed.data.residents[0].kind, "human");
+  assert.equal(JSON.stringify(listed.data).includes("Mallory"), false);
 
   const badSignature = await ctx.postJson("/presence/heartbeat", {
     credential: alice.data.credential,
@@ -345,7 +392,18 @@ test("browser presence helpers send signed heartbeats and disconnects through th
 
   const live = await (await ctx.authFetch("/presence")).json();
   assert.equal(live.count, 1);
-  assert.equal(live.residents[0].displayName, "Alice");
+  assert.equal("residents" in live, false);
+  assert.equal(JSON.stringify(live).includes("Alice"), false);
+
+  const detail = await listPresence({
+    auth,
+    secret: client.secret,
+    credential: session.credential,
+    credentialId: session.payload.jti,
+  });
+  assert.equal(detail.count, 1);
+  assert.equal(detail.residents[0].displayName, "Alice");
+  assert.equal(detail.residents[0].connections, 1);
 
   const disconnected = await sendPresenceDisconnect({
     auth,
@@ -358,4 +416,207 @@ test("browser presence helpers send signed heartbeats and disconnects through th
   assert.equal(disconnected.disconnected, true);
   const offline = await (await ctx.authFetch("/presence")).json();
   assert.equal(offline.count, 0);
+  assert.equal("residents" in offline, false);
+});
+
+test("unauthorized and revoked clients cannot read detailed resident presence", async (t) => {
+  let now = 1_800_000_000_000;
+  const ctx = await withContext(
+    { PRESENCE_TTL_SECONDS: "300", RATE_LIMIT_MAX: "1000" },
+    { clock: () => now },
+  );
+  t.after(() => ctx.close());
+  const aliceKey = makeClientKey();
+  const bobKey = makeClientKey();
+  const otherKey = makeClientKey();
+  const alice = await completeLogin(ctx, aliceKey, { code: "allowed-code" });
+  const bob = await completeLogin(ctx, bobKey, { code: "bob-code" });
+  await heartbeatPresence(ctx, aliceKey, alice.data, "alice-tab-abcdef", now);
+
+  const allowed = await listPresenceDetail(ctx, aliceKey, alice.data, now + 1);
+  assert.equal(allowed.res.status, 200);
+  assert.equal(allowed.data.residents[0].displayName, "Alice");
+
+  const anonymous = await ctx.postJson("/presence/list", {});
+  assert.equal(anonymous.status, 400);
+  assert.equal((await anonymous.json()).error, "invalid_credential");
+
+  const badSignature = await ctx.postJson("/presence/list", {
+    credential: alice.data.credential,
+    issuedAt: now + 2,
+    signature: "not-a-signature",
+  });
+  assert.equal(badSignature.status, 401);
+  const badSignatureBody = await badSignature.json();
+  assert.equal(badSignatureBody.error, "invalid_proof");
+  assert.equal(JSON.stringify(badSignatureBody).includes("Alice"), false);
+
+  const wrongKey = await ctx.postJson("/presence/list", {
+    credential: alice.data.credential,
+    issuedAt: now + 2,
+    signature: signMessage(
+      otherKey.privateKey,
+      presenceListMessage(ctx.config.audience, alice.data.credentialId, now + 2),
+    ),
+  });
+  assert.equal(wrongKey.status, 401);
+  assert.equal((await wrongKey.json()).error, "invalid_proof");
+
+  const wrongPurpose = await ctx.postJson("/presence/list", {
+    credential: alice.data.credential,
+    issuedAt: now + 2,
+    signature: signMessage(
+      aliceKey.privateKey,
+      presenceHeartbeatMessage(
+        ctx.config.audience,
+        alice.data.credentialId,
+        "alice-tab-abcdef",
+        now + 2,
+      ),
+    ),
+  });
+  assert.equal(wrongPurpose.status, 401);
+  assert.equal((await wrongPurpose.json()).error, "invalid_proof");
+
+  const refreshChallenge = await ctx.makeChallenge(bobKey.publicKeyRaw, "refresh");
+  const refreshed = await ctx.refresh(
+    {
+      refreshToken: bob.data.refreshToken,
+      challengeId: refreshChallenge.data.challengeId,
+      nonce: refreshChallenge.data.nonce,
+    },
+    bobKey,
+  );
+  assert.equal(refreshed.res.status, 200);
+  const staleCredential = await listPresenceDetail(ctx, bobKey, bob.data, now + 3);
+  assert.equal(staleCredential.res.status, 401);
+  assert.equal(staleCredential.data.error, "invalid_session");
+  const currentCredential = await listPresenceDetail(
+    ctx,
+    bobKey,
+    { credential: refreshed.data.credential, credentialId: refreshed.data.credentialId },
+    now + 4,
+  );
+  assert.equal(currentCredential.res.status, 200);
+
+  const revokeChallenge = await ctx.makeChallenge(aliceKey.publicKeyRaw, "revoke");
+  const revoked = await ctx.revoke(
+    {
+      refreshToken: alice.data.refreshToken,
+      challengeId: revokeChallenge.data.challengeId,
+      nonce: revokeChallenge.data.nonce,
+    },
+    aliceKey,
+  );
+  assert.equal(revoked.res.status, 200);
+  const afterRevoke = await listPresenceDetail(ctx, aliceKey, alice.data, now + 5);
+  assert.equal(afterRevoke.res.status, 401);
+  assert.equal(afterRevoke.data.error, "invalid_session");
+  assert.equal(JSON.stringify(afterRevoke.data).includes("Alice"), false);
+
+  const publicView = await (await ctx.authFetch("/presence")).json();
+  assert.equal(publicView.ok, true);
+  assert.equal("residents" in publicView, false);
+  assert.equal(JSON.stringify(publicView).includes("Alice"), false);
+
+  let expiredNow = 1_800_000_000_000;
+  const expiredCtx = await withContext(
+    { PRESENCE_TTL_SECONDS: "300", RATE_LIMIT_MAX: "1000" },
+    { clock: () => expiredNow },
+  );
+  t.after(() => expiredCtx.close());
+  const expiredKey = makeClientKey();
+  const expired = await completeLogin(expiredCtx, expiredKey, { code: "allowed-code" });
+  await heartbeatPresence(
+    expiredCtx,
+    expiredKey,
+    expired.data,
+    "expired-tab-abcdef",
+    expiredNow,
+  );
+  expiredNow += 301_000;
+  const expiredRead = await listPresenceDetail(
+    expiredCtx,
+    expiredKey,
+    expired.data,
+    expiredNow,
+  );
+  assert.equal(expiredRead.res.status, 401);
+  assert.equal(expiredRead.data.error, "credential_expired");
+  assert.equal(JSON.stringify(expiredRead.data).includes("Alice"), false);
+});
+
+test("replayed heartbeats after disconnect and stale disconnect proofs are rejected", async (t) => {
+  let now = 1_800_000_000_000;
+  const ctx = await withContext(
+    { PRESENCE_TTL_SECONDS: "120", RATE_LIMIT_MAX: "1000" },
+    { clock: () => now },
+  );
+  t.after(() => ctx.close());
+  const key = makeClientKey();
+  const login = await completeLogin(ctx, key);
+  const presenceId = "replay-tab-abcdef";
+
+  const first = await heartbeatPresence(ctx, key, login.data, presenceId, now);
+  assert.equal(first.res.status, 200);
+  const disconnect = await disconnectPresence(ctx, key, login.data, presenceId, now + 1);
+  assert.equal(disconnect.res.status, 200);
+  assert.equal(disconnect.data.disconnected, true);
+
+  const replayedAfterDisconnect = await heartbeatPresence(
+    ctx,
+    key,
+    login.data,
+    presenceId,
+    now,
+  );
+  assert.equal(replayedAfterDisconnect.res.status, 401);
+  assert.equal(replayedAfterDisconnect.data.error, "invalid_presence_proof");
+  assert.equal((await (await ctx.authFetch("/presence")).json()).count, 0);
+
+  const reconnect = await heartbeatPresence(ctx, key, login.data, presenceId, now + 2);
+  assert.equal(reconnect.res.status, 200);
+  assert.equal((await (await ctx.authFetch("/presence")).json()).count, 1);
+
+  const staleDisconnect = await disconnectPresence(
+    ctx,
+    key,
+    login.data,
+    presenceId,
+    now + 1,
+  );
+  assert.equal(staleDisconnect.res.status, 401);
+  assert.equal(staleDisconnect.data.error, "invalid_presence_proof");
+  assert.equal((await (await ctx.authFetch("/presence")).json()).count, 1);
+
+  const validDisconnect = await disconnectPresence(
+    ctx,
+    key,
+    login.data,
+    presenceId,
+    now + 3,
+  );
+  assert.equal(validDisconnect.res.status, 200);
+  assert.equal(validDisconnect.data.disconnected, true);
+
+  const replayOldDisconnect = await disconnectPresence(
+    ctx,
+    key,
+    login.data,
+    presenceId,
+    now + 1,
+  );
+  assert.equal(replayOldDisconnect.res.status, 401);
+  assert.equal(replayOldDisconnect.data.error, "invalid_presence_proof");
+
+  const replayNewerHeartbeat = await heartbeatPresence(
+    ctx,
+    key,
+    login.data,
+    presenceId,
+    now + 2,
+  );
+  assert.equal(replayNewerHeartbeat.res.status, 401);
+  assert.equal(replayNewerHeartbeat.data.error, "invalid_presence_proof");
+  assert.equal((await (await ctx.authFetch("/presence")).json()).count, 0);
 });

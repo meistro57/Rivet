@@ -416,8 +416,9 @@ All timestamps in credentials (`iat`, `exp`) are integer Unix seconds. API
 | `POST` | `/auth/refresh` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP, re-checks pending membership, guild and Discord role live, rotates refresh token and issues a new short-lived credential plus current `matchmaking` material. Role removal/guild loss/pending membership revokes the session; Discord outage returns 503 without issuing a credential. |
 | `POST` | `/auth/revoke` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP and invalidates the refresh session (idempotent for an already-gone session). |
 | `POST` | `/presence/heartbeat` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential and fresh player-key PoP over the presence message, then records live presence for the credential's opaque `sub` under a per-tab `presenceId`. Multiple tabs share one resident with a connection count; expiry is bounded by `PRESENCE_TTL_SECONDS` and credential expiry. |
-| `POST` | `/presence/disconnect` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential and fresh PoP over the disconnect message and removes only that resident/tab presence (idempotent). |
-| `GET` | `/presence` | Public read-only live presence summary `{ ok, count, connections, ttlSeconds, residents }`; truthful empty list when nobody is connected; never exposes credentials, Discord ids, tokens or room material. |
+| `POST` | `/presence/disconnect` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential and fresh PoP over the disconnect message, rejects proofs older than the active connection's heartbeat, removes only that resident/tab presence and records a bounded replay tombstone. |
+| `GET` | `/presence` | Public read-only aggregate `{ ok, count, ttlSeconds }`; never exposes resident names, ids, individual connection counts, timestamps, credentials, Discord ids, tokens or room material. |
+| `POST` | `/presence/list` | Authenticated detailed presence: body `{ credential, issuedAt, signature }` signed over the presence-list message by the credential's bound player key. Returns the detailed summary only when the credential belongs to an active current auth session (revoked, rotated-out and expired sessions are rejected). The Discord bot reads the registry internally. |
 | `POST` | `/discord/interactions` | Discord signed HTTP interaction endpoint (verified with `X-Signature-Ed25519` + `X-Signature-Timestamp` and `DISCORD_PUBLIC_KEY`). Handles PING and guild-scoped `/rivet enter\|who\|profile\|invite`; replies ephemerally. See [`discord-bot.md`](discord-bot.md). |
 
 Error responses are `{ "error": "<stable_code>" }` with appropriate status
@@ -481,6 +482,7 @@ validated to exclude it; tickets/nonces/ids/tokens are base64url).
 | Peer proof of possession (Mission 02 handshake) | `rivet-auth-v1\|pop\|<aud>\|<jti>\|<verifierPeerId>\|<proverPeerId>\|<nonce>` |
 | Presence heartbeat (Mission 03) | `rivet-auth-v1\|presence\|<aud>\|<jti>\|<presenceId>\|<issuedAt>` |
 | Presence disconnect (Mission 03) | `rivet-auth-v1\|presence-disconnect\|<aud>\|<jti>\|<presenceId>\|<issuedAt>` |
+| Presence detail read (Mission 03) | `rivet-auth-v1\|presence-list\|<aud>\|<jti>\|<issuedAt>` |
 
 For the peer handshake, the verifying peer sends a fresh random base64url
 `nonce` (at least 16 bytes) tied to the connection/hello exchange. The prover
@@ -582,9 +584,12 @@ Mission 03 suite:
   timestamps, wrong guild/DM/malformed roles/missing Rivet role, staff-only
   invitations, disabled and constrained role management, truthful empty/live/
   expired/offline `/rivet who` and `/rivet profile`, signed heartbeat proof
-  replay/expiry/spoof rejection, multi-tab presence without duplicate residents,
-  disconnect cleanup, agent-access refusal, browser presence helper round trips
-  and idempotent guild command registration.
+  replay/expiry/spoof rejection, replay rejection after disconnect and stale
+  disconnect-proof rejection, sanitized public presence with
+  unauthenticated/revoked/rotated-out detailed-read rejection, multi-tab
+  presence without duplicate residents, disconnect cleanup, agent-access
+  refusal, browser presence helper round trips and idempotent guild command
+  registration.
 
 ## Limitations and known constraints
 
@@ -651,8 +656,10 @@ Implemented in Mission 03 (see [`discord-bot.md`](discord-bot.md)):
    replies, no DM/mentions and optional role management constrained to the
    configured Rivet role.
 2. Authenticated presence heartbeats with per-tab ids, TTL expiry, replay
-   protection, multiple tabs under one resident, disconnect endpoint and
-   stale cleanup, plus truthful bot status when empty/offline.
+   protection (including after disconnect), stale disconnect-proof rejection,
+   multi-tab tracking under one resident, disconnect endpoint and stale cleanup,
+   a sanitized public aggregate and authenticated detailed reads gated by an
+   active current auth session, plus truthful bot status when empty/offline.
 3. Resident presence records include future `kind`/`source`/`label`/
    `capabilities` fields, while agent presence fails closed
    (`agent_access_disabled`) and no autonomous agent route is enabled.

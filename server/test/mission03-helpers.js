@@ -2,7 +2,11 @@
 // Shared helpers for Mission 03 bot and presence tests.
 
 import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
-import { presenceHeartbeatMessage, presenceDisconnectMessage } from "../src/contract.js";
+import {
+  presenceHeartbeatMessage,
+  presenceDisconnectMessage,
+  presenceListMessage,
+} from "../src/contract.js";
 import { signMessage } from "./helpers.js";
 
 export function makeDiscordKey() {
@@ -72,6 +76,20 @@ export async function disconnectPresence(ctx, clientKey, loginData, presenceId, 
   const res = await ctx.postJson("/presence/disconnect", {
     credential: loginData.credential,
     presenceId,
+    issuedAt,
+    signature,
+  });
+  const data = await res.json().catch(() => null);
+  return { res, data };
+}
+
+export async function listPresenceDetail(ctx, clientKey, loginData, issuedAt) {
+  const signature = signMessage(
+    clientKey.privateKey,
+    presenceListMessage(ctx.config.audience, loginData.credentialId, issuedAt),
+  );
+  const res = await ctx.postJson("/presence/list", {
+    credential: loginData.credential,
     issuedAt,
     signature,
   });

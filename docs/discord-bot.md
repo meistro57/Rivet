@@ -131,18 +131,25 @@ Browser flow (`js/main.js` + `js/discord-auth.js`):
    expiry, ≤300 s lifetime), fresh proof-of-possession window (±120 s), and
    strictly increasing `issuedAt` per `presenceId` to reject replays. Presence
    expiry is capped by both `PRESENCE_TTL_SECONDS` (default 45 s) and the
-   credential expiry.
+   credential expiry. Disconnects record a bounded tombstone (last accepted
+   `issuedAt`), so replayed heartbeats after disconnect or expiry are rejected,
+   and a disconnect proof older than the active connection's last heartbeat is
+   rejected as stale instead of removing presence.
 5. Multiple tabs/devices for one resident are stored as separate connections
-   under one resident record. `GET /presence` and `/rivet who` list one entry
-   per resident with a connection count, so tabs do not create duplicate
-   residents.
+   under one resident record. `/rivet who` (using the service's internal
+   registry) and authenticated `POST /presence/list` list one entry per resident
+   with a connection count, so tabs do not create duplicate residents.
 
-Public read-only status: `GET /presence` returns
-`{ ok, count, connections, ttlSeconds, residents: [...] }`. A healthy empty
-service returns `count: 0` and `residents: []`. It exposes only sanitized
-display names, opaque resident ids, presence kind/source metadata, connection
-count, and timestamps — never credentials, tokens, room passwords, Discord ids,
-or session links.
+Public read-only status: `GET /presence` returns only
+`{ ok, count, ttlSeconds }`. A healthy empty service returns `count: 0`. It
+never exposes resident names, opaque ids, individual connection counts,
+timestamps, credentials, tokens, room passwords, Discord ids, or session links.
+Detailed resident presence is restricted to the Discord bot's internal reads
+and authenticated, currently authorized clients via `POST /presence/list` with
+`{ credential, issuedAt, signature }` signed over
+`rivet-auth-v1|presence-list|<audience>|<credentialId>|<issuedAt>`. The list
+endpoint requires the credential to belong to the active, current auth session
+(expired, revoked, rotated-out or unauthenticated credentials get no detail).
 
 Bot/service restarts clear in-memory presence; stale entries do not survive
 restart, and the next browser heartbeat repopulates live presence. If the
@@ -206,7 +213,9 @@ See `server/.env.example` for the full template.
 timestamps, wrong guild/DM/malformed roles/missing Rivet role, staff-only
 invites, disabled role management, constrained role grants, empty/live/expired
 presence in `/rivet who` and `/rivet profile`, presence heartbeat proof
-replay/expiry/spoof rejection, multiple tabs under one resident, disconnect
+replay/expiry/spoof rejection, replay rejection after disconnect, stale
+disconnect-proof rejection, unauthorized/revoked detailed-presence reads,
+sanitized public presence output, multiple tabs under one resident, disconnect
 cleanup, agent-access refusal, and idempotent guild command registration.
 
 Presence is in-memory per service instance, like the auth sessions. Running
