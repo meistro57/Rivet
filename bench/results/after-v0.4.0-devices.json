@@ -1,0 +1,101 @@
+{
+  "suite": "devices",
+  "generatedBy": "scripts/benchmark.mjs",
+  "chrome": "google-chrome",
+  "samples": 4,
+  "results": [
+    {
+      "scene": "square",
+      "description": "Town square and big tree",
+      "peers": 16,
+      "device": "low",
+      "renderer": {
+        "pixelRatio": 0.75,
+        "width": 960,
+        "height": 540,
+        "shadows": true,
+        "shadowMapSize": 512
+      },
+      "render": {
+        "calls": 267,
+        "triangles": 210664,
+        "points": 800,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 0,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 4,
+        "average": 0.775,
+        "median": 0.8,
+        "p95": 1,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "square",
+      "description": "Town square and big tree",
+      "peers": 16,
+      "device": "medium",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 1024
+      },
+      "render": {
+        "calls": 267,
+        "triangles": 210664,
+        "points": 1200,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 0,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 4,
+        "average": 1.35,
+        "median": 1.6,
+        "p95": 1.7,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "square",
+      "description": "Town square and big tree",
+      "peers": 16,
+      "device": "high",
+      "renderer": {
+        "pixelRatio": 2,
+        "width": 2560,
+        "height": 1440,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 267,
+        "triangles": 210664,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 0,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 4,
+        "average": 1.375,
+        "median": 1.6,
+        "p95": 1.8,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    }
+  ]
+}

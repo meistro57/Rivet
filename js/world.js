@@ -11,6 +11,7 @@ import { Physics } from "./physics.js";
 import { track, turn, trackDistance, LOOP, DECK, RAIL } from "./train.js";
 
 export const EDGE = 128; // how far you can walk from the middle
+export const CHUNK_SIZE = 64; // static mesh chunk size for frustum culling
 
 const DAY = 20 * 60; // seconds in a town day
 
@@ -46,10 +47,10 @@ const SIGNS = [
 ];
 
 export class World {
-  constructor(scene, { touch }) {
+  constructor(scene, { touch, month = new Date().getMonth() }) {
     this.scene = scene;
     this.physics = new Physics(terrain);
-    this.month = new Date().getMonth();
+    this.month = month;
     this.winter = this.month === 11 || this.month < 2;
     this.parts = new Map();
     this.windows = { lit: [], dark: [] };
@@ -95,8 +96,13 @@ export class World {
     const a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
     g.setAttribute("color", new T.BufferAttribute(a, 3));
-    if (!this.parts.has(mat)) this.parts.set(mat, []);
-    this.parts.get(mat).push(g);
+    g.computeBoundingBox();
+    const box = g.boundingBox;
+    const cx = Math.floor(((box.min.x + box.max.x) / 2) / CHUNK_SIZE);
+    const cz = Math.floor(((box.min.z + box.max.z) / 2) / CHUNK_SIZE);
+    const key = `${mat}|${cx}|${cz}`;
+    if (!this.parts.has(key)) this.parts.set(key, { mat, list: [] });
+    this.parts.get(key).list.push(g);
   }
 
   /** A box centred on x, z with its base at y. */
@@ -255,15 +261,24 @@ export class World {
       this.#add(new T.ConeGeometry(3.7 - i * 0.55, 3, 11).rotateY(i).translate(0, 3.2 + i * 1.75, 0), i % 2 ? 0x2d5c40 : 0x34694a, "facet");
     this.physics.box(-1.2, 1.2, 0, 13, -1.2, 1.2);
     const colors = [0xff5a3c, 0xffc94d, 0x6fd3ff, 0x8df08a];
+    const bulbs = new T.InstancedMesh(BULB, new T.MeshBasicMaterial({ color: 0xffffff }), 90);
+    const dummy = new T.Object3D();
+    const color = new T.Color();
     for (let i = 0; i < 90; i++) {
       const t = i / 90;
       const y = 2 + t * 10.4;
       const r = (1 - t) * 3.4 + 0.35;
       const a = i * 0.72;
-      const m = new T.Mesh(BULB, bulbMaterial(colors[i % 4]));
-      m.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      this.scene.add(m);
+      dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      dummy.updateMatrix();
+      bulbs.setMatrixAt(i, dummy.matrix);
+      bulbs.setColorAt(i, color.setHex(colors[i % 4]));
     }
+    bulbs.instanceMatrix.needsUpdate = true;
+    bulbs.instanceColor.needsUpdate = true;
+    bulbs.computeBoundingSphere();
+    this.bulbs = bulbs;
+    this.scene.add(bulbs);
     const star = new T.Mesh(new T.OctahedronGeometry(0.6), new T.MeshBasicMaterial({ color: 0xffe08a }));
     star.position.y = 13.9;
     this.star = star;
@@ -633,9 +648,12 @@ export class World {
   // ---------- Assembly ----------
 
   #finish() {
-    for (const [name, list] of this.parts) {
-      const mesh = new T.Mesh(T.mergeGeometries(list), this.mats[name]);
-      mesh.castShadow = name !== "glow";
+    for (const { mat, list } of this.parts.values()) {
+      const geometry = T.mergeGeometries(list, false);
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
+      const mesh = new T.Mesh(geometry, this.mats[mat]);
+      mesh.castShadow = mat !== "glow";
       mesh.receiveShadow = true;
       this.scene.add(mesh);
       list.forEach((g) => g.dispose());
@@ -810,7 +828,25 @@ export class World {
     });
     const pts = new T.Points(g, this.snowMat);
     pts.frustumCulled = false;
+    this.snow = pts;
+    this.snowCount = count;
     this.scene.add(pts);
+  }
+
+  /** Apply device-quality controls without changing world geometry or physics. */
+  setQuality({ shadowMapSize, snowScale } = {}) {
+    if (this.sun && Number.isFinite(shadowMapSize) && shadowMapSize > 0) {
+      const size = Math.round(shadowMapSize);
+      if (this.sun.shadow.mapSize.x !== size) {
+        this.sun.shadow.mapSize.setScalar(size);
+        this.sun.shadow.map?.dispose();
+        this.sun.shadow.map = null;
+      }
+    }
+    if (this.snow && Number.isFinite(snowScale)) {
+      const count = Math.max(0, Math.min(this.snowCount, Math.round(this.snowCount * snowScale)));
+      this.snow.geometry.setDrawRange(0, count);
+    }
   }
 
   // ---------- Every frame ----------
@@ -873,8 +909,3 @@ const dir = new T.Vector3();
 const RIVET_HEAD = new T.SphereGeometry(0.27, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.12, 0);
 const RIVET_SHANK = new T.CylinderGeometry(0.14, 0.14, 0.42, 12).translate(0, -0.09, 0);
 const BULB = new T.IcosahedronGeometry(0.11, 0);
-const bulbs = new Map();
-const bulbMaterial = (c) => {
-  if (!bulbs.has(c)) bulbs.set(c, new T.MeshBasicMaterial({ color: c }));
-  return bulbs.get(c);
-};

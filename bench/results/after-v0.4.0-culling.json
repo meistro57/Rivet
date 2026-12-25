@@ -1,0 +1,98 @@
+{
+  "suite": "culling",
+  "results": [
+    {
+      "scene": "square",
+      "description": "Town square and big tree",
+      "peers": 16,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": false,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 149,
+        "triangles": 136904,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 36676,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.438,
+        "median": 0.4,
+        "p95": 0.7,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "edge",
+      "description": "East edge looking back across town",
+      "peers": 16,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": false,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 252,
+        "triangles": 165786,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 7794,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 1.137,
+        "median": 1.2,
+        "p95": 1.7,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "overview",
+      "description": "High overview of the whole town",
+      "peers": 16,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": false,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 256,
+        "triangles": 165010,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 8570,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 4.825,
+        "median": 4.8,
+        "p95": 7.6,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    }
+  ]
+}
