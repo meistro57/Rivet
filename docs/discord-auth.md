@@ -253,7 +253,7 @@ Important variables:
 | `PRESENCE_TTL_SECONDS` | no | `45` (min 10, max 300); live presence expires without heartbeats |
 | `DISCORD_TIMEOUT_MS` | no | `5000`; timeouts fail closed |
 | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_SECONDS` | no | `60` per route/client per `60` seconds |
-| `TRUST_PROXY` | no | `false`; only enable behind a trusted proxy that sets `X-Forwarded-For` |
+| `TRUST_PROXY` | no | `false`. Use `cloudflare` when `cloudflared` runs on the same machine: it reads `CF-Connecting-IP`, believes it only from a loopback connection, and groups IPv6 visitors by /64. Use `true` only behind a trusted proxy that overwrites `X-Forwarded-For`, and never behind Cloudflare, which appends to it. |
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | no | Set both to terminate TLS directly in Node |
 | `COOKIE_SECURE` | no | Defaults to `true` for https `PUBLIC_BASE_URL`; cannot be false with https |
 
@@ -552,7 +552,8 @@ separate matchmaking rooms.
   for public read-only health/keys. No cookie-authenticated JSON endpoint
   exists; proofs and one-time tickets provide CSRF/replay resistance.
 - Rate limiting is per route and client address; enable `TRUST_PROXY` only
-  behind a proxy that overwrites `X-Forwarded-For`.
+  behind a proxy that overwrites `X-Forwarded-For`, or set it to `cloudflare`
+  behind a local Cloudflare tunnel.
 - Minimal retention: no database, no OAuth tokens persisted, no raw Discord
   user id in credentials, only sanitized display name and ephemeral server-side
   tokens/session metadata in memory; all state expires or is consumed.

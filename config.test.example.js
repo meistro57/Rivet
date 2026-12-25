@@ -57,4 +57,11 @@ export default {
   WORLD: {
     ENABLED: true,
   },
+
+  // v0.7.0 opt-in peer-to-peer features. Off unless enabled (the test town enables them).
+  FEATURES: {
+    CAVERN: true,
+    RACES: true,
+    VOICE: true,
+  },
 };

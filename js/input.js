@@ -5,7 +5,7 @@ const MOVE = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1],
 const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
 
 export class Input {
-  constructor(canvas, { onLook, onZoom, onKey }) {
+  constructor(canvas, { onLook, onZoom, onKey, onKeyUp = () => {} }) {
     this.enabled = false;
     this.keys = new Set();
     this.stick = { x: 0, y: 0 };
@@ -24,7 +24,10 @@ export class Input {
       this.keys.add(e.code);
       if (!e.repeat) onKey(e);
     });
-    addEventListener("keyup", (e) => this.keys.delete(e.code));
+    addEventListener("keyup", (e) => {
+      this.keys.delete(e.code);
+      onKeyUp(e);
+    });
     addEventListener("blur", () => this.release());
 
     // Mouse: click to steer with the pointer captured, or just drag.

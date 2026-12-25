@@ -29,6 +29,17 @@ export class Player {
     this.cam.yaw = Math.PI;
   }
 
+  /** Puts the player somewhere else at once, facing `yaw`, with the camera behind. */
+  teleport(x, y, z, yaw = this.yaw) {
+    this.pos = { x, y, z };
+    this.vel = { x: 0, y: 0, z: 0 };
+    this.yaw = this.cam.yaw = yaw;
+    this.speed = 0;
+    this.grounded = true;
+    this.car = -1;
+    this.cam.now = Math.min(this.cam.now, 2);
+  }
+
   /** Call before the train moves: remembers where we stand on the car. */
   boardCheck() {
     this.car = this.grounded && Math.abs(this.pos.y - DECK) < 0.3 ? this.train.carAt(this.pos.x, this.pos.z) : -1;

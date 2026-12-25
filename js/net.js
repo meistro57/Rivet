@@ -17,6 +17,10 @@ import {
   verifyPlayerProof,
 } from "./discord-auth.js";
 
+const RETRY_REFUSED_MS = 8_000; // timeouts and other people's refusals
+const RETRY_INVALID_MS = 60_000; // a credential or proof that failed our own check
+const RESTART_AFTER_MS = 5_000;
+
 export class Net {
   constructor(me, myPass, ledger, handlers, options = {}) {
     this.me = me;
@@ -33,7 +37,8 @@ export class Net {
     this.earlyChallenges = new Map(); // Discord challenges that arrived before hello
     this.renewals = new Map(); // Discord credential renewal challenges
     this.earlyGated = new Map(); // gated messages buffered while a Discord peer finishes auth
-    this.refusedBy = new Set();
+    this.refusedBy = new Map(); // peerId -> when we may try them again
+    this.helloSent = new Map(); // peerId -> { at, tries }
     this.refusalNotices = new Map(); // Discord peerId -> last refusal notice time
     this.early = new Map(); // ledgers that arrived before their sender was let in
     this.profile = {};
@@ -130,6 +135,19 @@ export class Net {
     this.score = gated("score", (id, d) => {
       this.on.score?.(id, d);
     });
+    this.cave = gated("cave", (id, d) => {
+      this.on.cave?.(id, d);
+    });
+    this.race = gated("race", (id, d) => {
+      this.on.race?.(id, d);
+    });
+    this.voice = gated("voice", (id, d) => {
+      this.on.voice?.(id, d);
+    });
+    // Audio is only ever taken from somebody already let in.
+    room.onPeerStream?.((stream, { peerId }) => {
+      if (this.players.has(peerId)) this.on.stream?.(peerId, stream);
+    });
 
     this.hello.onMessage((d, { peerId }) => {
       if (this.mode === "discord") this.receiveDiscordHello(peerId, d);
@@ -145,7 +163,7 @@ export class Net {
             : this.mode === "discord" && typeof d === "string"
               ? d
               : "invalid";
-      this.refusedBy.add(peerId);
+      this.block(peerId, RETRY_REFUSED_MS);
       this.drop(peerId, null);
       if (this.mode === "discord") {
         // A remote refusal only ends this connection, never our own residence.
@@ -169,13 +187,17 @@ export class Net {
     await this.selfReady;
     room.onPeerJoin(async ({ peerId }) => {
       if (this.mode === "discord") {
-        this.send(this.hello, { credential: this.discord.credential }, peerId);
+        this.greet(peerId);
       } else {
         const sig = await signHello(this.me, this.self, peerId);
         this.send(this.hello, { pass: this.me.pass, sig, ...this.profile }, peerId);
       }
     });
-    room.onPeerLeave(({ peerId }) => this.drop(peerId));
+    room.onPeerLeave(({ peerId }) => {
+      this.helloSent.delete(peerId);
+      this.refusedBy.delete(peerId);
+      this.drop(peerId);
+    });
     room.onError((e) => this.on.error(e));
     if (this.mode === "discord") {
       this.revalTimer = setInterval(() => this.revalidatePeers(), 1000);
@@ -195,6 +217,62 @@ export class Net {
     });
   }
 
+  // ---------- Second chances ----------
+  // A refusal used to last until somebody reloaded the page, so one stalled
+  // connection left two honest players invisible to each other. Now it only
+  // means "not yet": each side waits, then greets again with backoff.
+
+  block(id, ms) {
+    this.refusedBy.set(id, this.clock() + ms);
+  }
+  blocked(id) {
+    const until = this.refusedBy.get(id);
+    return until !== undefined && this.clock() < until;
+  }
+
+  greet(id) {
+    const tries = (this.helloSent.get(id)?.tries ?? 0) + 1;
+    this.helloSent.set(id, { at: this.clock(), tries });
+    this.send(this.hello, { credential: this.discord.credential }, id);
+  }
+
+  /** Greets anyone we're connected to but haven't let in, 10 s apart and slowing to 60 s. */
+  greetStragglers(now = this.clock()) {
+    if (!this.room?.getPeers || now >= this.discord.payload.exp * 1000) return;
+    for (const id of Object.keys(this.room.getPeers())) {
+      if (this.players.has(id) || this.pending.has(id) || this.waiting.has(id) || this.blocked(id)) continue;
+      const last = this.helloSent.get(id);
+      if (last && now - last.at < Math.min(60_000, 10_000 * last.tries)) continue;
+      this.greet(id);
+    }
+  }
+
+  addStream(stream, ids) {
+    if (ids.length) return this.room?.addStream?.(stream, { target: ids })?.catch?.(() => {});
+  }
+  /** Turns the outgoing packets for one track on or off, on every connection. */
+  setSending(track, on) {
+    for (const { connection } of Object.values(this.room?.getPeers?.() ?? {}))
+      for (const sender of connection?.getSenders?.() ?? []) {
+        if (sender.track !== track) continue;
+        const params = sender.getParameters();
+        if (!params.encodings?.length || params.encodings[0].active === on) continue;
+        params.encodings[0].active = on;
+        // A quick press and release can overlap; settle on the latest state.
+        sender.setParameters(params).then(
+          () => sender.track === track && track.enabled !== on && this.setSending(track, track.enabled),
+          () => {},
+        );
+      }
+  }
+  removeStream(stream, ids) {
+    try {
+      this.room?.removeStream?.(stream, ids ? { target: ids } : {});
+    } catch {
+      /* the connection is already gone */
+    }
+  }
+
   notifyPeerRefusal(peerId, reason) {
     const now = this.clock();
     const last = this.refusalNotices.get(peerId);
@@ -211,7 +289,7 @@ export class Net {
   // ---------- Legacy invite-mode handshake ----------
 
   async receiveHello(id, d) {
-    if (this.players.has(id) || this.waiting.has(id) || this.refusedBy.has(id)) return;
+    if (this.players.has(id) || this.waiting.has(id) || this.blocked(id)) return;
     this.waiting.add(id);
     try {
       await this.selfReady;
@@ -227,7 +305,7 @@ export class Net {
         this.send(this.refuse, reason, id);
         return;
       }
-      if ((this.room.getPeers && !this.room.getPeers()[id]) || this.refusedBy.has(id)) return; // gone while checking
+      if ((this.room.getPeers && !this.room.getPeers()[id]) || this.blocked(id)) return; // gone while checking
       const p = { pass };
       this.setProfile(p, d);
       this.players.set(id, p);
@@ -265,16 +343,13 @@ export class Net {
   // ---------- Discord-mode handshake and renewal ----------
 
   async receiveDiscordHello(id, d) {
-    if (
-      this.players.has(id) ||
-      this.pending.has(id) ||
-      this.waiting.has(id) ||
-      this.refusedBy.has(id)
-    ) {
-      return;
-    }
+    if (this.pending.has(id) || this.waiting.has(id) || this.blocked(id)) return;
+    const existing = this.players.has(id);
+    // They have lost track of us (their side timed out or slept). Only believe
+    // it well after our last greeting, then start over from scratch.
+    if (existing && this.clock() - (this.helloSent.get(id)?.at ?? 0) < RESTART_AFTER_MS) return;
     if (!d || typeof d.credential !== "string") {
-      this.refusedBy.add(id);
+      this.block(id, RETRY_INVALID_MS);
       this.send(this.refuse, "invalid", id);
       return;
     }
@@ -282,7 +357,12 @@ export class Net {
     try {
       const payload = await this.verifyPinnedCredential(d.credential);
       if (this.room.getPeers && !this.room.getPeers()[id]) return;
-      if (this.players.has(id) || this.pending.has(id) || this.refusedBy.has(id)) return;
+      if (this.pending.has(id) || this.blocked(id)) return;
+      if (this.players.has(id)) {
+        // Keep the existing verified session if a restart greeting is invalid or stale.
+        if (this.clock() - (this.helloSent.get(id)?.at ?? 0) < RESTART_AFTER_MS) return;
+        this.drop(id, null);
+      }
       const challengeNonce = randomNonce(24);
       this.pending.set(id, {
         credential: d.credential,
@@ -295,6 +375,8 @@ export class Net {
         profile: null,
         createdAt: this.clock(),
       });
+      // Both sides need the other's credential, so a fresh greeting gets one back.
+      if (this.clock() - (this.helloSent.get(id)?.at ?? -Infinity) > RESTART_AFTER_MS) this.greet(id);
       this.send(this.challenge, { nonce: challengeNonce }, id);
       const early = this.earlyChallenges.get(id);
       if (early) {
@@ -308,7 +390,7 @@ export class Net {
           : ["wrong_audience", "wrong_issuer"].includes(error?.code)
             ? "wrong-town"
             : "invalid";
-      this.refusedBy.add(id);
+      this.block(id, reason === "expired" ? RETRY_REFUSED_MS : RETRY_INVALID_MS);
       this.send(this.refuse, reason, id);
     } finally {
       this.waiting.delete(id);
@@ -356,7 +438,7 @@ export class Net {
       return;
     }
     if (!this.pending.has(id)) {
-      if (!this.refusedBy.has(id)) {
+      if (!this.blocked(id)) {
         this.earlyChallenges.set(id, { nonce: d.nonce, at: this.clock() });
       }
       return;
@@ -442,6 +524,8 @@ export class Net {
     }
     this.pending.delete(id);
     this.earlyChallenges.delete(id);
+    this.refusedBy.delete(id);
+    this.helloSent.set(id, { at: this.clock(), tries: 0 });
     const queued = this.earlyGated.get(id) ?? [];
     this.earlyGated.delete(id);
     const player = {
@@ -466,11 +550,11 @@ export class Net {
     for (const apply of queued) apply(player);
   }
 
-  failPending(id, reason) {
+  failPending(id, reason, wait = RETRY_INVALID_MS) {
     this.pending.delete(id);
     this.earlyChallenges.delete(id);
     this.earlyGated.delete(id);
-    this.refusedBy.add(id);
+    this.block(id, wait);
     this.send(this.refuse, reason, id);
   }
 
@@ -527,7 +611,7 @@ export class Net {
       }
     }
     for (const [id, pending] of [...this.pending]) {
-      if (now - pending.createdAt > 15_000) this.failPending(id, "invalid");
+      if (now - pending.createdAt > 15_000) this.failPending(id, "invalid", RETRY_REFUSED_MS);
     }
     for (const [id, early] of [...this.earlyChallenges]) {
       if (now - early.at > 15_000) this.earlyChallenges.delete(id);
@@ -535,6 +619,7 @@ export class Net {
     for (const [id, renewal] of [...this.renewals]) {
       if (now >= renewal.expiresAt) this.renewals.delete(id);
     }
+    this.greetStragglers(now);
     if (
       this.discord?.payload &&
       now >= this.discord.payload.exp * 1000 &&

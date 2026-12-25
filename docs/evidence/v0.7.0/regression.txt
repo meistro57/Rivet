@@ -1,0 +1,185 @@
+Rivet v0.7.0 candidate, cd server && npm test, v22.24.0
+main at b1f4071, same command: 140 tests, 140 pass, 0 fail
+
+ok 1 - allowed member completes OAuth, exchanges a ticket and receives a verifiable credential
+ok 2 - state is single-use, expiring and bound to the initiating browser cookie
+ok 3 - expired OAuth state is rejected
+ok 4 - untrusted return URLs and malformed player keys are rejected at start
+ok 5 - missing role and wrong guild fail closed with no ticket issued
+ok 6 - Discord timeout and server errors fail closed without credentials
+ok 7 - exchange rejects bad proof, disallowed origins and exposes CORS only to configured origins
+ok 8 - refresh revalidates Discord role, rotates tokens and revokes after role removal
+ok 9 - refresh uses the Discord refresh token when the access token is near expiry
+ok 10 - refresh fails closed during Discord outage and recovers once auth is available
+ok 11 - revoke requires proof and invalidates the refresh session
+ok 12 - refresh rejects wrong purpose, wrong proof and expired challenges
+ok 13 - pending Discord membership is rejected at login, exchange and refresh
+ok 14 - delayed exchange tickets re-check role and expire within their TTL
+ok 15 - expired exchange tickets cannot be redeemed after activation delay
+ok 16 - rate limits return 429 with Retry-After
+ok 17 - credential issues, verifies and keeps minimal identity fields
+ok 18 - credential rejects tampering, wrong town, wrong issuer, expiry and key mismatch
+ok 19 - credential rejects long lifetimes and supports key rotation with previous public keys
+ok 20 - resident ids are stable per user and do not expose the raw Discord id
+ok 21 - private env and signing key paths default outside the static web root
+ok 22 - config refuses a signing key inside the static web root
+ok 23 - config enforces room material, max credential TTL and key rotation limits
+ok 24 - the static web root contains no private env or signing key files and does not serve them over HTTP
+ok 25 - browser contract messages match the Mission 01 server contract
+ok 26 - Discord config validation and fragment parsing fail closed
+ok 27 - browser login exchanges a ticket, verifies the credential and receives room material
+ok 28 - browser refresh rotates tokens, rejects replay and handles role removal
+ok 29 - browser auth rejects forged, wrong-town, expired and key-mismatched credentials
+ok 30 - browser auth reports pending membership, offline service and revoked sessions
+ok 31 - browser auth rejects tampered exchange responses before accepting a session
+ok 32 - two independent valid residents connect, prove possession and exchange gated traffic
+ok 33 - three residents all authenticate with each other and broadcast safely
+ok 34 - no gameplay data is handled or sent before authentication completes
+ok 35 - forged, expired, wrong-town and key-mismatched credentials are rejected
+ok 36 - replayed proofs and legacy invitation greetings cannot bypass Discord admission
+ok 37 - standalone legacy invite mode still connects normally
+ok 38 - Discord and legacy invite matchmaking rooms are isolated
+ok 39 - credential renewal updates peers and expired peers are disconnected
+ok 40 - Discord interaction signatures, ping and stale timestamp verification
+ok 41 - bot rejects wrong guild, direct messages, malformed roles and missing Rivet role
+ok 42 - enter and profile reply with safe public status and no credentials or raw ids
+ok 43 - who reports truthful empty, live multi-tab and expired presence status
+ok 44 - invite is staff-only, never bypasses roles, and grants only the configured role when enabled
+ok 45 - invite role management disabled never calls role grants
+ok 46 - bot replies safely when presence is offline and for unknown commands
+ok 47 - guild command registration is idempotent and role grants stay constrained to configured ids
+ok 48 - Mission 03 configuration validation stays fail-closed
+ok 49 - browser presence contract messages match the server contract
+ok 50 - presence registry tracks unique residents across tabs and refuses agent access
+ok 51 - presence lifecycle is authenticated, multi-tab aware, expiring and cleaned up
+ok 52 - presence rejects spoofed identities, bad proofs and wrong disconnect purposes
+ok 53 - browser presence helpers send signed heartbeats and disconnects through the auth service
+ok 54 - unauthorized and revoked clients cannot read detailed resident presence
+ok 55 - replayed heartbeats after disconnect and stale disconnect proofs are rejected
+ok 56 - Hive integration is inactive with clearly marked silent fixtures when not configured
+ok 57 - Hive adapter requires active resident proof, normalizes allowed media and caches briefly
+ok 58 - Hive rejects credentials from a rotated session and normalizes client responses
+ok 59 - test and live profiles are explicit and cross-environment credentials and guild commands are rejected
+ok 60 - deployment profile validation and GitHub repository scoping fail closed
+ok 61 - Discord map and goto commands return only allowlisted deep links and keep role checks
+ok 62 - attraction registry matches server destinations and waypoints select, guide, arrive and cancel without teleporting
+ok 63 - spatial gain is smooth, bounded and respects near/far tuning, mute, consent and volume
+ok 64 - spatial storefront audio loads one stream, is gesture/consent gated, fades and cleans up
+ok 65 - shared playback syncs by metadata only with cooldowns, rate limits, conflict convergence and join-in-progress
+ok 66 - storefront music controller is opt-in, shares metadata, syncs join-in-progress and cleans up out of range
+ok 67 - deployment profile badge text is visible only for isolated test profiles
+ok 68 - client and server validation, preview rendering and proof digest match exactly
+ok 69 - client Works draft validation and fallback links are bounded and safe
+ok 70 - Works disabled and read-only deployments fail safely without claiming success
+ok 71 - Works browses sanitized open issues, searches, and filters pull requests
+ok 72 - Works happy path submits a previewed report with consent, sanitization, idempotency and safe audit logs
+ok 73 - Works rejects unauthorized, tampered, stale and rotated credentials
+ok 74 - Works validates bounded fields and enforces per-resident and global rate limits
+ok 75 - Works handles GitHub outages and retries idempotently after recovery
+ok 76 - client plot/scenario constants mirror the server contract
+ok 77 - client weather presentation respects reduced flash, particle budgets and bounded lightning cues
+ok 78 - client world payload digest matches the server canonical digest
+ok 79 - WorldClient is disabled gracefully and sends only scoped signed actions when enabled
+ok 80 - world API is disabled by default, rejects unauthenticated/tampered/rotated credentials, and is town isolated
+ok 81 - test/live profile isolation, live mutation guard and safe config validation
+ok 82 - resident profile and explicit feedback persist across restart, stay private, redact secrets, and can be exported/deleted
+ok 83 - backup/restore round trip and deterministic seeded weather survive restart/late join
+ok 84 - construction plot placements validate, collide, respect ownership, undo and operator rollback
+ok 85 - construction plot enforces object quota and live profile cannot mutate the test plot
+ok 86 - hidden-cavern scenario supports preview/trigger/pause/reset/rollback, cooperative clues, noticeboard and armed weather trigger
+ok 87 - journal/mutation rate limits and restart durability for construction profile and scenario
+ok 88 - goal detection finds both ends, interpolates the mouth and rejects misses
+ok 89 - goal ids are deterministic and message sanitization fails closed
+ok 90 - local goals reject duplicate observations and stale replays across reset
+ok 91 - multi-peer conflicting observations converge deterministically and same-goal reports count once
+ok 92 - late join/reconnect sync applies score state without duplicate celebration and reset rejects old events
+ok 93 - peer identity update is applied before play and inbound floods are rate limited
+ok 94 - waypoint bearing math is camera-relative, cardinal, wrapped, behind-aware and arrival/cancel safe
+ok 95 - responsive waypoint HUD placement avoids top HUD, minimap, cards and mobile controls
+ok 96 - expanded map view math supports zoom bounds, panning, reset, recenter and touch pin targets
+ok 97 - compact minimap rotates with the camera and keeps map pins finite for both desktop and mobile smoke sizes
+ok 98 - expanded map renderer paints readable names, heading, north marker and waypoint line at desktop and mobile sizes
+ok 99 - station deck railings block residents for transformed stations while preserving roof-jump openings
+ok 100 - station railing corner sliding, fast low-frame movement and jumping still behave
+ok 101 - station stairs remain climbable while both handrails block side exits
+ok 102 - elevated water tower stair handrails block both sides on rotated flights
+ok 103 - water tower catwalk rails block elevated sides while arrival side and gate remain open
+ok 104 - bridge railings block both sides, slide diagonally and leave bridge ends open
+ok 105 - test plot fence blocks all railed sides with a south gate that keeps the hatch reachable
+ok 106 - solid attraction stands register collision bounds
+ok 107 - stopped train remains boardable from the station platform
+ok 108 - audio settings clamp, migrate legacy listen volume and persist cleanly
+ok 109 - default gain staging is louder than legacy effects with bounded headroom and a limiter
+ok 110 - audio mixer wires master, music and effects buses through one limiter
+ok 111 - audio mixer falls back safely when a compressor is unavailable
+ok 112 - sound effects and preview cue route through persistent mixer buses and mute cleanly
+ok 113 - spatial storefront audio keeps distance fade and falls back when no shared mixer exists
+ok 114 - storefront music delegates global volume to the mixer while preserving its own setting
+ok 115 - session lifecycle policy separates trusted auth outcomes from peer refusals
+ok 116 - unauthenticated peer refusal is connection-local and rate-limited
+ok 117 - authenticated peer refusal drops only that peer and keeps valid residents
+ok 118 - delayed handshake timeout refuses only that connection, not either residence
+ok 119 - own credential expiry triggers the local expired lifecycle once
+ok 120 - legacy invite mode preserves signed-ledger refusal notifications
+ok 121 - both modes are exercised from explicit fixtures while live config stays untouched
+ok 122 - graphics presets are bounded, persisted values are validated, and Low lowers shadow cost first
+ok 123 - frame classification ignores hidden tabs, pauses and stable 30fps caps
+ok 124 - adaptive governor degrades with hysteresis, recovers, and never leaves its bounds
+ok 125 - background throttling and hidden tabs never trigger a resolution drop
+ok 126 - avatar parts are batched per animated joint without losing looks or disposal
+ok 127 - train cars are batched by compatible material while staying dynamic
+ok 128 - attachResidentKey keeps refreshed credentials bound to browser key material
+ok 129 - presence status labels and safe error categories contain no secrets
+ok 130 - presence controller retries with bounded backoff, monotonic timestamps and safe snapshots
+ok 131 - presence recovers immediately after background throttling via wake
+ok 132 - presence refresh races serialize and recover with the new credential
+ok 133 - presence expiry is visible and recovered by renewal wake
+ok 134 - stale heartbeat responses and disconnect ordering cannot resurrect or race presence
+ok 135 - stopping before any confirmed heartbeat does not send a disconnect
+ok 136 - two authenticated residents reproduce refreshed-session presence loss and recover with remembered keys
+ok 137 - an outdated client can be peer-connected without being registered in presence or /rivet who
+ok 138 - multi-tab presence, background throttling recovery and stale tab disconnect stay consistent
+ok 139 - rotated or revoked credentials cannot re-register presence and TTL clears old records
+ok 140 - browser presence helpers can list authenticated details while public presence stays count-only
+ok 141 - every room can be walked to, and the player never leaves the cavern
+ok 142 - pushing at the walls from random spots never escapes
+ok 143 - the gate blocks the vault until it opens, and never traps anyone inside
+ok 144 - everything usable is on open floor, within reach, with headroom
+ok 145 - the sequence is the same for everyone, changes daily and the two murals cover it
+ok 146 - the puzzle: right notes advance, a wrong one resets, five in order opens it
+ok 147 - two players can solve it together, and a late arrival catches up
+ok 148 - a faked or broken message can't open the gate or wreck the state
+ok 149 - a new day closes the gate
+    ok 1 - Square Dash
+    ok 2 - Rooftop Run
+    ok 3 - Tower Climb
+ok 150 - every race course can be finished with the real movement and collision
+ok 151 - race rules: countdown, order, group start pads, timeouts and time limits
+ok 152 - the board keeps each player's best and ignores impossible times
+ok 153 - race integrity: watchers believe an honest run and reject every kind of cheat
+ok 154 - race integrity: leaving the pad during the countdown is a false start
+ok 155 - a watched time outranks a bigger claim nobody saw
+ok 156 - cavern rewards: one heart a day, and turning the clock back never pays twice
+ok 157 - crystals and the vault only respond to people who are standing there
+ok 158 - a late snapshot can catch you up but never wipe progress
+ok 159 - test and live towns have different puzzles, and one's solution won't open the other
+ok 160 - each new feature can be switched off in config, and is on when unset
+ok 161 - voice fades with distance and pans to the correct side
+ok 162 - the mic is live only while talking, and reaches only people in voice
+ok 163 - a refused or missing microphone explains itself, and leaving mid-prompt stops it
+ok 164 - two players who stall while connecting find each other again without a reload
+ok 165 - if only one side loses the other, they still get back together
+ok 166 - TRUST_PROXY=cloudflare gives each visitor their own limit and can't be spoofed
+ok 167 - pruning an up-to-date journal doesn't touch the file
+ok 168 - nothing asks for the microphone until join() is called
+ok 169 - letting go stops the outgoing packets as well as the sound
+ok 170 - setSending settles on the latest state when presses overlap
+ok 171 - someone put out of town loses our microphone even if their connection stays up
+ok 172 - a peer flapping voice on and off can't force constant renegotiation
+ok 173 - CF-Connecting-IP counts only from the local tunnel, and only as one real address
+ok 174 - rotating through one IPv6 network doesn't buy more requests
+ok 175 - a direct caller over the network can't pick its own rate-limit bucket
+ok 176 - every cavern encounter gets all seven traits
+# tests 179
+# pass 179
+# fail 0

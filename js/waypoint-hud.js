@@ -18,6 +18,8 @@ const OBSTACLE_SELECTORS = [
   ["acts", "#acts"],
   ["emotes", "#emotes"],
   ["mini-player", ".mini-player"],
+  ["race", "#race"],
+  ["voice", "#voice"],
   ["prompt", "#prompt"],
   ["panel", "#panel"],
   ["toasts", "#toasts"],

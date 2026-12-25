@@ -5,7 +5,7 @@ import * as T from "../vendor/three.js";
 import { getRelaySockets } from "../vendor/trystero.js";
 import config from "../config.js";
 import { APP_VERSION, RELEASES } from "./releases.js";
-import { deploymentProfile, environmentTitle, testProfileConfigProblems } from "./environment.js";
+import { deploymentProfile, environmentTitle, featureEnabled, testProfileConfigProblems, townSalt } from "./environment.js";
 import {
   ATTRACTIONS,
   cancelWaypoint,
@@ -39,9 +39,36 @@ import { World } from "./world.js";
 import { Train } from "./train.js";
 import { Player } from "./player.js";
 import { Ball } from "./ball.js";
+import {
+  ARRIVAL,
+  CHIMES,
+  CavernPuzzle,
+  cavernInteraction,
+  mergeHeartProgress,
+  cavernPhysics,
+  isUnderground,
+  muralText,
+  plausibleCavernAct,
+  toWorld,
+} from "./cavern-core.js";
+import { CavernView } from "./cavern.js";
+import {
+  COURSES,
+  GROUP_START_RADIUS,
+  RaceBoard,
+  RaceRun,
+  RaceWitness,
+  cleanBests,
+  formatTime,
+  getCourse,
+  nearStart,
+  validTime,
+} from "./race-core.js";
+import { RaceView } from "./race.js";
+import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
-import { Avatar, COATS, SKINS, HATS, EMOTES, cleanLook } from "./avatar.js";
+import { Avatar, COATS, SKINS, HATS, LAMP_HAT, EMOTES, cleanLook } from "./avatar.js";
 import { Net } from "./net.js";
 import {
   TOKEN_CLEAR_CODES,
@@ -103,6 +130,13 @@ try {
 let storageWorks = true;
 function persist() {
   try {
+    let stored = {};
+    try {
+      stored = JSON.parse(localStorage.getItem(KEY)) ?? {};
+    } catch {
+      /* replace an unreadable save */
+    }
+    Object.assign(save, mergeHeartProgress(save, stored));
     localStorage.setItem(KEY, JSON.stringify(save));
   } catch {
     storageWorks = false;
@@ -122,6 +156,8 @@ save.listenConsent = save.listenConsent === true;
 save.sharePlayback = save.sharePlayback !== false;
 save.surpriseOptOut = save.surpriseOptOut === true;
 save.reducedFlash = save.reducedFlash === true;
+save.races = cleanBests(save.races);
+save.voiceVolume = Number.isFinite(save.voiceVolume) ? Math.min(1, Math.max(0, save.voiceVolume)) : 1;
 
 const deployment = deploymentProfile(config);
 const touch = matchMedia("(pointer: coarse)").matches || !matchMedia("(any-pointer: fine)").matches;
@@ -185,6 +221,16 @@ const train = new Train(scene);
 const player = new Player(world.physics, train);
 const ball = new Ball(scene, world.physics, world.pitch);
 const football = new FootballScoring({ peerId: randomNonce(12), pitch: world.pitch });
+const race = new RaceRun();
+const board = new RaceBoard();
+for (const [id, ms] of Object.entries(save.races)) board.record(id, "me", "You", ms);
+const raceView = new RaceView(scene);
+raceView.group.visible = featureEnabled(config, "RACES");
+world.useSurfaceLayer(); // everything so far is above ground
+camera.layers.enable(1);
+const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
+world.physics.under = cavernPhysics(() => puzzle.open);
+const cavern = new CavernView(scene, world.physics);
 const RIVETS = world.rivets.length;
 save.rivets = save.rivets.filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS);
 
@@ -411,7 +457,8 @@ function ticket(aside, ...body) {
 function lookPicker(onChange = () => {}) {
   const group = (title, key, items, swatch) => {
     const box = el("div", { className: swatch ? "swatches" : "choices" });
-    items.forEach((item, i) =>
+    items.forEach((item, i) => {
+      if (key === "hat" && i === LAMP_HAT && !save.hearts) return; // found, not picked
       box.append(
         el(
           "button",
@@ -429,8 +476,8 @@ function lookPicker(onChange = () => {}) {
           },
           swatch ? "" : item,
         ),
-      ),
-    );
+      );
+    });
     return el("fieldset", {}, el("legend", {}, title), box);
   };
   return [group("Coat", "coat", COATS, true), group("Skin", "skin", SKINS, true), group("Hat", "hat", HATS, false)];
@@ -661,6 +708,8 @@ function showDiscordReturning(error) {
 
 async function signOutDiscord() {
   await stopPresence();
+  voice.dispose();
+  stopRace();
   music.dispose();
   worldClient?.dispose();
   weatherView?.stop();
@@ -688,6 +737,8 @@ async function signOutDiscord() {
 }
 
 function leaveDiscordTown(code) {
+  voice.dispose();
+  stopRace();
   if (kioskModal.isOpen) kioskModal.close("left-town");
   if (mapModal.isOpen) mapModal.close("left-town");
   music.dispose();
@@ -706,7 +757,7 @@ function leaveDiscordTown(code) {
   net?.leave();
   net = null;
   if (avatar) {
-    scene.remove(avatar.root);
+    avatar.dispose();
     avatar = null;
   }
   for (const o of others.values()) {
@@ -720,8 +771,14 @@ function leaveDiscordTown(code) {
   $("panel").hidden = true;
   openPanel = null;
   $("gate").hidden = false;
-  clearDiscordToken();
-  showDiscordLogin(code);
+  // Being offline isn't being signed out: keep the session so one click gets back in.
+  if (TOKEN_CLEAR_CODES.has(code)) {
+    clearDiscordToken();
+    showDiscordLogin(code);
+  } else {
+    discordSession = null;
+    showDiscordReturning(code);
+  }
 }
 
 function presenceSnapshot() {
@@ -781,31 +838,49 @@ addEventListener("focus", () => {
   if (inTown && discordSession && presence?.status !== "confirmed") void presence?.wake();
 });
 
+/** How long to keep trying an unreachable auth service after the credential lapses. */
+const EXPIRED_GRACE_MS = 60_000;
+let expiredSince = 0;
+
+/**
+ * Renews the credential. A lapsed one is not the end of the visit: after a
+ * laptop sleeps it is always stale, and the 8-hour session behind it is fine.
+ * Only the auth service saying no, or staying unreachable, sends us out.
+ */
+async function renewDiscordSession(force = false) {
+  if (!inTown || !discordSession || discordRefreshing) return;
+  if (!force && !credentialNeedsRefresh(discordSession.payload, Date.now(), 60_000)) return;
+  discordRefreshing = true;
+  try {
+    const session = await refreshDiscordSession();
+    if (!inTown) return;
+    expiredSince = 0;
+    discordSession = session;
+    if (myPass) myPass.name = session.resident.displayName;
+    await net?.updateCredential(session.credential);
+    void presence?.wake();
+  } catch (error) {
+    if (!inTown) return;
+    const code = error?.code ?? "service_offline";
+    const reason = residenceFailureReason({ code, payload: discordSession?.payload, now: Date.now() });
+    if (reason === "credential_expired") {
+      if (!expiredSince) {
+        expiredSince = Date.now();
+        toast("Reconnecting to the town's sign-in service…", true, 7000);
+      }
+      if (Date.now() - expiredSince < EXPIRED_GRACE_MS) return; // the timer tries again
+    }
+    if (reason) leaveDiscordTown(reason);
+    else toast(describeAuthError(code), true, 7000);
+  } finally {
+    discordRefreshing = false;
+  }
+}
+
 function startDiscordRenewal() {
   clearInterval(discordRenewTimer);
-  discordRenewTimer = setInterval(async () => {
-    if (!inTown || !discordSession || discordRefreshing) return;
-    if (!credentialNeedsRefresh(discordSession.payload, Date.now(), 60_000)) return;
-    discordRefreshing = true;
-    try {
-      const session = await refreshDiscordSession();
-      discordSession = session;
-      if (myPass) myPass.name = session.resident.displayName;
-      await net?.updateCredential(session.credential);
-      void presence?.wake();
-    } catch (error) {
-      const code = error?.code ?? "service_offline";
-      const reason = residenceFailureReason({
-        code,
-        payload: discordSession?.payload,
-        now: Date.now(),
-      });
-      if (reason) leaveDiscordTown(reason);
-      else toast(describeAuthError(code), true, 7000);
-    } finally {
-      discordRefreshing = false;
-    }
-  }, 5000);
+  expiredSince = 0;
+  discordRenewTimer = setInterval(() => renewDiscordSession(), 5000);
 }
 
 async function processDiscordGate() {
@@ -1035,7 +1110,7 @@ async function enter() {
   worldState = null;
   weatherView.setWeather(null);
   world.setConstructionObjects([]);
-  world.setHatchVisible(false);
+  world.setHatchVisible(hatchAvailable());
   refreshMusicUI();
   refreshFootballUI();
   consumeDestination();
@@ -1062,20 +1137,28 @@ async function enter() {
   net = new Net(discord ? null : me, discord ? null : myPass, discord ? null : ledger, {
     join(id, p) {
       others.set(id, makeOther(p));
-      line(null, `${p.pass.name} came to town`);
-      sound.play("join");
+      // Someone whose connection was only being rebuilt never really left.
+      if (performance.now() - (lastSeen.get(p.pass.player) ?? -Infinity) > 60_000) {
+        line(null, `${p.pass.name} came to town`);
+        sound.play("join");
+      }
       net.send(net.state, player.packet(avatar.emote), id);
       if (ball.seq) net.send(net.ball, ball.packet(), id);
       music.sendSnapshotTo(id);
+      if (puzzle.rev > 0 || puzzle.open) net.send(net.cave, puzzle.message(), id);
+      if (Object.keys(save.races).length) net.send(net.race, { k: "bests", times: save.races }, id);
+      voice.greet(id, net);
       if (football.view().rev > 0) net.send(net.score, football.snapshot(), id);
       refreshPeople();
     },
     leave(id, p, removed, reason) {
       music.forgetPeer(id);
       football.forgetPeer(id);
+      voice.forget(id);
       others.get(id)?.avatar.dispose();
       others.delete(id);
-      if (removed !== null) {
+      if (removed === null) lastSeen.set(p.pass.player, performance.now());
+      else {
         let ending;
         if (reason === "expired") ending = "left town (access expired)";
         else if (reason) ending = "left town (access ended)";
@@ -1102,6 +1185,10 @@ async function enter() {
       // Stepping on or off the train changes what the numbers are relative to.
       if (o.target?.car !== car) o.snap = true;
       o.target = target;
+      if (car < 0) {
+        o.seenAt = { x: target.x, y: target.y, z: target.z };
+        o.witness?.see(o.seenAt, performance.now());
+      }
     },
     say(id, text) {
       const o = others.get(id);
@@ -1123,6 +1210,11 @@ async function enter() {
       const result = football.receive(d, id);
       if (result.accepted) applyFootballResult(result, false);
     },
+    cave: receiveCave,
+    race: receiveRace,
+    voice: (id, d) =>
+      others.has(id) && featureEnabled(config, "VOICE") && allowed(others.get(id), "voice", 15, 30) && voice.receive(id, d),
+    stream: (id, stream) => featureEnabled(config, "VOICE") && voice.receiveStream(id, stream),
     refused(reason) {
       const outcome = classifyRefusal(reason, discordEnabled() ? "discord" : "invite");
       if (refusedOnce.has(outcome.reason)) return;
@@ -1130,7 +1222,7 @@ async function enter() {
       toast(outcome.notice, true, outcome.peerLocal ? 8000 : 15000);
     },
     expired() {
-      if (discordEnabled() && inTown) leaveDiscordTown("credential_expired");
+      if (discordEnabled() && inTown) void renewDiscordSession(true);
     },
     error(e) {
       if (e.code === "peer-connect-failed" && !warnedConnect) {
@@ -1157,8 +1249,10 @@ async function enter() {
   }
 }
 const refusedOnce = new Set();
+const lastSeen = new Map(); // player key -> when a rebuilt connection dropped
 let warnedConnect = false;
 addEventListener("pagehide", () => {
+  voice.dispose();
   music.dispose();
   worldClient?.dispose();
   weatherView?.stop();
@@ -1241,9 +1335,14 @@ const input = new Input(canvas, {
       startTalking();
     } else if (/^Digit[1-4]$/.test(e.code)) emote(Number(e.code.at(-1)));
     else if (e.code === "KeyE" && !openPanel && !kioskModal.isOpen && !mapModal.isOpen) {
-      void handleNearbyInteraction();
-    } else if (e.code === "Escape") closePanel();
+      handleNearbyInteraction();
+    } else if (e.code === "KeyV") {
+      if (voice.on) voice.setTalking(true);
+      else if (featureEnabled(config, "VOICE")) toast("Join voice under You to talk to people nearby.", false, 4000);
+    } else if (e.code === "KeyX") stopRace();
+    else if (e.code === "Escape") closePanel();
   },
+  onKeyUp: (e) => e.code === "KeyV" && voice.setTalking(false),
 });
 
 // ---------- Panels ----------
@@ -1537,7 +1636,7 @@ const PANELS = {
         rows.push(
           row(
             p.name ?? p.pass.name,
-            "Connected to you (credential verified)",
+            `Connected to you (credential verified)${voice.peers.get(id)?.on ? " · in voice" : ""}`,
             el("button", {
               type: "button",
               className: "btn quiet small",
@@ -1631,7 +1730,9 @@ const PANELS = {
     if (discordEnabled()) {
       return [
         ...lookPicker(change),
+        featureEnabled(config, "VOICE") && voiceControls(),
         audioPicker,
+        ...(featureEnabled(config, "RACES") ? raceControls() : []),
         graphicsPicker,
         perfPicker,
         flashPicker,
@@ -1649,7 +1750,9 @@ const PANELS = {
     };
     return [
       ...lookPicker(change),
+      featureEnabled(config, "VOICE") && voiceControls(),
       audioPicker,
+      ...(featureEnabled(config, "RACES") ? raceControls() : []),
       graphicsPicker,
       perfPicker,
       flashPicker,
@@ -1684,7 +1787,9 @@ const compactMapPins = [];
 const waypointGuidanceState = {};
 function refreshMapOtherDots() {
   mapOtherDots.length = 0;
-  for (const o of others.values()) if (o.target && o.pos) mapOtherDots.push(o.pos);
+  // Only people on our own level: a dot 40 m overhead would be misleading.
+  const below = isBelow();
+  for (const o of others.values()) if (o.target && o.pos && isUnderground(o.pos.y) === below) mapOtherDots.push(o.pos);
 }
 const townMapView = createTownMapView({
   nav,
@@ -1852,20 +1957,28 @@ function scenarioHatchVisible(state) {
   return Boolean(status && status !== "idle");
 }
 
-function nearHatchActive() {
-  if (!worldState || save.surpriseOptOut === true || config.WORLD?.ENABLED !== true) return false;
-  if (worldState.scenario?.status !== "active") return false;
-  const hatch = worldState.scenario.hatch ?? CAVERN_HATCH;
-  const radius = worldState.scenario.discoveryRadius ?? 2.7;
-  return Math.hypot(hatch.x - player.pos.x, hatch.z - player.pos.z) <= radius;
+/** With the world service on, the scenario director decides. Without it, the hatch is simply there. */
+function hatchAvailable() {
+  if (!featureEnabled(config, "CAVERN")) return false;
+  if (config.WORLD?.ENABLED === true) return scenarioHatchVisible(worldState);
+  return save.surpriseOptOut !== true;
 }
 
-function applySyncedProfile(profile) {
-  if (!profile || !profile.look) return;
-  const merged = [...new Set([...save.rivets, ...(profile.rivets ?? [])])]
+const isBelow = () => inTown && isUnderground(player.pos.y);
+
+function nearHatch() {
+  if (!hatchAvailable() || isBelow() || player.pos.y > 3) return false;
+  const scenario = worldState?.scenario;
+  const hatch = scenario?.hatch ?? CAVERN_HATCH;
+  return Math.hypot(hatch.x - player.pos.x, hatch.z - player.pos.z) <= (scenario?.discoveryRadius ?? 2.7);
+}
+
+function applySyncedProfile(synced) {
+  if (!synced || !synced.look) return;
+  const merged = [...new Set([...save.rivets, ...(synced.rivets ?? [])])]
     .filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS)
     .sort((a, b) => a - b);
-  save.look = cleanLook(profile.look);
+  save.look = cleanLook(synced.look);
   save.rivets = merged;
   persist();
   for (const rivet of world.rivets) if (save.rivets.includes(rivet.id)) hideRivet(rivet);
@@ -1879,7 +1992,7 @@ function handleWorldState(state) {
   worldState = state;
   weatherView?.setWeather(state.weather);
   world.setConstructionObjects(state.construction?.objects ?? []);
-  world.setHatchVisible(scenarioHatchVisible(state));
+  world.setHatchVisible(hatchAvailable());
   if (!profileApplied) {
     profileApplied = true;
     if (state.myProfile?.syncEnabled) applySyncedProfile(state.myProfile);
@@ -1888,41 +2001,363 @@ function handleWorldState(state) {
   updatePoiHud();
 }
 
-async function interactHatch() {
-  if (!worldClient || !worldState || worldState.scenario?.status !== "active") return;
-  if (kioskModal.isOpen) return;
-  document.exitPointerLock?.();
-  try {
-    await worldClient.scenarioInteract({ action: "discover" });
-    openCavern();
-  } catch (error) {
-    toast(describeWorldError(error?.code), true, 5000);
+// ---------- The Hidden Cavern ----------
+
+let travelling = false;
+/** Fades out, moves the player, fades back in. */
+function travel(x, y, z, yaw) {
+  if (travelling) return;
+  travelling = true;
+  $("fade").classList.add("on");
+  setTimeout(() => {
+    if (inTown) {
+      player.teleport(x, y, z, yaw);
+      sendState(true);
+    }
+    travelling = false;
+    $("fade").classList.remove("on");
+  }, 320);
+}
+
+const scenarioActive = () => worldClient?.enabled && worldState?.scenario?.status === "active";
+
+const scenarioError = (error) => toast(describeWorldError(error?.code), true, 5000);
+
+function enterCavern() {
+  if (worldState?.scenario?.status === "paused") return toast("The hatch won't budge right now. Try again later.", false, 4000);
+  stopRace();
+  if (scenarioActive()) worldClient.scenarioInteract({ action: "discover" }).catch(scenarioError);
+  const p = toWorld(ARRIVAL, 0.05);
+  travel(p.x, p.y, p.z, ARRIVAL.yaw);
+  if (!save.cavernSeen) {
+    save.cavernSeen = true;
+    persist();
+    toast("There's a whole cavern under the test plot. Four crystals, and a gate with five studs above it…", false, 9000);
   }
 }
 
-function openCavern() {
-  if (kioskModal.isOpen) return;
+function leaveCavern() {
+  const x = CAVERN_HATCH.x - 1.6;
+  const z = CAVERN_HATCH.z + 0.6;
+  travel(x, world.physics.ground(x, z, 2), z, 0);
+}
+
+const heartTaken = () => !puzzle.canTakeHeart(save.heartDay);
+const hasLedger = () => Boolean(worldClient?.enabled && worldState?.scenario && worldState.scenario.status !== "idle");
+
+/** The world service's own record of the scenario: shared clues, status and completion. */
+function openLedger() {
   const view = createCavernView({ worldClient });
+  document.exitPointerLock?.();
+  input.enabled = false;
   activeWorldView = view;
   activeKioskKind = "cavern";
-  kioskModal.open({
-    title: "Hidden Cavern",
-    content: view.node,
-    onClose: () => closeKiosk(),
-  });
-  view.refresh(worldState ?? worldClient.state);
+  kioskModal.open({ title: "Hidden Cavern", content: view.node, onClose: () => closeKiosk() });
+  view.refresh(worldState);
   void worldClient.refreshState();
 }
 
-async function handleNearbyInteraction() {
-  if (!inTown || kioskModal.isOpen || mapModal.isOpen) return;
-  if (nearHatchActive()) {
-    await interactHatch();
+/** Another tab of this browser may have been here first, so ask storage, not memory. */
+function adoptSavedHeart() {
+  try {
+    const other = JSON.parse(localStorage.getItem(KEY)) ?? {};
+    Object.assign(save, mergeHeartProgress(save, other));
+  } catch {
+    /* storage is off; memory is all there is */
+  }
+}
+
+/** Per-sender allowance: `burst` at once, refilling at `rate` a second. */
+function allowed(o, kind, rate, burst) {
+  const now = performance.now();
+  const b = ((o.limits ??= {})[kind] ??= { left: burst, at: now });
+  b.left = Math.min(burst, b.left + ((now - b.at) / 1000) * rate);
+  b.at = now;
+  if (b.left < 1) return false;
+  b.left -= 1;
+  return true;
+}
+function saveCavern() {
+  save.cavern = puzzle.toJSON();
+  persist();
+}
+
+function cavernSolved(who) {
+  saveCavern();
+  if (isBelow()) sound.play("gate");
+  const text = who === "You" ? "You opened the vault" : `${who} opened the vault in the Hidden Cavern`;
+  line(null, text);
+  toast(`${text}. It stays open until midnight UTC.`, false, 8000);
+}
+
+function useCavern() {
+  const spot = cavernInteraction(player.pos, { open: puzzle.open, taken: heartTaken(), ledger: hasLedger() });
+  if (!spot) return;
+  if (spot.kind === "ladder") return leaveCavern();
+  if (spot.kind === "ledger") return openLedger();
+  if (spot.kind === "mural") {
+    toast(`${muralText(spot.mural, puzzle.answer)}.`, false, 9000);
+    if (scenarioActive()) worldClient.scenarioInteract({ action: "clue", clueId: spot.mural.id }).catch(scenarioError);
     return;
   }
-  if (openPanel) return;
+  if (spot.kind === "heart") return takeHeart();
+  const result = puzzle.strike(spot.index, net?.self ?? "local");
+  cavern.flash(spot.index);
+  sound.play(`chime${spot.index}`);
+  if (result === "wrong") sound.play("sour");
+  net?.broadcast(net.cave, puzzle.message("strike", spot.index));
+  if (result === "solved") cavernSolved("You");
+}
+
+function takeHeart() {
+  // In a Discord town the signed credential pins the date: move the clock and it stops being valid.
+  if (discordSession && (credentialExpired(discordSession.payload) || discordSession.payload.iat * 1000 > Date.now() + 120_000)) {
+    return toast("Your sign-in is renewing. Try again in a moment.", true, 4000);
+  }
+  adoptSavedHeart();
+  if (heartTaken()) return toast("You've already taken today's Heart Rivet.", false, 4000);
+  save.heartDay = puzzle.day;
+  save.hearts = (Number(save.hearts) || 0) + 1;
+  persist();
+  sound.play("all");
+  avatar.play(4);
+  sendState(true);
+  net?.broadcast(net.cave, { k: "heart", day: puzzle.day });
+  line(null, `You brought up a Heart Rivet (${save.hearts} so far)`);
+  toast(save.hearts === 1 ? "The Heart Rivet! You've earned the miner's lamp. Put it on under You." : `Heart Rivet number ${save.hearts}. There's a new one every day.`, false, 9000);
+}
+
+const heartsAnnounced = new Set();
+function receiveCave(id, d) {
+  const o = others.get(id);
+  if (!o) return;
+  if (!featureEnabled(config, "CAVERN") || !d || !allowed(o, "cave", 4, 8)) return;
+  if ((d.k === "strike" || d.k === "heart") && !plausibleCavernAct(d, o.seenAt)) return;
+  if (d.k === "sync") {
+    if (o.synced) return; // one snapshot each, when they arrive
+    o.synced = true;
+  }
+  if (d.k === "heart") {
+    const key = `${o.key}|${puzzle.day}`;
+    if (!puzzle.open || d.day !== puzzle.day || heartsAnnounced.has(key)) return;
+    heartsAnnounced.add(key);
+    line(null, `${o.name} brought up a Heart Rivet`);
+    return;
+  }
+  const got = puzzle.receive(d);
+  if (!got) return;
+  if (got.note !== null) {
+    cavern.flash(got.note);
+    if (isBelow()) sound.play(got.wrong ? "sour" : `chime${got.note}`);
+  }
+  if (got.solved) {
+    if (d.k === "strike") cavernSolved(o.name);
+    else saveCavern();
+  }
+}
+
+// ---------- Races ----------
+
+const STAND_STILL = Object.freeze({ x: 0, y: 0, run: false, jump: false });
+let countShown = 0;
+
+function startRace(course, tell = true) {
+  if (!race.begin(course.id, performance.now())) return;
+  countShown = 0;
+  net?.broadcast(net.race, { k: "go", course: course.id, joined: !tell });
+  updateRaceHud();
+}
+let ignoreStartsUntil = 0;
+function stopRace() {
+  if (!race.active) return;
+  ignoreStartsUntil = performance.now() + 15_000; // quitting means quitting
+  race.stop();
+  updateRaceHud();
+}
+
+function finishRace() {
+  const { id, name } = race.lastCourse;
+  const ms = race.lastMs;
+  const old = save.races[id];
+  const best = !old || ms < old;
+  if (!validTime(id, ms)) return;
+  if (best) {
+    save.races = { ...save.races, [id]: ms };
+    persist();
+  }
+  board.record(id, "me", "You", ms);
+  net?.broadcast(net.race, { k: "finish", course: id, ms });
+  sound.play(best ? "all" : "rivet");
+  avatar.play(4);
+  line(null, `You ran ${name} in ${formatTime(ms)}`);
+  toast(`${name}: ${formatTime(ms)}. ${best ? (old ? `New best, ${((old - ms) / 1000).toFixed(1)} s faster!` : "That's your time to beat.") : `Your best is ${formatTime(old)}.`}`, false, 8000);
+  if (openPanel === "you") showPanel("you");
+}
+
+function receiveRace(id, d) {
+  const o = others.get(id);
+  if (!o || !d || typeof d !== "object" || !featureEnabled(config, "RACES") || !allowed(o, "race", 0.5, 4)) return;
+  if (d.k === "bests") {
+    if (o.bests) return;
+    o.bests = true;
+    for (const [course, ms] of Object.entries(cleanBests(d.times))) board.record(course, o.key, o.name, ms, false);
+    return;
+  }
+  const course = getCourse(d.course);
+  if (!course) return;
+  const now = performance.now();
+  if (d.k === "go") {
+    o.witness ??= new RaceWitness();
+    const real = o.witness.begin(course.id, o.seenAt, now);
+    // Anyone standing on the start pad is in the race too.
+    if (real && d.joined !== true && now > ignoreStartsUntil && !race.active && !isBelow() && !kioskModal.isOpen && !mapModal.isOpen && nearStart(player.pos, GROUP_START_RADIUS)?.id === course.id) {
+      startRace(course, false);
+      toast(`${o.name} started ${course.name}. You're in!`, false, 3000);
+    }
+  } else if (d.k === "finish" && validTime(course.id, d.ms)) {
+    const seen = o.witness?.finish(course.id, d.ms, now) ?? false;
+    board.record(course.id, o.key, o.name, d.ms, seen);
+    if (seen) line(null, `${o.name} ran ${course.name} in ${formatTime(d.ms)}`);
+  }
+}
+
+function updateRaceHud() {
+  const box = $("race");
+  box.hidden = !race.active;
+  if (!race.active) return;
+  const now = performance.now();
+  const waiting = race.phase === "countdown";
+  $("race-time").textContent = waiting ? String(race.secondsToGo(now)) : formatTime(race.elapsed(now));
+  $("race-info").textContent = waiting ? race.course.name : `Gate ${race.next + 1} of ${race.course.checks.length}`;
+}
+
+function tickRace() {
+  if (!race.active) return;
+  const event = race.update(player.pos, performance.now());
+  if (race.phase === "countdown") {
+    const left = race.secondsToGo(performance.now());
+    if (left !== countShown) {
+      countShown = left;
+      sound.play("tick");
+    }
+  }
+  // Put our exact spot on record at every gate, so witnesses don't have to guess.
+  if (event) sendState(true);
+  if (event === "go") sound.play("go");
+  else if (event === "check") sound.play("check");
+  else if (event === "finish") finishRace();
+  else if (event === "timeout") toast("That run timed out. Head back to the start to try again.", false, 5000);
+  updateRaceHud();
+}
+
+function raceControls() {
+  return [
+    el("h3", {}, "Races"),
+    el("p", { className: "note" }, "Start from the chequered boards around town. Everyone standing at the start goes together. Your browser watches other people's runs; times it didn't see for itself are marked “unseen”."),
+    ...COURSES.map((c) =>
+      el("div", { className: "race-row" },
+        el("b", {}, c.name),
+        el("small", {}, c.blurb),
+        el("ol", {}, board.top(c.id).map((r) => el("li", {}, `${r.name} — ${formatTime(r.ms)}${r.seen ? "" : " (unseen)"}`))),
+        board.top(c.id).length === 0 && el("small", {}, "No times yet."),
+      )),
+  ];
+}
+
+// ---------- Voice ----------
+
+const voice = new ProximityVoice({
+  getContext: () => sound.audioContext(),
+  getDestination: (ctx) => sound.voiceDestination(ctx),
+  onChange: () => {
+    updateVoiceHud();
+    if (openPanel === "people") showPanel("people");
+  },
+});
+voice.setVolume(save.voiceVolume);
+const voiceMarked = new Set();
+
+function updateVoiceHud() {
+  const pill = $("voice");
+  pill.hidden = !voice.on;
+  pill.dataset.talking = String(voice.talking);
+  pill.textContent = voice.talking ? "Mic on" : touch ? "In voice" : "In voice · hold V to talk";
+  $("speak").hidden = !voice.on;
+  $("speak").classList.toggle("on", voice.talking);
+  avatar?.setTalking(voice.talking);
+}
+
+async function toggleVoice() {
+  if (!featureEnabled(config, "VOICE")) return;
+  if (voice.on) voice.leave();
+  else {
+    await sound.unlockAudio();
+    const problem = await voice.join(net);
+    if (problem) toast(problem, true, 8000);
+    else if (voice.on) toast(touch ? "You're in voice. Hold Speak to talk." : "You're in voice. Hold V to talk.", false, 6000);
+  }
+  if (openPanel === "you") showPanel("you");
+}
+
+function voiceControls() {
+  const volume = el("input", { type: "range", min: 0, max: 100, step: 1, value: String(Math.round(voice.volume * 100)), "aria-label": "Voice volume" });
+  const label = el("span", { className: "note" }, `${volume.value}%`);
+  volume.addEventListener("input", () => {
+    voice.setVolume(Number(volume.value) / 100);
+    save.voiceVolume = voice.volume;
+    persist();
+    label.textContent = `${volume.value}%`;
+  });
+  return el(
+    "fieldset",
+    { className: "audio-controls" },
+    el("legend", {}, "Voice"),
+    el("button", { type: "button", className: voice.on ? "btn quiet" : "btn", disabled: voice.busy, onclick: toggleVoice }, voice.on ? "Leave voice" : voice.busy ? "Waiting for your microphone…" : "Join voice"),
+    el("label", { className: "range-row" }, el("span", {}, "Voice volume"), volume, label),
+    el("p", { className: "note" }, `Talk to people near you; voices fade out by ${VOICE_FAR} metres. Your mic is only live while you hold ${touch ? "Speak" : "V"}, and only people who joined voice receive it. It isn't private: anyone in voice could be listening, and nothing stops them recording. Mute someone under People.`),
+  );
+}
+
+function tickVoice() {
+  if (!voice.on && !voiceMarked.size) return;
+  voice.update(player.pos, player.cam.yaw, (id) => {
+    const o = others.get(id);
+    return o ? { pos: o.pos, muted: muted.has(o.key) } : null;
+  });
+  for (const [id, o] of others) {
+    const on = voice.isTalking(id) && !muted.has(o.key);
+    if (on === voiceMarked.has(id)) continue;
+    on ? voiceMarked.add(id) : voiceMarked.delete(id);
+    o.avatar.setTalking(on);
+  }
+  for (const id of voiceMarked) if (!others.has(id)) voiceMarked.delete(id);
+}
+
+function handleNearbyInteraction() {
+  if (!inTown || travelling || kioskModal.isOpen || mapModal.isOpen) return;
+  if (isBelow()) return useCavern();
+  if (nearHatch()) return enterCavern();
+  if (openPanel || race.active) return;
+  const course = featureEnabled(config, "RACES") ? nearStart(player.pos) : null;
+  if (course) return startRace(course);
   const attraction = promptAttraction(player.pos);
   if (attraction) openKiosk(attraction);
+}
+
+/** What the E key would do right now, in words, or null. */
+function nearbyPrompt() {
+  if (kioskModal.isOpen || mapModal.isOpen || travelling) return null;
+  if (isBelow()) {
+    const spot = cavernInteraction(player.pos, { open: puzzle.open, taken: heartTaken(), ledger: hasLedger() });
+    if (!spot) return null;
+    return { ladder: "climb back up", ledger: "read the town record", heart: "take the Heart Rivet", mural: `read the ${spot.mural?.name.toLowerCase()}`, chime: `strike the ${CHIMES[spot.index]?.name} crystal` }[spot.kind];
+  }
+  if (nearHatch()) return "climb down the strange hatch";
+  if (race.active) return null;
+  const course = featureEnabled(config, "RACES") ? nearStart(player.pos) : null;
+  if (course) return `race ${course.name}${save.races[course.id] ? ` (best ${formatTime(save.races[course.id])})` : ""}`;
+  const near = promptAttraction(player.pos);
+  return near ? `open ${near.name}` : null;
 }
 
 function updatePoiHud() {
@@ -1932,32 +2367,26 @@ function updatePoiHud() {
     waypointHud.hide();
     return;
   }
-  const near = promptAttraction(player.pos);
-  const hatch = nearHatchActive();
-  const promptHidden = !((hatch || near) && !kioskModal.isOpen && !mapModal.isOpen);
+  const action = nearbyPrompt();
+  const promptHidden = !action;
   const promptChanged = prompt.hidden !== promptHidden;
-  if (!promptHidden) {
-    if (hatch) {
-      prompt.textContent = touch ? "Tap to inspect the strange hatch" : "Press E to inspect the strange hatch";
-      prompt.setAttribute("aria-label", "Inspect the strange hatch");
-    } else {
-      prompt.textContent = touch ? `Tap to open ${near.name}` : `Press E to open ${near.name}`;
-      prompt.setAttribute("aria-label", `${near.name}: ${near.purpose}`);
-    }
+  if (action) {
+    const text = `${touch ? "Tap" : "Press E"} to ${action}`;
+    if (prompt.textContent !== text) prompt.textContent = text;
   }
   prompt.hidden = promptHidden;
   if (promptChanged) waypointHud.reflow();
   if (poiDistanceNode && nav.selectedId) {
     poiDistanceNode.textContent = `About ${Math.round(distanceToAttraction(nav.selectedId, player.pos))} m away`;
   }
-  if (nav.waypointId) {
+  if (nav.waypointId && !isBelow()) {
     const result = updateWaypoint(nav, player.pos);
     if (result?.arrived) {
       toast(`You've arrived at ${result.arrived.name}`, false, 4000);
       if (nav.selectedId === result.arrived.id) renderPoiCard();
     }
   }
-  if (nav.waypointId) {
+  if (nav.waypointId && !isBelow()) {
     const guidance = fillWaypointGuidance(waypointGuidanceState, nav.waypointId, player.pos, player.cam.yaw);
     if (guidance) waypointHud.update(guidance);
     else waypointHud.hide();
@@ -1990,7 +2419,7 @@ function openKiosk(attraction) {
       persist,
       appVersion: APP_VERSION,
       onSurpriseOptOutChange: () => {
-        world.setHatchVisible(scenarioHatchVisible(worldState));
+        world.setHatchVisible(hatchAvailable());
         updatePoiHud();
       },
     });
@@ -2050,7 +2479,7 @@ function closeKiosk() {
 }
 
 $("prompt").addEventListener("click", () => {
-  void handleNearbyInteraction();
+  handleNearbyInteraction();
 });
 $("places").addEventListener("click", () => {
   if (placesOpen) {
@@ -2102,6 +2531,7 @@ function checkRivets() {
 const map = $("map").getContext("2d");
 function drawMap() {
   refreshMapOtherDots();
+  if (isBelow()) return cavern.drawMap(map, { size: 240, player, others: mapOtherDots, open: puzzle.open });
   drawCompactMap(map, {
     size: 240,
     scale: 1.75,
@@ -2179,13 +2609,27 @@ let wasStopped = train.now.stopped;
 const listenForward = new T.Vector3();
 const priorBall = { x: 0, y: 0, z: 0 };
 
+let wasBelow = false;
+let dripTimer = 2;
+/** Swaps which half of the world is drawn. The town costs nothing while you're under it. */
+function setLevel(below) {
+  wasBelow = below;
+  cavern.group.visible = below;
+  world.setUnderground(below);
+  if (below) camera.layers.disable(1);
+  else camera.layers.enable(1);
+  renderer.shadowMap.autoUpdate = !below;
+  $("weather").style.visibility = below ? "hidden" : "";
+  $("lightning").style.opacity = "0";
+}
+
 function tick(dt) {
   const now = Date.now() / 1000;
   if (inTown) player.boardCheck();
   train.update(now);
   if (inTown) {
     player.ride();
-    if (player.update(dt, input.read())) {
+    if (player.update(dt, race.phase === "countdown" ? STAND_STILL : input.read())) {
       sound.play("jump");
       input.jumpQueued = 0;
     }
@@ -2194,6 +2638,7 @@ function tick(dt) {
     avatar.root.position.set(player.pos.x, player.pos.y, player.pos.z);
     avatar.root.rotation.y = player.yaw;
     avatar.animate(dt, player.speed, !player.grounded);
+    tickRace();
     player.placeCamera(camera, dt);
     camera.getWorldDirection(listenForward);
     music.tick({
@@ -2203,7 +2648,7 @@ function tick(dt) {
         up: { x: camera.up.x, y: camera.up.y, z: camera.up.z },
       },
       position: player.pos,
-      muted: sound.muted,
+      muted: sound.muted || isBelow(),
       now: Date.now(),
     });
     avatar.body.visible = player.cam.now > 1.1;
@@ -2226,8 +2671,20 @@ function tick(dt) {
   ball.update(dt);
   checkFootballGoal(priorBall);
   updateOthers(dt);
+  if (inTown) tickVoice();
+  const below = isBelow();
+  if (below !== wasBelow) setLevel(below);
+  if (below) {
+    if (puzzle.rollover()) saveCavern();
+    cavern.update(now, dt, puzzle, puzzle.open && heartTaken());
+    cavern.ledger.visible = hasLedger();
+    if ((dripTimer -= dt) < 0) {
+      dripTimer = 1.5 + Math.random() * 5;
+      sound.play("drip");
+    }
+  } else raceView.update(race, now, camera.position);
   const { day } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
-  if (inTown) weatherView.update(Date.now(), dt);
+  if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
     wasStopped = train.now.stopped;
@@ -2268,6 +2725,18 @@ function frame(t) {
     }
   }
 }
+for (const type of ["pointerdown", "pointerup", "pointercancel", "lostpointercapture"])
+  $("speak").addEventListener(type, (e) => {
+    if (type === "pointerdown") {
+      e.preventDefault();
+      $("speak").setPointerCapture(e.pointerId);
+    }
+    voice.setTalking(type === "pointerdown");
+  });
+$("speak").addEventListener("contextmenu", (e) => e.preventDefault());
+addEventListener("blur", () => voice.setTalking(false));
+document.addEventListener("visibilitychange", () => document.hidden && voice.setTalking(false));
+$("race-quit").addEventListener("click", stopRace);
 applyPerfVisibility();
 requestAnimationFrame(frame);
 openGate();

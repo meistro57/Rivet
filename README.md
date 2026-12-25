@@ -33,6 +33,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Climbable rooftops and water tower | Map showing other players |
 | Creek, steel truss bridge and distant hills | Collect 28 golden rivets for a golden hard hat |
 | Shared 20-minute day/night cycle | Desktop and mobile controls |
+| The Hidden Cavern: a daily chime puzzle and a vault under the test plot | Three races with shared best times, and push-to-talk voice nearby |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 | Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |

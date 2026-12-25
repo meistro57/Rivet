@@ -342,7 +342,8 @@ export function loadConfig(env = process.env) {
     audience,
     townUrl,
     secureCookies,
-    trustProxy: booleanEnv(env, "TRUST_PROXY", false),
+    // "cloudflare" reads CF-Connecting-IP, which Cloudflare always overwrites.
+    trustProxy: /^\s*cloudflare\s*$/i.test(env.TRUST_PROXY ?? "") ? "cloudflare" : booleanEnv(env, "TRUST_PROXY", false),
     maxBodyBytes,
     credentialTtlSeconds,
     sessionTtlSeconds,

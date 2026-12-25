@@ -25,6 +25,17 @@ export function environmentTitle(config = {}) {
   return profile.isTest ? `${name} (${profile.short})` : name;
 }
 
+/**
+ * Opt-in switches for v0.7.0 features. Missing or false means off, so a new
+ * deployment never turns on microphone capture, races or the cavern by accident:
+ * FEATURES: { CAVERN: true, RACES: true, VOICE: true }.
+ */
+export const featureEnabled = (config, name) => config?.FEATURES?.[name] === true;
+
+/** Keeps shared puzzles apart per town: a test deployment can't spoil the live one. */
+export const townSalt = (config = {}) =>
+  [deploymentProfile(config).id, config.DISCORD_AUTH?.ENABLED === true ? config.DISCORD_AUTH.AUDIENCE : config.APP_ID].join("|");
+
 /** Test profiles must never silently inherit a production-looking audience. */
 export function testProfileConfigProblems(config = {}) {
   const problems = [];

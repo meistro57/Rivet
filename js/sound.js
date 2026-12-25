@@ -70,6 +70,12 @@ export function effectsDestination(forContext) {
   return mixer.effects;
 }
 
+/** Voices skip the music and effects sliders but still obey Master and Sound Off. */
+export function voiceDestination(forContext) {
+  if (!ctx || forContext !== ctx || !mixer) return null;
+  return mixer.master;
+}
+
 export function audioMixerState() {
   if (!mixer) return null;
   return { limited: mixer.limited, fallbackHeadroom: mixer.fallbackHeadroom, settings: mixer.settings };
@@ -102,6 +108,13 @@ function tone(freq, at, length, type = "sine", gain = 0.3, slide = 1, destinatio
   o.stop(at + length + 0.02);
 }
 
+/** A struck bell: a fundamental and two quieter, shorter partials. */
+const chime = (f, t) => {
+  tone(f, t, 2.2, "sine", 0.24);
+  tone(f * 2.76, t, 0.9, "sine", 0.07);
+  tone(f * 5.4, t, 0.35, "sine", 0.03);
+};
+
 const SOUNDS = {
   rivet: (t) => [880, 1320, 1760].forEach((f, i) => tone(f, t + i * 0.07, 0.35, "triangle", 0.26)),
   all: (t) => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, t + i * 0.12, 0.7, "triangle", 0.18)),
@@ -112,6 +125,19 @@ const SOUNDS = {
   jump: (t) => tone(210, t, 0.14, "sine", 0.14, 1.7),
   kick: (t) => tone(170, t, 0.12, "triangle", 0.4, 0.4),
   bell: (t) => [0, 0.45].forEach((d) => tone(1180, t + d, 0.6, "sine", 0.16)),
+  chime0: (t) => chime(392, t),
+  chime1: (t) => chime(494, t),
+  chime2: (t) => chime(587, t),
+  chime3: (t) => chime(784, t),
+  sour: (t) => [185, 196].forEach((f) => tone(f, t, 0.7, "sawtooth", 0.07, 0.8)),
+  gate: (t) => {
+    tone(70, t, 1.6, "sawtooth", 0.16, 0.6);
+    [392, 494, 587, 784, 988].forEach((f, i) => tone(f, t + 0.5 + i * 0.13, 1.2, "sine", 0.14));
+  },
+  drip: (t) => tone(900 + Math.random() * 700, t, 0.12, "sine", 0.05, 1.6),
+  tick: (t) => tone(440, t, 0.14, "square", 0.08),
+  go: (t) => tone(880, t, 0.5, "square", 0.1),
+  check: (t) => [660, 990].forEach((f, i) => tone(f, t + i * 0.06, 0.18, "triangle", 0.22)),
   thunder: (t) => {
     tone(58, t, 1.5, "sawtooth", 0.22, 0.55);
     tone(41, t + 0.18, 1.8, "sine", 0.18, 0.5);

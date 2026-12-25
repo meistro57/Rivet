@@ -5,7 +5,8 @@ import * as T from "../vendor/three.js";
 
 export const COATS = ["#c8452c", "#e0a52e", "#3f7d5c", "#2f6f9f", "#7a4a8c", "#d9d2c0", "#3a3f46", "#d1708a"];
 export const SKINS = ["#f3cfb0", "#dba67c", "#b57a4f", "#8a5636", "#5c3822"];
-export const HATS = ["Cap", "Beanie", "Hard hat", "Bare"];
+export const HATS = ["Cap", "Beanie", "Hard hat", "Bare", "Miner's lamp"];
+export const LAMP_HAT = 4; // earned in the Hidden Cavern
 export const EMOTES = ["Wave", "Dance", "Sit", "Cheer"];
 
 export const cleanLook = (l) => ({
@@ -32,7 +33,9 @@ const geo = {
 const avatarMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
 const goldMat = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.3, flatShading: true });
 const hardHatMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, flatShading: true });
+const lampMat = new T.MeshBasicMaterial({ vertexColors: true });
 const COLORS = {
+  lamp: new T.Color("#fff0b8"),
   dark: new T.Color("#2b2f36"),
   trousers: new T.Color("#43505c"),
   gold: new T.Color("#f2b632"),
@@ -122,7 +125,15 @@ export class Avatar {
     }
     const hatParts = [];
     let hatMat = null;
-    if (gilded || look.hat === 2) {
+    if (look.hat === LAMP_HAT) {
+      hatMat = gilded ? goldMat : hardHatMat;
+      const shell = gilded ? COLORS.gold : COLORS.trousers;
+      coloredPart(hatParts, geo.dome, placement(0, 0.06, 0), shell);
+      coloredPart(hatParts, geo.brim, placement(0, 0.07, 0.03, 0.95, 1, 0.95), shell);
+      const lampParts = [];
+      coloredPart(lampParts, geo.pom, placement(0, 0.17, 0.215, 1, 1, 0.7), COLORS.lamp);
+      addMesh(lampParts, lampMat, head);
+    } else if (gilded || look.hat === 2) {
       hatMat = gilded ? goldMat : hardHatMat;
       const color = gilded ? COLORS.gold : COLORS.hardHat;
       coloredPart(hatParts, geo.dome, placement(0, 0.06, 0), color);
@@ -168,6 +179,20 @@ export class Avatar {
     this.root.remove(this.bubble);
     freeLabel(this.bubble);
     this.bubble = null;
+  }
+
+  /** Shows or hides the little speaker mark above someone who is talking. */
+  setTalking(on) {
+    if (on === Boolean(this.talkMark)) return;
+    if (on) {
+      this.talkMark = label("♪ ) )", { size: 34, pad: 12, bg: "#e6a92f", fg: "#16332c" });
+      this.talkMark.position.y = this.name ? 2.42 : 2.1;
+      this.root.add(this.talkMark);
+    } else {
+      this.root.remove(this.talkMark);
+      freeLabel(this.talkMark);
+      this.talkMark = null;
+    }
   }
 
   play(emote) {
@@ -241,6 +266,7 @@ export class Avatar {
 
   dispose() {
     this.hush();
+    this.setTalking(false);
     if (this.tag) freeLabel(this.tag);
     this.#clearGeometries();
     this.root.removeFromParent();

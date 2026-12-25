@@ -51,6 +51,7 @@ const SIGNS = [
 export class World {
   constructor(scene, { touch, month = new Date().getMonth() }) {
     this.scene = scene;
+    this.surfaceLayer = null;
     this.physics = new Physics(terrain);
     this.month = month;
     this.winter = this.month === 11 || this.month < 2;
@@ -989,6 +990,7 @@ export class World {
       mesh.position.set(cell.x, CONSTRUCTION_PLOT.baseY + def.h / 2, cell.z);
       mesh.rotation.y = (Number(object.rotation) * Math.PI) / 180;
       mesh.userData.objectId = object.id;
+      if (this.surfaceLayer !== null) mesh.layers.set(this.surfaceLayer);
       this.constructionGroup.add(mesh);
     }
   }
@@ -996,6 +998,7 @@ export class World {
   setConstructionPreview(preview = null) {
     if (!this.constructionPreview) {
       this.constructionPreview = new T.Mesh(this.cubeGeometry, this.previewMaterial);
+      if (this.surfaceLayer !== null) this.constructionPreview.layers.set(this.surfaceLayer);
       this.scene.add(this.constructionPreview);
     }
     if (!preview) {
@@ -1012,6 +1015,21 @@ export class World {
     this.constructionPreview.scale.set(def.w, def.h, def.d);
     this.constructionPreview.position.set(cell.x, CONSTRUCTION_PLOT.baseY + def.h / 2, cell.z);
     this.constructionPreview.rotation.y = (Number(preview.rotation) * Math.PI) / 180;
+  }
+
+  /**
+   * Puts the whole town on camera layer 1, so it costs nothing to draw while
+   * the camera is underground. Lights and people stay on layer 0.
+   */
+  useSurfaceLayer(extra = []) {
+    this.surfaceLayer = 1;
+    const lights = new Set([this.sun, this.sun.target, this.hemi]);
+    for (const top of [...this.scene.children, ...extra])
+      if (!lights.has(top)) top.traverse((o) => o.layers.set(1));
+  }
+
+  setUnderground(below) {
+    this.underground = below === true;
   }
 
   setHatchVisible(visible) {
@@ -1062,6 +1080,19 @@ export class World {
     this.hemi.color.set("#7f93c8").lerp(tmp.set("#dcebf5"), light);
     this.hemi.groundColor.set("#544c68").lerp(tmp.set("#a08f72"), light);
     this.scene.fog.color.copy(u.low.value);
+    this.scene.fog.near = 60;
+    this.scene.fog.far = 260;
+    if (this.underground) {
+      // The rock is lit by its own baked colours; this is only for the people in it.
+      this.sun.intensity = 0;
+      this.hemi.intensity = 1.5;
+      this.hemi.color.set("#ffd9a4");
+      this.hemi.groundColor.set("#3d4a63");
+      this.scene.fog.color.set("#0a0d12");
+      this.scene.fog.near = 14;
+      this.scene.fog.far = 62;
+      return { day, night: 1 };
+    }
     // Snap the shadow area to a grid so edges don't crawl as you walk.
     const fx = Math.round(focus.x / 2) * 2;
     const fz = Math.round(focus.z / 2) * 2;
