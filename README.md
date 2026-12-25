@@ -155,7 +155,8 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
 | [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
 | [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, input and sound |
-| [`vendor/`](vendor/) | Bundled dependencies and fonts |
+| [`vendor/`](vendor/) | Bundled dependencies |
+| [`fonts/`](fonts/) | Locally hosted Barlow fonts |
 | [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
