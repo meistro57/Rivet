@@ -142,6 +142,10 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 - **Connectivity:** restrictive networks may require a TURN server. Public matchmaking relays have no guaranteed uptime.
 - **Scale:** every player connects to every other player, so upload bandwidth and device performance limit practical town size.
 
+### Discord authentication service (in progress)
+
+A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [`server/`](server/) with setup, API and credential-contract documentation in [`docs/discord-auth.md`](docs/discord-auth.md). It is not wired into this static site yet; the live GitHub Pages town continues to use standalone signed invitations, and no credentials or client-side secrets are required for the static build. Once the browser integration lands, a permitted resident will sign in with Discord and only members of the configured guild holding its **Rivet** role will receive short-lived peer-verified town credentials.
+
 ## Project map
 
 | File | Responsibility |
@@ -158,6 +162,7 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 | [`vendor/`](vendor/) | Bundled dependencies |
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
 | [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |
+| [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) | Self-hosted Discord authentication service and contract (not yet enabled on Pages) |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 

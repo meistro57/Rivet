@@ -1,0 +1,33 @@
+// filename: server/src/contract.js
+// The authentication contract shared with Mission 02 (browser login and peer
+// verification). Every proof signs UTF-8 ASCII with | separators.
+//
+// Credentials look like: rivet1.<payload_b64url>.<signature_b64url>
+// The Ed25519 signature covers the ASCII bytes of "rivet1.<payload_b64url>".
+
+export const CREDENTIAL_PREFIX = "rivet1";
+export const CREDENTIAL_VERSION = 1;
+export const PROOF_PREFIX = "rivet-auth-v1";
+export const OAUTH_SCOPES = "identify guilds.members.read";
+export const OAUTH_COOKIE_NAME = "rivet_oauth";
+
+export function exchangeMessage(audience, ticket) {
+  return [PROOF_PREFIX, "exchange", audience, ticket].join("|");
+}
+
+export function refreshMessage(audience, challengeId, nonce, refreshToken) {
+  return [PROOF_PREFIX, "refresh", audience, challengeId, nonce, refreshToken].join("|");
+}
+
+export function revokeMessage(audience, challengeId, nonce, refreshToken) {
+  return [PROOF_PREFIX, "revoke", audience, challengeId, nonce, refreshToken].join("|");
+}
+
+/**
+ * Fresh peer-to-peer proof of possession for Mission 02.
+ * The verifier sends `nonce`; the prover signs with the credential's bound
+ * player key. The peer ids are the WebRTC/Trystero ids of the two browsers.
+ */
+export function peerPopMessage(audience, credentialId, verifierPeerId, proverPeerId, nonce) {
+  return [PROOF_PREFIX, "pop", audience, credentialId, verifierPeerId, proverPeerId, nonce].join("|");
+}

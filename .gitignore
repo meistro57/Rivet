@@ -1,0 +1,5 @@
+.env
+server/.env
+server/secrets/
+*.pem
+node_modules/
