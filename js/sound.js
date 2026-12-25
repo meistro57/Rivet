@@ -58,6 +58,11 @@ const SOUNDS = {
   jump: (t) => tone(210, t, 0.14, "sine", 0.14, 1.7),
   kick: (t) => tone(170, t, 0.12, "triangle", 0.4, 0.4),
   bell: (t) => [0, 0.45].forEach((d) => tone(1180, t + d, 0.6, "sine", 0.16)),
+  thunder: (t) => {
+    tone(58, t, 1.5, "sawtooth", 0.22, 0.55);
+    tone(41, t + 0.18, 1.8, "sine", 0.18, 0.5);
+    tone(86, t + 0.06, 0.7, "triangle", 0.16, 0.4);
+  },
 };
 
 export function play(name) {
