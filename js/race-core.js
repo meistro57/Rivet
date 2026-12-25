@@ -16,7 +16,7 @@ const TOP_SPEED = 7.6;
 const CHECK_RADIUS = 2.4;
 const CHECK_HEIGHT = 2.2;
 const EARLY_MS = 700; // network jitter allowed on any one position
-const CLOCK_SLACK_MS = 2500; // and on the whole run
+const CLOCK_SLACK_MS = 1000; // and on the whole run
 
 const course = (id, name, blurb, color, start, checks) =>
   Object.freeze({ id, name, blurb, color, start: Object.freeze(start), checks: Object.freeze(checks.map(Object.freeze)) });
@@ -153,7 +153,13 @@ export class RaceWitness {
   /** `pos` is where we last saw them; a run that doesn't begin at the line isn't watched. */
   begin(id, pos, now) {
     const c = getCourse(id);
-    this.course = c && pos && Math.hypot(c.start.x - pos.x, c.start.z - pos.z) <= GROUP_START_RADIUS + 1.5 ? c : null;
+    this.course =
+      c &&
+      pos &&
+      Math.hypot(c.start.x - pos.x, c.start.z - pos.z) <= GROUP_START_RADIUS &&
+      Math.abs(c.start.y - pos.y) < 1.5
+        ? c
+        : null;
     this.next = 0;
     this.from = this.course?.start;
     this.startedAt = this.gateAt = now + COUNTDOWN_MS;
@@ -165,7 +171,7 @@ export class RaceWitness {
     if (!this.course || this.next >= this.course.checks.length) return;
     // Leaving the pad early is a false start.
     if (now < this.startedAt - EARLY_MS) {
-      if (Math.hypot(this.course.start.x - pos.x, this.course.start.z - pos.z) > GROUP_START_RADIUS + 2.5) this.course = null;
+      if (Math.hypot(this.course.start.x - pos.x, this.course.start.z - pos.z) > GROUP_START_RADIUS + 1) this.course = null;
       return;
     }
     const t = this.course.checks[this.next];

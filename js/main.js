@@ -44,6 +44,7 @@ import {
   CHIMES,
   CavernPuzzle,
   cavernInteraction,
+  mergeHeartProgress,
   cavernPhysics,
   isUnderground,
   muralText,
@@ -129,6 +130,13 @@ try {
 let storageWorks = true;
 function persist() {
   try {
+    let stored = {};
+    try {
+      stored = JSON.parse(localStorage.getItem(KEY)) ?? {};
+    } catch {
+      /* replace an unreadable save */
+    }
+    Object.assign(save, mergeHeartProgress(save, stored));
     localStorage.setItem(KEY, JSON.stringify(save));
   } catch {
     storageWorks = false;
@@ -700,6 +708,8 @@ function showDiscordReturning(error) {
 
 async function signOutDiscord() {
   await stopPresence();
+  voice.dispose();
+  stopRace();
   music.dispose();
   worldClient?.dispose();
   weatherView?.stop();
@@ -727,7 +737,7 @@ async function signOutDiscord() {
 }
 
 function leaveDiscordTown(code) {
-  voice.leave();
+  voice.dispose();
   stopRace();
   if (kioskModal.isOpen) kioskModal.close("left-town");
   if (mapModal.isOpen) mapModal.close("left-town");
@@ -1202,7 +1212,8 @@ async function enter() {
     },
     cave: receiveCave,
     race: receiveRace,
-    voice: (id, d) => others.has(id) && featureEnabled(config, "VOICE") && voice.receive(id, d),
+    voice: (id, d) =>
+      others.has(id) && featureEnabled(config, "VOICE") && allowed(others.get(id), "voice", 15, 30) && voice.receive(id, d),
     stream: (id, stream) => featureEnabled(config, "VOICE") && voice.receiveStream(id, stream),
     refused(reason) {
       const outcome = classifyRefusal(reason, discordEnabled() ? "discord" : "invite");
@@ -2050,8 +2061,7 @@ function openLedger() {
 function adoptSavedHeart() {
   try {
     const other = JSON.parse(localStorage.getItem(KEY)) ?? {};
-    if (typeof other.heartDay === "string" && !(save.heartDay >= other.heartDay)) save.heartDay = other.heartDay;
-    save.hearts = Math.max(Number(save.hearts) || 0, Number(other.hearts) || 0);
+    Object.assign(save, mergeHeartProgress(save, other));
   } catch {
     /* storage is off; memory is all there is */
   }

@@ -26,10 +26,11 @@ export function environmentTitle(config = {}) {
 }
 
 /**
- * Off switches for v0.7.0 features, so an operator can roll one back in
- * config.js without reverting code: FEATURES: { VOICE: false }. Missing means on.
+ * Opt-in switches for v0.7.0 features. Missing or false means off, so a new
+ * deployment never turns on microphone capture, races or the cavern by accident:
+ * FEATURES: { CAVERN: true, RACES: true, VOICE: true }.
  */
-export const featureEnabled = (config, name) => config?.FEATURES?.[name] !== false;
+export const featureEnabled = (config, name) => config?.FEATURES?.[name] === true;
 
 /** Keeps shared puzzles apart per town: a test deployment can't spoil the live one. */
 export const townSalt = (config = {}) =>

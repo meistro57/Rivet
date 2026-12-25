@@ -16,6 +16,7 @@ export const RELEASES = [
       "Fixed blank traits in most of the cavern's encounter records.",
       "Fixed synced profiles not reaching other players, and the world store rewriting its file every 30 seconds for no reason.",
       "The auth service can rate-limit real visitors behind a Cloudflare tunnel with TRUST_PROXY=cloudflare, and ignores the header from anywhere but the tunnel.",
+      "Cavern, races and voice are opt-in: turn them on with FEATURES: { CAVERN: true, RACES: true, VOICE: true } in config.js.",
     ],
   },
   {

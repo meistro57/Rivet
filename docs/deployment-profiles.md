@@ -163,9 +163,16 @@ credential provisioning, and promotion to `main`/live.
 > **Merging to `main` publishes the static site** wherever GitHub Pages deploys
 > from `main`. Treat the merge as the live client release.
 
-**Client.** No `config.js` change is needed. The cavern, races and voice are peer
-to peer and are on unless switched off. Older v0.6.0 tabs ignore the new messages,
-so ask people to reload.
+**Client.** The v0.7.0 features are opt-in and stay off until enabled in
+`config.js`, so merging alone publishes the code without turning on microphones,
+races or the cavern in live. Enable them first in the test config, then in live
+when approved:
+
+```js
+FEATURES: { CAVERN: true, RACES: true, VOICE: true },
+```
+
+Older v0.6.0 tabs ignore the new messages, so ask people to reload.
 
 **Service.** The client works against the v0.6.0 service. Updating the service adds
 the Cloudflare rate-limit option and stops the needless world-store writes. A
@@ -189,5 +196,6 @@ sign-in through the real test application.
 FEATURES: { CAVERN: true, RACES: true, VOICE: false },
 ```
 
-To undo the whole release, revert the merge commit. No stored data changes format:
-v0.6.0 ignores the new keys in the browser save, and the world store is untouched.
+Or remove the `FEATURES` block to turn all three off. To undo the whole release,
+revert the merge commit. No stored data changes format: v0.6.0 ignores the new
+keys in the browser save, and the world store is untouched.

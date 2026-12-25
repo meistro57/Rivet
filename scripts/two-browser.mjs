@@ -95,7 +95,7 @@ async function login(code) {
 const issuerKey = JSON.stringify(await (await ctx.authFetch("/auth/keys")).json()).match(/"([\w-]{43})"/)[1];
 const testConfig = `export default ${JSON.stringify({
   ENVIRONMENT: "test", TOWN_NAME: "Rivet E2E", FOUNDER: "", APP_ID: "rivet-e2e", MAX_GENERATIONS: 6, INVITE_DAYS: 14, MAX_PLAYERS: 16, TURN_SERVERS: [],
-  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
+  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
   DISCORD_AUTH: { ENABLED: true, AUTH_BASE_URL: ctx.authServer.url, ISSUER: ctx.config.issuer, AUDIENCE: ctx.config.audience, ISSUER_KEY_ID: ctx.config.signingKeyId, ISSUER_PUBLIC_KEY: issuerKey, RETURN_URL: `${ORIGIN}/` },
 })};`;
 const hook = `

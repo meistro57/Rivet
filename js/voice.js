@@ -96,15 +96,18 @@ export class ProximityVoice {
     this.on = false;
     this.talking = false;
     this.#announce();
+    const net = this.net;
     if (this.mic) {
-      this.net?.removeStream(this.mic);
+      net?.removeStream(this.mic);
       this.mic.getTracks().forEach((t) => t.stop());
       this.mic = null;
     }
     for (const p of this.peers.values()) {
       p.linked = false;
+      p.stream = null;
       this.#silence(p);
     }
+    this.net = null;
     this.onChange();
   }
 
@@ -157,10 +160,11 @@ export class ProximityVoice {
   }
 
   receiveStream(id, stream) {
+    if (!this.on || !stream) return;
     const p = this.#peer(id);
     this.#silence(p);
     p.stream = stream;
-    if (this.on) this.#play(p);
+    this.#play(p);
   }
 
   #play(p) {
@@ -199,6 +203,7 @@ export class ProximityVoice {
     // still up, so take our microphone away from them explicitly.
     this.#unlink(id, p);
     this.#silence(p);
+    p.stream = null;
     this.peers.delete(id);
     this.onChange();
   }

@@ -72,6 +72,25 @@ test("the mic is live only while talking, and reaches only people in voice", asy
   assert.equal(track.stopped, true);
 });
 
+test("incoming audio is ignored unless joined and cleared when leaving", async () => {
+  const { voice, net, track } = voiceRig();
+  const first = { id: "s1" };
+  voice.receiveStream("friend", first);
+  assert.equal(voice.peers.size, 0, "not in voice, so incoming audio is ignored");
+  assert.equal(await voice.join(net), null);
+  voice.receive("friend", { on: true });
+  voice.receiveStream("friend", first);
+  assert.equal(voice.peers.get("friend").stream, first);
+  voice.leave();
+  assert.equal(track.stopped, true);
+  assert.equal(voice.net, null);
+  assert.equal(voice.peers.get("friend").stream, null);
+  assert.equal(await voice.join({ ...net, broadcast() {}, addStream() {}, removeStream() {} }), null);
+  voice.receiveStream("friend", { id: "s2" });
+  assert.equal(voice.peers.get("friend").stream.id, "s2");
+  voice.leave();
+});
+
 test("a refused or missing microphone explains itself, and leaving mid-prompt stops it", async () => {
   const { net } = voiceRig();
   for (const [name, text] of [["NotAllowedError", /blocked/], ["NotFoundError", /No microphone/], ["Other", /couldn't be opened/]]) {
@@ -146,6 +165,17 @@ test("if only one side loses the other, they still get back together", async () 
   a.drop("b", null);
   for (let i = 0; i < 4 && a.players.size < 1; i++) await world.tick(11_000);
   assert.deepEqual([a.players.size, b.players.size], [1, 1]);
+});
+
+test("an invalid restart greeting cannot drop an already verified peer", async () => {
+  const { a, b, world } = await pair();
+  world.meet();
+  await settle();
+  const before = a.players.get("b");
+  assert.ok(before);
+  world.now += 6_000;
+  await a.receiveDiscordHello("b", { credential: "not-a-credential" });
+  assert.equal(a.players.get("b"), before);
 });
 
 // ---------- Server ----------

@@ -344,12 +344,10 @@ export class Net {
 
   async receiveDiscordHello(id, d) {
     if (this.pending.has(id) || this.waiting.has(id) || this.blocked(id)) return;
-    if (this.players.has(id)) {
-      // They have lost track of us (their side timed out or slept). Only believe
-      // it well after our last greeting, then start over from scratch.
-      if (this.clock() - (this.helloSent.get(id)?.at ?? 0) < RESTART_AFTER_MS) return;
-      this.drop(id, null);
-    }
+    const existing = this.players.has(id);
+    // They have lost track of us (their side timed out or slept). Only believe
+    // it well after our last greeting, then start over from scratch.
+    if (existing && this.clock() - (this.helloSent.get(id)?.at ?? 0) < RESTART_AFTER_MS) return;
     if (!d || typeof d.credential !== "string") {
       this.block(id, RETRY_INVALID_MS);
       this.send(this.refuse, "invalid", id);
@@ -359,7 +357,12 @@ export class Net {
     try {
       const payload = await this.verifyPinnedCredential(d.credential);
       if (this.room.getPeers && !this.room.getPeers()[id]) return;
-      if (this.players.has(id) || this.pending.has(id) || this.blocked(id)) return;
+      if (this.pending.has(id) || this.blocked(id)) return;
+      if (this.players.has(id)) {
+        // Keep the existing verified session if a restart greeting is invalid or stale.
+        if (this.clock() - (this.helloSent.get(id)?.at ?? 0) < RESTART_AFTER_MS) return;
+        this.drop(id, null);
+      }
       const challengeNonce = randomNonce(24);
       this.pending.set(id, {
         credential: d.credential,

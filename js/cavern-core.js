@@ -247,8 +247,10 @@ export class CavernPuzzle {
     if (!Number.isSafeInteger(m.rev) || m.rev < 0 || m.rev > this.rev + MAX_REV_JUMP) return null;
     if (typeof m.by !== "string" || m.by.length > 128) return null;
     if (!Array.isArray(m.progress) || m.progress.length > this.answer.length) return null;
-    // Progress is only ever a correct opening of the sequence, so check it is one.
-    if (!m.progress.every((n, i) => n === this.answer[i])) return null;
+    // Progress is only ever a dense, correct opening of the sequence, so check it is one.
+    for (let i = 0; i < m.progress.length; i++) {
+      if (!Number.isInteger(m.progress[i]) || m.progress[i] !== this.answer[i]) return null;
+    }
     const complete = m.progress.length === this.answer.length;
     if ((m.open === true) !== complete) return null;
     const note = m.k === "strike" && Number.isInteger(m.note) && m.note >= 0 && m.note < CHIMES.length ? m.note : null;
@@ -271,6 +273,18 @@ export class CavernPuzzle {
   toJSON() {
     return { day: this.day, open: this.open };
   }
+}
+
+/** Merge heart bookkeeping from two tabs without letting a stale tab rewind it. */
+export function mergeHeartProgress(local = {}, stored = {}) {
+  const heartDay =
+    typeof stored?.heartDay === "string" && !(local?.heartDay >= stored.heartDay)
+      ? stored.heartDay
+      : local?.heartDay;
+  return {
+    heartDay: typeof heartDay === "string" ? heartDay : undefined,
+    hearts: Math.max(Number(local?.hearts) || 0, Number(stored?.hearts) || 0),
+  };
 }
 
 /**

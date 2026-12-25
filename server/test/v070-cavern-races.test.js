@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
   ARRIVAL, CAVERN_ORIGIN, CHIMES, CavernPuzzle, GATE_Z, HEART, LADDER, MURALS,
   cavernDay, cavernDistance, cavernHeadroom, cavernInteraction, cavernPhysics,
-  chimeSequence, isUnderground, muralText, plausibleCavernAct, toWorld,
+  chimeSequence, isUnderground, mergeHeartProgress, muralText, plausibleCavernAct, toWorld,
 } from "../../js/cavern-core.js";
 import { COURSES, COUNTDOWN_MS, RaceBoard, RaceRun, RaceWitness, cleanBests, fastestPossibleMs, formatTime, nearStart, validTime } from "../../js/race-core.js";
 import { Player } from "../../js/player.js";
@@ -146,6 +146,8 @@ test("a faked or broken message can't open the gate or wreck the state", () => {
   bad[4] = (bad[4] + 1) % 4;
   for (const m of [null, 5, {}, { ...base, open: true }, { ...base, progress: bad, open: true, rev: 5 }, { ...base, day: "2020-01-01" }, { ...base, rev: 1e9 }, { ...base, rev: -1 }, { ...base, progress: "x" }, { ...base, by: 7 }])
     assert.equal(p.receive(m), null);
+  const sparse = new Array(p.answer.length);
+  assert.equal(p.receive({ ...p.message("sync"), progress: sparse, open: true, rev: 1 }), null);
   assert.equal(p.open, false);
   p.answer.forEach((n) => p.strike(n));
   p.receive({ ...base, rev: 4000, by: "z" });
@@ -292,6 +294,35 @@ test("a watched time outranks a bigger claim nobody saw", () => {
   assert.equal(board.record(id, "liar", "Liar", floor, false), false);
 });
 
+test("race integrity: witnesses reject off-pad starts and padded claimed times", () => {
+  const c = COURSES[0];
+  assert.equal(new RaceWitness().begin(c.id, { ...c.start, x: c.start.x + 4.2 }, 0), false, "started ahead on the pad");
+  assert.equal(new RaceWitness().begin(c.id, { ...c.start, y: c.start.y + 2 }, 0), false, "started above the pad");
+  const list = packets(c, { speed: 7 });
+  const end = list.at(-1)[1];
+  const elapsed = end - COUNTDOWN_MS;
+  const witness = () => {
+    const w = new RaceWitness();
+    w.begin(c.id, c.start, 0);
+    for (const [pos, at] of list) w.see(pos, at);
+    return w;
+  };
+  assert.equal(witness().finish(c.id, elapsed - 2500, end), false, "claimed 2.5 s faster than witnessed");
+  assert.equal(witness().finish(c.id, elapsed - 700, end), true, "small jitter is tolerated");
+});
+
+test("heart progress from another tab is merged forward and never rewound", () => {
+  assert.deepEqual(mergeHeartProgress({ heartDay: "2026-12-25", hearts: 2 }, { heartDay: "2026-12-24", hearts: 9 }), {
+    heartDay: "2026-12-25",
+    hearts: 9,
+  });
+  assert.deepEqual(mergeHeartProgress({ heartDay: "2026-12-24", hearts: 2 }, { heartDay: "2026-12-25", hearts: 1 }), {
+    heartDay: "2026-12-25",
+    hearts: 2,
+  });
+  assert.deepEqual(mergeHeartProgress({}, { hearts: 1 }), { heartDay: undefined, hearts: 1 });
+});
+
 test("cavern rewards: one heart a day, and turning the clock back never pays twice", () => {
   let t = NOON;
   const p = new CavernPuzzle({ now: () => t });
@@ -354,8 +385,10 @@ test("test and live towns have different puzzles, and one's solution won't open 
   assert.ok(same <= 2, "only by coincidence");
 });
 
-test("each new feature can be switched off in config, and is on when unset", () => {
-  assert.equal(featureEnabled({}, "VOICE"), true);
-  assert.equal(featureEnabled(liveConfig, "CAVERN"), true);
+test("each new feature is opt-in and can be switched off independently", () => {
+  assert.equal(featureEnabled({}, "VOICE"), false);
+  assert.equal(featureEnabled(liveConfig, "CAVERN"), false);
+  assert.equal(featureEnabled(testConfig, "CAVERN"), true);
+  assert.equal(featureEnabled({ FEATURES: { VOICE: true } }, "VOICE"), true);
   assert.equal(featureEnabled({ FEATURES: { VOICE: false } }, "VOICE"), false);
 });

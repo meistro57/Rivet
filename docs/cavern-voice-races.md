@@ -1,6 +1,13 @@
 # The Hidden Cavern, races and voice (v0.7.0)
 
 All three run peer to peer. None of them needs the world service or any new server setting.
+They are opt-in and off by default; enable them in `config.js`:
+
+```js
+FEATURES: { CAVERN: true, RACES: true, VOICE: true },
+```
+
+`config.test.example.js` enables all three for the isolated test town.
 
 ## The Hidden Cavern
 
@@ -13,7 +20,7 @@ All three run peer to peer. None of them needs the world service or any new serv
 
 Code: `js/cavern-core.js` (shape, floor, puzzle, no graphics) and `js/cavern.js` (drawing). To change the layout, edit `CAVERN_SHAPES`. The tests walk every room.
 
-While you are underground the town is not drawn at all, using camera layer 1. New town objects added to the scene before `world.useSurfaceLayer()` are covered automatically.
+While you are underground the town is not drawn at all, using camera layer 1. Existing town objects and later construction objects/previews are covered automatically.
 
 ## Races
 

@@ -51,6 +51,7 @@ const SIGNS = [
 export class World {
   constructor(scene, { touch, month = new Date().getMonth() }) {
     this.scene = scene;
+    this.surfaceLayer = null;
     this.physics = new Physics(terrain);
     this.month = month;
     this.winter = this.month === 11 || this.month < 2;
@@ -989,6 +990,7 @@ export class World {
       mesh.position.set(cell.x, CONSTRUCTION_PLOT.baseY + def.h / 2, cell.z);
       mesh.rotation.y = (Number(object.rotation) * Math.PI) / 180;
       mesh.userData.objectId = object.id;
+      if (this.surfaceLayer !== null) mesh.layers.set(this.surfaceLayer);
       this.constructionGroup.add(mesh);
     }
   }
@@ -996,6 +998,7 @@ export class World {
   setConstructionPreview(preview = null) {
     if (!this.constructionPreview) {
       this.constructionPreview = new T.Mesh(this.cubeGeometry, this.previewMaterial);
+      if (this.surfaceLayer !== null) this.constructionPreview.layers.set(this.surfaceLayer);
       this.scene.add(this.constructionPreview);
     }
     if (!preview) {
@@ -1019,6 +1022,7 @@ export class World {
    * the camera is underground. Lights and people stay on layer 0.
    */
   useSurfaceLayer(extra = []) {
+    this.surfaceLayer = 1;
     const lights = new Set([this.sun, this.sun.target, this.hemi]);
     for (const top of [...this.scene.children, ...extra])
       if (!lights.has(top)) top.traverse((o) => o.layers.set(1));

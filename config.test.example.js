@@ -58,7 +58,7 @@ export default {
     ENABLED: true,
   },
 
-  // v0.7.0 peer-to-peer features. All are on unless set to false.
+  // v0.7.0 opt-in peer-to-peer features. Off unless enabled (the test town enables them).
   FEATURES: {
     CAVERN: true,
     RACES: true,
