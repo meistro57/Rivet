@@ -278,6 +278,10 @@ kbd { font: 600 13px Barlow, sans-serif; color: var(--brass); }
 .track-now small { color: var(--ink-2); }
 .range-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 14px; }
 .range-row input[type="range"] { width: 100%; }
+.audio-controls { display: grid; gap: 10px; }
+.audio-controls .range-row { grid-template-columns: 112px minmax(0, 1fr) 42px; }
+.audio-controls input[type="range"] { width: 100%; min-height: 36px; accent-color: var(--enamel); }
+.audio-controls .note { font-size: 14px; }
 .transport { justify-content: space-between; }
 .transport button { flex: 1; }
 .toggles { display: grid; gap: 6px; }
@@ -306,6 +310,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .kiosk-card { padding: 14px 14px 18px; }
   .kiosk-head h2 { font-size: 26px; }
   .track-list li, .issue-list li { flex-wrap: wrap; }
+  .audio-controls .range-row { grid-template-columns: 104px minmax(0, 1fr) 40px; }
 }
 
 /* ---------- Mission 05: shared weather, test plot and world kiosks ---------- */

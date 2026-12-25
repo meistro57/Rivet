@@ -112,9 +112,12 @@ save.look = cleanLook(save.look ?? { coat: Math.floor(Math.random() * COATS.leng
 save.rivets = Array.isArray(save.rivets) ? save.rivets : [];
 save.graphics = cleanQuality(save.graphics);
 save.perf = save.perf === true;
-save.listenVolume = Number.isFinite(Number(save.listenVolume))
-  ? Math.min(1, Math.max(0, Number(save.listenVolume)))
-  : 0.7;
+const loadedAudio = sound.configureAudio(save);
+save.muted = loadedAudio.muted;
+save.masterVolume = loadedAudio.masterVolume;
+save.musicVolume = loadedAudio.musicVolume;
+save.effectsVolume = loadedAudio.effectsVolume;
+save.listenVolume = loadedAudio.musicVolume;
 save.listenConsent = save.listenConsent === true;
 save.sharePlayback = save.sharePlayback !== false;
 save.surpriseOptOut = save.surpriseOptOut === true;
@@ -290,16 +293,19 @@ const music = new StorefrontMusic({
   getSession: () =>
     discordSession ? { ...discordSession, auth: config.DISCORD_AUTH } : null,
   initialSettings: {
-    volume: save.listenVolume,
+    volume: save.musicVolume,
     consent: save.listenConsent,
     shared: save.sharePlayback,
   },
   isMuted: () => sound.muted,
+  externalVolume: true,
   onUpdate: (state) => refreshMusicUI(state),
   onSettingsChange: (settings) => {
+    save.musicVolume = settings.volume;
     save.listenVolume = settings.volume;
     save.listenConsent = settings.consent;
     save.sharePlayback = settings.shared;
+    sound.applyAudioSettings({ musicVolume: settings.volume });
     persist();
   },
 });
@@ -1325,6 +1331,94 @@ function testProfileControls() {
   ];
 }
 
+function audioControls() {
+  const current = sound.getAudioSettings();
+  const volumeControl = (label, value, onChange) => {
+    const valueLabel = el("span", { className: "note" }, `${Math.round(value * 100)}%`);
+    const input = el("input", {
+      type: "range",
+      min: 0,
+      max: 100,
+      step: 1,
+      value: String(Math.round(value * 100)),
+      "aria-label": label,
+    });
+    input.addEventListener("input", () => {
+      const next = Math.max(0, Math.min(1, Number(input.value) / 100));
+      onChange(next);
+      valueLabel.textContent = `${Math.round(next * 100)}%`;
+    });
+    return el("label", { className: "range-row" }, el("span", {}, label), input, valueLabel);
+  };
+  const preview = el(
+    "button",
+    {
+      type: "button",
+      className: "btn quiet small",
+      onclick: async () => {
+        const result = await sound.playPreviewCue();
+        if (result.ok) {
+          toast("Playing test cue through effects and music at current volume.", false, 3000);
+          return;
+        }
+        const message =
+          result.reason === "muted"
+            ? "Sound is muted. Choose On under Sound to preview."
+            : result.reason === "gesture_required"
+              ? "Tap Play test cue again to unlock audio."
+              : "Audio isn't available in this browser.";
+        toast(message, true, 4000);
+      },
+    },
+    "Play test cue",
+  );
+  return el(
+    "fieldset",
+    { className: "audio-controls" },
+    el("legend", {}, "Sound"),
+    el(
+      "div",
+      { className: "choices" },
+      ...[["On", false], ["Off", true]].map(([label, isMuted]) =>
+        el(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": String(sound.muted === isMuted),
+            onclick: () => {
+              sound.setMuted(isMuted);
+              save.muted = isMuted;
+              persist();
+              showPanel("you");
+            },
+          },
+          label,
+        ),
+      ),
+    ),
+    volumeControl("Master volume", current.masterVolume, (value) => {
+      sound.setMasterVolume(value);
+      save.masterVolume = sound.getAudioSettings().masterVolume;
+      persist();
+    }),
+    volumeControl("Music volume", current.musicVolume, (value) => {
+      sound.setMusicVolume(value);
+      music.setVolume(value);
+    }),
+    volumeControl("Effects volume", current.effectsVolume, (value) => {
+      sound.setEffectsVolume(value);
+      save.effectsVolume = sound.getAudioSettings().effectsVolume;
+      persist();
+    }),
+    el("div", { className: "row" }, preview),
+    el(
+      "p",
+      { className: "note" },
+      "Volumes save on this device. Sound Off mutes effects, thunder and shop music; Grommet's Grooves speakers still require listening consent.",
+    ),
+  );
+}
+
 let freshInvite = null;
 const PANELS = {
   changelog() {
@@ -1494,9 +1588,7 @@ const PANELS = {
       avatar.setLook(save.look, allFound());
       net.updateProfile(profile());
     };
-    const soundPicker = el("fieldset", {}, el("legend", {}, "Sound"), el("div", { className: "choices" },
-      ...[['On', false], ['Off', true]].map(([t, m]) =>
-        el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t))));
+    const audioPicker = audioControls();
     const graphicsPicker = el("fieldset", {}, el("legend", {}, "Graphics"),
       el("div", { className: "choices" },
         ...QUALITY_MODES.map((mode) =>
@@ -1539,7 +1631,7 @@ const PANELS = {
     if (discordEnabled()) {
       return [
         ...lookPicker(change),
-        soundPicker,
+        audioPicker,
         graphicsPicker,
         perfPicker,
         flashPicker,
@@ -1557,9 +1649,7 @@ const PANELS = {
     };
     return [
       ...lookPicker(change),
-      el("fieldset", {}, el("legend", {}, "Sound"), el("div", { className: "choices" },
-        ...[["On", false], ["Off", true]].map(([t, m]) =>
-          el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t)))),
+      audioPicker,
       graphicsPicker,
       perfPicker,
       flashPicker,

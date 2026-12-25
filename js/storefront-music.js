@@ -38,6 +38,7 @@ export class StorefrontMusic {
     speakerPosition,
     initialSettings = {},
     isMuted = () => false,
+    externalVolume = false,
     fetchImpl = globalThis.fetch,
     audio: providedAudio = null,
     library: providedLibrary = null,
@@ -56,6 +57,7 @@ export class StorefrontMusic {
       Math.min(1, Number.isFinite(Number(initialSettings.volume)) ? Number(initialSettings.volume) : this.config.defaultVolume),
     );
     this.consent = initialSettings.consent === true;
+    this.externalVolume = externalVolume === true;
     this.shared = initialSettings.shared !== false;
     this.catalog = null;
     this.tracks = new Map();
@@ -97,7 +99,7 @@ export class StorefrontMusic {
         position: speakerPosition ?? { x: -20.6, y: 4.05, z: -38.28 },
         tuning: this.config.tuning,
         allowedOrigins: this.config.mediaOrigins,
-        volume: this.volume,
+        volume: this.externalVolume ? 1 : this.volume,
         isMuted,
         consent: this.consent,
         now,
@@ -228,7 +230,7 @@ export class StorefrontMusic {
 
   setVolume(volume) {
     this.volume = Math.max(0, Math.min(1, Number(volume) || 0));
-    this.audio.setVolume(this.volume);
+    this.audio.setVolume(this.externalVolume ? 1 : this.volume);
     this.#settingsChanged();
     return this.volume;
   }
@@ -428,7 +430,7 @@ export class StorefrontMusic {
     this.audio.update({
       listener,
       distance,
-      volume: this.volume,
+      volume: this.externalVolume ? 1 : this.volume,
       consent: this.consent,
       muted,
     });

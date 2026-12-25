@@ -251,7 +251,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
 | [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
-| [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/football-scoring.js`](js/football-scoring.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, shared scoring, input and sound |
+| [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/football-scoring.js`](js/football-scoring.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js), [`js/audio-mixer.js`](js/audio-mixer.js) | Avatars, football, shared scoring, input, sound effects and audio mixer/volume settings |
 | [`bench/`](bench/) + [`scripts/benchmark.mjs`](scripts/benchmark.mjs) | Fixed-camera rendering benchmark and measured results |
 | [`vendor/`](vendor/) | Bundled dependencies |
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
@@ -261,6 +261,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`docs/grommets-grooves.md`](docs/grommets-grooves.md) + [`docs/rivet-works.md`](docs/rivet-works.md) | Hive music adapter/spatial audio and GitHub Works integration contracts |
 | [`docs/world-state.md`](docs/world-state.md) + [`docs/mission05-playtest.md`](docs/mission05-playtest.md) | Durable store/API contracts, operator CLI, weather/plot/scenario setup and rollback |
 | [`docs/waypoint-map.md`](docs/waypoint-map.md) | Waypoint bearing/HUD behavior, expandable map controls, responsive layouts and verification notes |
+| [`docs/audio-controls.md`](docs/audio-controls.md) | Persistent master/music/effects controls, gain staging, limiter, preview cue and measured/untested cases |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 
