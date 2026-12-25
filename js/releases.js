@@ -2,6 +2,17 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.2.1",
+    date: "2026-12-24",
+    title: "Discord resident live test",
+    changes: [
+      "Enabled Discord sign-in and Rivet-role admission for the live test.",
+      "Pinned the authentication service's public issuer key.",
+      "Legacy invite access is disabled while Discord mode is enabled.",
+      "Test service uses a temporary HTTPS tunnel; live guild verification is underway.",
+    ],
+  },
+  {
     version: "0.2.0",
     date: "2026-12-24",
     title: "Discord foundations",
