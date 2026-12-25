@@ -3,7 +3,7 @@
 // through a PannerNode mounted at the shop speakers with smooth distance gain.
 // Audio is never opened without an explicit gesture and hearing consent.
 
-import { audioContext, unlockAudio } from "./sound.js";
+import { audioContext, musicDestination, unlockAudio } from "./sound.js";
 
 export const SPATIAL_TUNING = Object.freeze({
   nearMetres: 3,
@@ -140,7 +140,7 @@ export class SpatialStorefrontAudio {
     if (!this.gainNode) {
       this.gainNode = ctx.createGain();
       this.gainNode.gain.value = 0;
-      this.gainNode.connect(ctx.destination);
+      this.gainNode.connect(musicDestination(ctx) ?? ctx.destination);
     }
     if (!this.panner) {
       this.panner = ctx.createPanner();

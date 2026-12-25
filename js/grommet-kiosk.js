@@ -161,7 +161,7 @@ export function createGrommetKioskView({ music }) {
     el(
       "label",
       { className: "range-row" },
-      el("span", {}, "Volume"),
+      el("span", {}, "Music volume"),
       volume,
       volumeLabel,
     ),

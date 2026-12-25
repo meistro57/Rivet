@@ -1,25 +1,78 @@
 // filename: js/sound.js
-// A few synthesised sounds. Off until the first click, as browsers require.
+// Synthesised effects and the shared audio mixer. Off until the first gesture.
+
+import { cleanAudioSettings, createAudioMixer, mergeAudioSettings } from "./audio-mixer.js";
 
 let ctx;
-let out;
-export let muted = false;
+let mixer;
+let settings = cleanAudioSettings();
+export let muted = settings.muted;
+
+export function getAudioSettings() {
+  return { ...settings };
+}
+
+export function configureAudio(input = {}) {
+  settings = cleanAudioSettings(input);
+  muted = settings.muted;
+  mixer?.update(settings);
+  return getAudioSettings();
+}
+
+export function applyAudioSettings(patch = {}) {
+  settings = mergeAudioSettings(settings, patch);
+  muted = settings.muted;
+  mixer?.update(settings);
+  return getAudioSettings();
+}
 
 export function startSound(startMuted) {
-  muted = startMuted;
-  if (ctx) return;
-  const C = window.AudioContext ?? window.webkitAudioContext;
+  if (startMuted !== undefined) {
+    settings = mergeAudioSettings(settings, { muted: Boolean(startMuted) });
+    muted = settings.muted;
+  }
+  if (ctx) {
+    mixer?.update(settings);
+    return;
+  }
+  const C = typeof window !== "undefined" ? window.AudioContext ?? window.webkitAudioContext : null;
   if (!C) return;
-  ctx = new C();
-  out = ctx.createGain();
-  out.gain.value = 0.35;
-  out.connect(ctx.destination);
+  try {
+    ctx = new C();
+    mixer = createAudioMixer(ctx, settings);
+  } catch {
+    ctx = undefined;
+    mixer = undefined;
+    return;
+  }
+  if (!mixer) {
+    ctx = undefined;
+    return;
+  }
 }
-export const setMuted = (m) => (muted = m);
+export const setMuted = (m) => applyAudioSettings({ muted: Boolean(m) }).muted;
+export const setMasterVolume = (value) => applyAudioSettings({ masterVolume: value }).masterVolume;
+export const setMusicVolume = (value) => applyAudioSettings({ musicVolume: value }).musicVolume;
+export const setEffectsVolume = (value) => applyAudioSettings({ effectsVolume: value }).effectsVolume;
 
 /** Shared WebAudio context for spatial kiosk audio; created on entry gesture. */
 export function audioContext() {
   return ctx ?? null;
+}
+
+export function musicDestination(forContext) {
+  if (!ctx || forContext !== ctx || !mixer) return null;
+  return mixer.music;
+}
+
+export function effectsDestination(forContext) {
+  if (!ctx || forContext !== ctx || !mixer) return null;
+  return mixer.effects;
+}
+
+export function audioMixerState() {
+  if (!mixer) return null;
+  return { limited: mixer.limited, fallbackHeadroom: mixer.fallbackHeadroom, settings: mixer.settings };
 }
 
 export async function unlockAudio() {
@@ -34,7 +87,8 @@ export async function unlockAudio() {
   return ctx;
 }
 
-function tone(freq, at, length, type = "sine", gain = 0.3, slide = 1) {
+function tone(freq, at, length, type = "sine", gain = 0.3, slide = 1, destination = mixer?.effects) {
+  if (!ctx || !destination) return;
   const o = ctx.createOscillator();
   const g = ctx.createGain();
   o.type = type;
@@ -43,16 +97,16 @@ function tone(freq, at, length, type = "sine", gain = 0.3, slide = 1) {
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(gain, at + 0.012);
   g.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  o.connect(g).connect(out);
+  o.connect(g).connect(destination);
   o.start(at);
   o.stop(at + length + 0.02);
 }
 
 const SOUNDS = {
-  rivet: (t) => [880, 1320, 1760].forEach((f, i) => tone(f, t + i * 0.07, 0.35, "triangle", 0.3)),
-  all: (t) => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, t + i * 0.12, 0.7, "triangle", 0.3)),
-  join: (t) => [494, 740].forEach((f, i) => tone(f, t + i * 0.1, 0.3, "sine", 0.22)),
-  leave: (t) => [587, 392].forEach((f, i) => tone(f, t + i * 0.1, 0.3, "sine", 0.16)),
+  rivet: (t) => [880, 1320, 1760].forEach((f, i) => tone(f, t + i * 0.07, 0.35, "triangle", 0.26)),
+  all: (t) => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, t + i * 0.12, 0.7, "triangle", 0.18)),
+  join: (t) => [494, 740].forEach((f, i) => tone(f, t + i * 0.1, 0.3, "sine", 0.2)),
+  leave: (t) => [587, 392].forEach((f, i) => tone(f, t + i * 0.1, 0.3, "sine", 0.15)),
   say: (t) => tone(660, t, 0.09, "sine", 0.14),
   step: (t) => tone(95 + Math.random() * 30, t, 0.06, "triangle", 0.12, 0.5),
   jump: (t) => tone(210, t, 0.14, "sine", 0.14, 1.7),
@@ -66,7 +120,25 @@ const SOUNDS = {
 };
 
 export function play(name) {
-  if (!ctx || muted) return;
+  if (!ctx || !mixer || muted || settings.masterVolume <= 0 || settings.effectsVolume <= 0) return;
   if (ctx.state === "suspended") ctx.resume();
-  SOUNDS[name](ctx.currentTime);
+  SOUNDS[name]?.(ctx.currentTime);
+}
+
+export async function playPreviewCue() {
+  if (muted) return { ok: false, reason: "muted" };
+  if (!ctx) startSound(settings.muted);
+  if (!ctx || !mixer) return { ok: false, reason: "audio_unavailable" };
+  if (ctx.state === "suspended") {
+    await unlockAudio();
+    if (!ctx || !mixer) return { ok: false, reason: "audio_unavailable" };
+    if (ctx.state !== "running") return { ok: false, reason: "gesture_required" };
+  }
+  if (muted) return { ok: false, reason: "muted" };
+  const t = ctx.currentTime + 0.02;
+  tone(520, t, 0.18, "triangle", 0.16, 1, mixer.effects);
+  tone(780, t + 0.14, 0.22, "triangle", 0.16, 1, mixer.effects);
+  tone(330, t, 0.42, "sine", 0.1, 1, mixer.music);
+  tone(440, t + 0.06, 0.36, "sine", 0.1, 1, mixer.music);
+  return { ok: true };
 }
