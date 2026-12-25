@@ -2,6 +2,17 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.5.1",
+    date: "2026-12-25",
+    title: "Waypoint navigation and expandable town map",
+    changes: [
+      "Replaced the tiny waypoint triangle with a prominent honey-gold outlined arrow, camera-relative bearing and behind-camera guidance, distance/hint text, and a high-contrast Cancel button.",
+      "Added responsive HUD placement that avoids the top HUD, minimap, cards, chat, emotes and touch controls across desktop, portrait and landscape viewports.",
+      "Made the compact minimap open an accessible north-up town map with player heading, labeled POI pins, waypoint selection without teleporting, zoom/pan/pinch/recenter, and input/focus blocking while open.",
+      "Added deterministic bearing, wraparound, behind-target, HUD layout, map bounds, hit-target and renderer regression tests; documented direct-bearing routing and unperformed device checks.",
+    ],
+  },
+  {
     version: "0.5.0",
     date: "2026-12-25",
     title: "Meistro's Circus — test town and storefront kiosks",

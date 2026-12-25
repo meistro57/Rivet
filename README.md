@@ -82,6 +82,7 @@ No package installation or compilation is required. Opening `index.html` directl
 | Jump | Space | Jump |
 | Talk | Enter | Talk |
 | Emote | 1–4 | Emote |
+| Map & waypoints | Click the minimap or focus it + Enter; drag/wheel/+/-/Reset/Center on me | Tap the minimap; drag, pinch or use the map controls |
 
 ## How Rivet fits together
 
@@ -178,6 +179,18 @@ rollback, promotion and playtest checklists are in
 [`docs/rivet-works.md`](docs/rivet-works.md) and
 [`docs/mission04-playtest.md`](docs/mission04-playtest.md).
 
+### Waypoint navigation and expandable map
+
+Version 0.5.1 adds a prominent camera-relative honey-gold waypoint arrow with
+behind-camera guidance, distance/hint text, a high-contrast Cancel button and
+responsive placement that avoids HUD, minimap, cards and touch controls. The
+compact minimap now opens an accessible north-up town map with player heading,
+labeled POI pins, waypoint selection without teleporting, zoom/pan/pinch,
+reset/recenter controls and input/focus blocking while open. Waypoint arrows
+show direct bearing rather than obstacle-aware routing. Behavior, tests and the
+unperformed real-device/benchmark checks are documented in
+[`docs/waypoint-map.md`](docs/waypoint-map.md).
+
 ### Graphics settings and diagnostics
 
 Open **You** in town to choose persisted **Auto**, **Low**, **Medium** or **High** graphics quality and toggle the optional performance diagnostics overlay (FPS, draw calls, triangles, render scale and active preset). Auto adapts resolution within bounded hysteresis and recovers when frames improve; Low lowers shadow-map cost first, while High keeps the full visual detail.
@@ -197,6 +210,8 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/presence.js`](js/presence.js) | Presence heartbeat health, bounded recovery and safe diagnostics |
 | [`js/quality.js`](js/quality.js) | Graphics presets and adaptive resolution governor |
 | [`js/attractions.js`](js/attractions.js) / [`js/kiosk-modal.js`](js/kiosk-modal.js) | Reusable attraction registry, waypoint/PoI logic and accessible modal |
+| [`js/waypoint-guidance.js`](js/waypoint-guidance.js) / [`js/hud-layout.js`](js/hud-layout.js) / [`js/waypoint-hud.js`](js/waypoint-hud.js) | Camera-relative waypoint guidance, responsive HUD placement and HUD controls |
+| [`js/town-map.js`](js/town-map.js) / [`js/town-map-view.js`](js/town-map-view.js) | Compact and expandable town map rendering, zoom/pan/recenter and pin selection |
 | [`js/grommet-kiosk.js`](js/grommet-kiosk.js) / [`js/storefront-music.js`](js/storefront-music.js) / [`js/spatial-audio.js`](js/spatial-audio.js) | Grommet's Grooves UI, shared metadata playback, spatial distance audio |
 | [`js/hive-library.js`](js/hive-library.js) | Authorized Hive catalog client and clearly marked silent fixtures |
 | [`js/works-kiosk.js`](js/works-kiosk.js) / [`js/works-submission.js`](js/works-submission.js) | Rivet Works UI, preview/validation and proof digest helpers |
@@ -213,6 +228,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) + [`docs/discord-bot.md`](docs/discord-bot.md) | Self-hosted Discord authentication, bot gateway, live presence and browser/peer contract |
 | [`docs/deployment-profiles.md`](docs/deployment-profiles.md) + [`docs/mission04-playtest.md`](docs/mission04-playtest.md) | Isolated Experimental Laboratory profile setup, rollback, promotion and playtest checklist |
 | [`docs/grommets-grooves.md`](docs/grommets-grooves.md) + [`docs/rivet-works.md`](docs/rivet-works.md) | Hive music adapter/spatial audio and GitHub Works integration contracts |
+| [`docs/waypoint-map.md`](docs/waypoint-map.md) | Waypoint bearing/HUD behavior, expandable map controls, responsive layouts and verification notes |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 
