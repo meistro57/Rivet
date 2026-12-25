@@ -17,6 +17,21 @@ export const TOKEN_CLEAR_CODES = new Set([
   "invalid_state",
 ]);
 
+/** Keep the tab's player key material on every refreshed/exchanged session. */
+export function attachResidentKey(session, keys) {
+  if (
+    typeof keys?.secret !== "string" ||
+    !keys.secret ||
+    typeof keys?.publicKey !== "string" ||
+    !keys.publicKey
+  ) {
+    const error = new Error("invalid_player_key");
+    error.code = "invalid_player_key";
+    throw error;
+  }
+  return { ...session, secret: keys.secret, publicKey: keys.publicKey };
+}
+
 export function credentialExpired(payload, now = Date.now()) {
   const exp = payload?.exp;
   return !Number.isFinite(exp) || now >= exp * 1000;

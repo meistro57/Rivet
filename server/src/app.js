@@ -649,8 +649,12 @@ export function createAuthService(config, deps = {}) {
     if (!verifyEd25519(payload.pub, message, signature)) {
       throw new AuthError("invalid_proof", 401);
     }
+    // Heartbeats and detailed reads must belong to the active current session:
+    // rotated-out or revoked credentials cannot re-register or inspect presence.
+    // Disconnect stays cleanup-only with an unexpired credential so a tab can
+    // still remove its own presence after a renewal or sign-out race.
     if (
-      purpose === "list" &&
+      (purpose === "heartbeat" || purpose === "list") &&
       !store.hasActiveCredential({
         credentialId: payload.jti,
         residentId: payload.sub,

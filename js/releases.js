@@ -2,6 +2,19 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.4.1",
+    date: "2026-12-24",
+    title: "Presence health and recovery hotfix",
+    changes: [
+      "Fixed the /rivet who discrepancy by preserving browser key material on refreshed Discord sessions so post-renewal presence heartbeats keep signing.",
+      "Added visible own-presence status (connecting, confirmed, retrying, expired) and safe error categories in the Resident panel.",
+      "Added bounded heartbeat retry/backoff, monotonic proofs, visibility/online/renewal recovery, stale-response protection and keepalive disconnect ordering.",
+      "Clarified that the People panel lists direct credential-verified peer connections, separate from server-confirmed presence used by /rivet who.",
+      "Required active current sessions for presence heartbeats and detailed reads so rotated or revoked credentials cannot re-register.",
+      "Added two-resident, outdated-client, multi-tab, background-throttle, renewal/revocation, TTL and recovery regression tests.",
+    ],
+  },
+  {
     version: "0.4.0",
     date: "2026-12-24",
     title: "Rendering optimization and adaptive quality",

@@ -421,8 +421,8 @@ All timestamps in credentials (`iat`, `exp`) are integer Unix seconds. API
 | `POST` | `/auth/challenge` | Body `{ playerPublicKey, purpose: "refresh" \| "revoke" }`; returns `{ challengeId, nonce, purpose, expiresAt }` (single-use, 60 s TTL). |
 | `POST` | `/auth/refresh` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP, re-checks pending membership, guild and Discord role live, rotates refresh token and issues a new short-lived credential plus current `matchmaking` material. Role removal/guild loss/pending membership revokes the session; Discord outage returns 503 without issuing a credential. |
 | `POST` | `/auth/revoke` | Body `{ refreshToken, challengeId, signature }`; verifies fresh PoP and invalidates the refresh session (idempotent for an already-gone session). |
-| `POST` | `/presence/heartbeat` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential and fresh player-key PoP over the presence message, then records live presence for the credential's opaque `sub` under a per-tab `presenceId`. Multiple tabs share one resident with a connection count; expiry is bounded by `PRESENCE_TTL_SECONDS` and credential expiry. |
-| `POST` | `/presence/disconnect` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential and fresh PoP over the disconnect message, rejects proofs older than the active connection's heartbeat, removes only that resident/tab presence and records a bounded replay tombstone. |
+| `POST` | `/presence/heartbeat` | Body `{ credential, presenceId, issuedAt, signature }`; verifies credential, fresh player-key PoP over the presence message, and that the credential is the active current session credential (rotated-out/revoked credentials return `401 invalid_session`), then records live presence for the credential's opaque `sub` under a per-tab `presenceId`. Multiple tabs share one resident with a connection count; expiry is bounded by `PRESENCE_TTL_SECONDS` and credential expiry. |
+| `POST` | `/presence/disconnect` | Body `{ credential, presenceId, issuedAt, signature }`; verifies an unexpired credential and fresh PoP over the disconnect message (cleanup remains allowed after rotation), rejects proofs older than the active connection's heartbeat, removes only that resident/tab presence and records a bounded replay tombstone. |
 | `GET` | `/presence` | Public read-only aggregate `{ ok, count, ttlSeconds }`; never exposes resident names, ids, individual connection counts, timestamps, credentials, Discord ids, tokens or room material. |
 | `POST` | `/presence/list` | Authenticated detailed presence: body `{ credential, issuedAt, signature }` signed over the presence-list message by the credential's bound player key. Returns the detailed summary only when the credential belongs to an active current auth session (revoked, rotated-out and expired sessions are rejected). The Discord bot reads the registry internally. |
 | `POST` | `/discord/interactions` | Discord signed HTTP interaction endpoint (verified with `X-Signature-Ed25519` + `X-Signature-Timestamp` and `DISCORD_PUBLIC_KEY`). Handles PING and guild-scoped `/rivet enter\|who\|profile\|invite`; replies ephemerally. See [`discord-bot.md`](discord-bot.md). |
@@ -616,10 +616,14 @@ Mission 03 suite:
   presence, but does not invalidate already-issued credentials before expiry.
   Browsers re-heartbeat presence after restart.
 - Role revocation is bounded by credential expiry (≤ 5 minutes) and live
-  refresh re-checks, not instant peer eviction or server push. Offline or
+  refresh re-checks, not instant peer eviction or server push. Presence also
+  rejects rotated-out/revoked credential heartbeats, so a revoked browser cannot
+  re-register; existing records expire within `PRESENCE_TTL_SECONDS`. Offline or
   modified peers may retain a valid credential until expiry; P2P IP exposure
   and noncompliant clients remain inherent limitations to document in Mission
-  07.
+  07. Outdated cached clients that never send heartbeats can still connect as
+  peers (peer credential verification) but are intentionally not shown by
+  `/rivet who`; users should reload to pick up presence health and recovery.
 - Discord availability is required at login, exchange and refresh; outages
   fail closed (an exchange ticket consumed during an outage requires a fresh
   login). Access tokens are kept only in memory for role re-checks and are

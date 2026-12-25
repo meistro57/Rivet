@@ -149,7 +149,7 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 
 ### Optional Discord resident mode
 
-A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-scoped `/rivet` bot and authenticated live presence lives in [`server/`](server/). Setup, API and credential-contract documentation is in [`docs/discord-auth.md`](docs/discord-auth.md) and [`docs/discord-bot.md`](docs/discord-bot.md). Discord mode is controlled by `DISCORD_AUTH.ENABLED` in [`config.js`](config.js); standalone founder/invite mode remains available and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. The bot uses signed HTTP interactions with no gateway intents or Administrator permission, answers `/rivet enter`, `who`, `profile` and staff-only `invite`, and reads live presence from authenticated browser heartbeats. No credentials or client-side secrets are required for the static build, and autonomous AI agents are not enabled.
+A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-scoped `/rivet` bot and authenticated live presence lives in [`server/`](server/). Setup, API and credential-contract documentation is in [`docs/discord-auth.md`](docs/discord-auth.md) and [`docs/discord-bot.md`](docs/discord-bot.md). Discord mode is controlled by `DISCORD_AUTH.ENABLED` in [`config.js`](config.js); standalone founder/invite mode remains available and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. The bot uses signed HTTP interactions with no gateway intents or Administrator permission, answers `/rivet enter`, `who`, `profile` and staff-only `invite`, and reads live presence from authenticated browser heartbeats. No credentials or client-side secrets are required for the static build, and autonomous AI agents are not enabled. The Resident panel shows this tab's server-confirmed presence health (connecting, confirmed, retrying or expired), while the People panel lists direct credential-verified peer connections separately from the presence registry used by `/rivet who`.
 
 ### Graphics settings and diagnostics
 
@@ -166,7 +166,8 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/main.js`](js/main.js) | Entry gate, Discord resident flow, live presence heartbeat, panels, chat and game loop |
 | [`js/invite.js`](js/invite.js) | Signed invitations, passes and cancellations |
 | [`js/discord-auth.js`](js/discord-auth.js) | Browser Discord auth client, player keys, credential verification and presence heartbeats |
-| [`js/resident-session.js`](js/resident-session.js) | Local Discord session lifecycle and peer-refusal policy |
+| [`js/resident-session.js`](js/resident-session.js) | Local Discord session lifecycle, key attachment and peer-refusal policy |
+| [`js/presence.js`](js/presence.js) | Presence heartbeat health, bounded recovery and safe diagnostics |
 | [`js/quality.js`](js/quality.js) | Graphics presets and adaptive resolution governor |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |

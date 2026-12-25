@@ -238,7 +238,7 @@ export function parseAuthHash(hash) {
   return null;
 }
 
-async function requestJson(url, { method = "GET", body, fetchImpl = globalThis.fetch, timeoutMs = 8000 } = {}) {
+async function requestJson(url, { method = "GET", body, fetchImpl = globalThis.fetch, timeoutMs = 8000, keepalive = false } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
@@ -252,6 +252,7 @@ async function requestJson(url, { method = "GET", body, fetchImpl = globalThis.f
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
+        ...(keepalive ? { keepalive: true } : {}),
       });
     } catch (error) {
       throw new AuthClientError("service_offline", undefined, { cause: error });
@@ -486,6 +487,7 @@ export async function sendPresenceDisconnect({
   fetchImpl = globalThis.fetch,
   timeoutMs = 4000,
   now = Date.now(),
+  keepalive = typeof window !== "undefined",
 }) {
   if (typeof credential !== "string" || !credential) {
     throw new AuthClientError("invalid_credential");
@@ -507,6 +509,7 @@ export async function sendPresenceDisconnect({
     body: { credential, presenceId, issuedAt, signature },
     fetchImpl,
     timeoutMs,
+    keepalive,
   });
   if (data.ok !== true) throw new AuthClientError("bad_response");
   return data;
