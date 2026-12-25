@@ -29,10 +29,34 @@ const geo = {
   eye: new T.SphereGeometry(0.025, 6, 6),
   scarf: new T.TorusGeometry(0.16, 0.055, 6, 12).rotateX(Math.PI / 2),
 };
-const flat = (color, extra) => new T.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...extra });
-const dark = flat("#2b2f36");
-const trousers = flat("#43505c");
-const gold = flat("#f2b632", { metalness: 0.7, roughness: 0.3 });
+const avatarMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+const goldMat = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.3, flatShading: true });
+const hardHatMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, flatShading: true });
+const COLORS = {
+  dark: new T.Color("#2b2f36"),
+  trousers: new T.Color("#43505c"),
+  gold: new T.Color("#f2b632"),
+  hardHat: new T.Color("#f0a020"),
+};
+
+const placement = (x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) =>
+  new T.Matrix4().compose(
+    new T.Vector3(x, y, z),
+    new T.Quaternion(),
+    new T.Vector3(sx, sy, sz),
+  );
+
+function coloredPart(list, geometry, matrix, color) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+  g.deleteAttribute("uv");
+  g.applyMatrix4(matrix);
+  const c = color instanceof T.Color ? color : new T.Color(color);
+  const n = g.attributes.position.count;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute("color", new T.BufferAttribute(colors, 3));
+  list.push(g);
+}
 
 export class Avatar {
   constructor(name, look, gilded = false) {
@@ -45,6 +69,7 @@ export class Avatar {
     this.emote = 0;
     this.emoteTime = 0;
     this.pose = { lean: 0, drop: 0 };
+    this.geometries = [];
     this.setLook(look, gilded);
     if (name) {
       this.tag = label(name, { size: 40, pad: 14, bg: "rgba(20,28,30,.72)", fg: "#fff8e8" });
@@ -53,20 +78,27 @@ export class Avatar {
     }
   }
 
+  #clearGeometries() {
+    for (const g of this.geometries) g.dispose();
+    this.geometries = [];
+  }
+
   setLook(look, gilded = false) {
     look = cleanLook(look);
     this.body.clear();
-    this.mats?.forEach((m) => m.dispose());
-    const coat = flat(COATS[look.coat]);
-    const skin = flat(SKINS[look.skin]);
-    const trim = flat(new T.Color(COATS[look.coat]).offsetHSL(0, 0, -0.14));
-    this.mats = [coat, skin, trim];
-    const mesh = (g, m, x = 0, y = 0, z = 0, parent = this.body) => {
-      const o = new T.Mesh(g, m);
-      o.position.set(x, y, z);
-      o.castShadow = true;
-      parent.add(o);
-      return o;
+    this.#clearGeometries();
+    const coat = new T.Color(COATS[look.coat]);
+    const skin = new T.Color(SKINS[look.skin]);
+    const trim = new T.Color(COATS[look.coat]).offsetHSL(0, 0, -0.14);
+    const addMesh = (list, material, parent) => {
+      if (!list.length) return null;
+      const merged = T.mergeGeometries(list, false);
+      list.forEach((g) => g.dispose());
+      const mesh = new T.Mesh(merged, material);
+      mesh.castShadow = true;
+      parent.add(mesh);
+      this.geometries.push(merged);
+      return mesh;
     };
     const joint = (x, y) => {
       const j = new T.Group();
@@ -74,35 +106,54 @@ export class Avatar {
       this.body.add(j);
       return j;
     };
-    mesh(geo.torso, coat, 0, 1.02, 0);
-    mesh(geo.scarf, trim, 0, 1.36, 0);
+
+    const bodyParts = [];
+    coloredPart(bodyParts, geo.torso, placement(0, 1.02, 0), coat);
+    coloredPart(bodyParts, geo.scarf, placement(0, 1.36, 0), trim);
+    addMesh(bodyParts, avatarMat, this.body);
+
     const head = (this.head = new T.Group());
     head.position.y = 1.55;
     this.body.add(head);
-    mesh(geo.head, skin, 0, 0, 0, head);
-    for (const x of [-0.075, 0.075]) mesh(geo.eye, dark, x, 0.02, 0.185, head);
+    const headParts = [];
+    coloredPart(headParts, geo.head, placement(), skin);
+    for (const x of [-0.075, 0.075]) {
+      coloredPart(headParts, geo.eye, placement(x, 0.02, 0.185), COLORS.dark);
+    }
+    const hatParts = [];
+    let hatMat = null;
+    if (gilded || look.hat === 2) {
+      hatMat = gilded ? goldMat : hardHatMat;
+      const color = gilded ? COLORS.gold : COLORS.hardHat;
+      coloredPart(hatParts, geo.dome, placement(0, 0.06, 0), color);
+      coloredPart(hatParts, geo.brim, placement(0, 0.07, 0.03), color);
+    } else if (look.hat === 0) {
+      coloredPart(headParts, geo.dome, placement(0, 0.05, 0, 1, 0.75, 1), trim);
+      coloredPart(headParts, geo.peak, placement(0, 0.08, 0.25), trim);
+    } else if (look.hat === 1) {
+      coloredPart(headParts, geo.dome, placement(0, 0.04, 0), trim);
+      coloredPart(headParts, geo.cuff, placement(0, 0.07, 0), coat);
+      coloredPart(headParts, geo.pom, placement(0, 0.29, 0), coat);
+    } else {
+      coloredPart(headParts, geo.dome, placement(0, 0.03, -0.03, 1, 0.85, 1), COLORS.dark);
+    }
+    addMesh(headParts, avatarMat, head);
+    if (hatParts.length) addMesh(hatParts, hatMat, head);
+
     this.arms = [joint(-0.29, 1.28), joint(0.29, 1.28)];
     this.legs = [joint(-0.12, 0.7), joint(0.12, 0.7)];
     for (const a of this.arms) {
-      mesh(geo.arm, coat, 0, 0, 0, a);
-      mesh(geo.hand, skin, 0, 0, 0, a);
+      const parts = [];
+      coloredPart(parts, geo.arm, placement(), coat);
+      coloredPart(parts, geo.hand, placement(), skin);
+      addMesh(parts, avatarMat, a);
     }
     for (const l of this.legs) {
-      mesh(geo.leg, trousers, 0, 0, 0, l);
-      mesh(geo.shoe, dark, 0, 0, 0, l);
+      const parts = [];
+      coloredPart(parts, geo.leg, placement(), COLORS.trousers);
+      coloredPart(parts, geo.shoe, placement(), COLORS.dark);
+      addMesh(parts, avatarMat, l);
     }
-    if (gilded || look.hat === 2) {
-      const m = gilded ? gold : flat("#f0a020", { roughness: 0.4 });
-      mesh(geo.dome, m, 0, 0.06, 0, head);
-      mesh(geo.brim, m, 0, 0.07, 0.03, head);
-    } else if (look.hat === 0) {
-      mesh(geo.dome, trim, 0, 0.05, 0, head).scale.y = 0.75;
-      mesh(geo.peak, trim, 0, 0.08, 0.25, head);
-    } else if (look.hat === 1) {
-      mesh(geo.dome, trim, 0, 0.04, 0, head);
-      mesh(geo.cuff, coat, 0, 0.07, 0, head);
-      mesh(geo.pom, coat, 0, 0.29, 0, head);
-    } else mesh(geo.dome, dark, 0, 0.03, -0.03, head).scale.y = 0.85;
   }
 
   say(text) {
@@ -191,7 +242,7 @@ export class Avatar {
   dispose() {
     this.hush();
     if (this.tag) freeLabel(this.tag);
-    this.mats.forEach((m) => m.dispose());
+    this.#clearGeometries();
     this.root.removeFromParent();
   }
 }

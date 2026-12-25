@@ -1,0 +1,380 @@
+{
+  "suite": "core",
+  "generatedBy": "scripts/benchmark.mjs",
+  "chrome": "google-chrome",
+  "samples": 8,
+  "results": [
+    {
+      "scene": "square",
+      "description": "Town square and big tree",
+      "peers": 1,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 101,
+        "triangles": 178838,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 153864,
+        "culledTriangles": 0,
+        "objects": 197,
+        "meshes": 153,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.588,
+        "median": 0.6,
+        "p95": 1,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "square",
+      "description": "Town square and big tree",
+      "peers": 4,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 142,
+        "triangles": 186892,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 157888,
+        "culledTriangles": 0,
+        "objects": 240,
+        "meshes": 172,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.462,
+        "median": 0.4,
+        "p95": 0.8,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "square",
+      "description": "Town square and big tree",
+      "peers": 16,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 267,
+        "triangles": 210664,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 0,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 1.15,
+        "median": 1,
+        "p95": 1.8,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "street",
+      "description": "Beam Street shop fronts",
+      "peers": 1,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 119,
+        "triangles": 186408,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 153864,
+        "culledTriangles": 0,
+        "objects": 197,
+        "meshes": 153,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.675,
+        "median": 0.5,
+        "p95": 1.6,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "street",
+      "description": "Beam Street shop fronts",
+      "peers": 4,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 160,
+        "triangles": 194462,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 157888,
+        "culledTriangles": 0,
+        "objects": 240,
+        "meshes": 172,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.787,
+        "median": 0.7,
+        "p95": 1.6,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "street",
+      "description": "Beam Street shop fronts",
+      "peers": 16,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 326,
+        "triangles": 225870,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 0,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 1.238,
+        "median": 1.1,
+        "p95": 1.9,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "edge",
+      "description": "East edge looking back across town",
+      "peers": 1,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 163,
+        "triangles": 203764,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 153864,
+        "culledTriangles": 0,
+        "objects": 197,
+        "meshes": 153,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.563,
+        "median": 0.6,
+        "p95": 0.8,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "edge",
+      "description": "East edge looking back across town",
+      "peers": 4,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 192,
+        "triangles": 209090,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 157888,
+        "culledTriangles": 0,
+        "objects": 240,
+        "meshes": 172,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.65,
+        "median": 0.6,
+        "p95": 0.9,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "edge",
+      "description": "East edge looking back across town",
+      "peers": 16,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 314,
+        "triangles": 231198,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 0,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.662,
+        "median": 0.6,
+        "p95": 1,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "overview",
+      "description": "High overview of the whole town",
+      "peers": 1,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 168,
+        "triangles": 199680,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 153864,
+        "culledTriangles": 0,
+        "objects": 197,
+        "meshes": 153,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.563,
+        "median": 0.6,
+        "p95": 0.8,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "overview",
+      "description": "High overview of the whole town",
+      "peers": 4,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 209,
+        "triangles": 207734,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 157888,
+        "culledTriangles": 0,
+        "objects": 240,
+        "meshes": 172,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 0.813,
+        "median": 0.7,
+        "p95": 1.3,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    },
+    {
+      "scene": "overview",
+      "description": "High overview of the whole town",
+      "peers": 16,
+      "device": "custom",
+      "renderer": {
+        "pixelRatio": 1,
+        "width": 1280,
+        "height": 720,
+        "shadows": true,
+        "shadowMapSize": 2048
+      },
+      "render": {
+        "calls": 375,
+        "triangles": 239142,
+        "points": 1600,
+        "lines": 0,
+        "sceneTriangles": 173580,
+        "culledTriangles": 0,
+        "objects": 413,
+        "meshes": 249,
+        "instanced": 4
+      },
+      "timingMs": {
+        "samples": 8,
+        "average": 1.125,
+        "median": 1,
+        "p95": 2.3,
+        "note": "software renderer in headless Chrome; not real GPU FPS"
+      }
+    }
+  ]
+}

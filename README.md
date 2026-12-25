@@ -151,6 +151,12 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 
 A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-scoped `/rivet` bot and authenticated live presence lives in [`server/`](server/). Setup, API and credential-contract documentation is in [`docs/discord-auth.md`](docs/discord-auth.md) and [`docs/discord-bot.md`](docs/discord-bot.md). Discord mode is controlled by `DISCORD_AUTH.ENABLED` in [`config.js`](config.js); standalone founder/invite mode remains available and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. The bot uses signed HTTP interactions with no gateway intents or Administrator permission, answers `/rivet enter`, `who`, `profile` and staff-only `invite`, and reads live presence from authenticated browser heartbeats. No credentials or client-side secrets are required for the static build, and autonomous AI agents are not enabled.
 
+### Graphics settings and diagnostics
+
+Open **You** in town to choose persisted **Auto**, **Low**, **Medium** or **High** graphics quality and toggle the optional performance diagnostics overlay (FPS, draw calls, triangles, render scale and active preset). Auto adapts resolution within bounded hysteresis and recovers when frames improve; Low lowers shadow-map cost first, while High keeps the full visual detail.
+
+A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment-free static files: open `/bench/index.html?scene=square&peers=16` or run `node scripts/benchmark.mjs --suite core` with headless Chrome. Methodology and measured before/after draw calls, triangles and culling are documented in [`docs/benchmarks.md`](docs/benchmarks.md).
+
 ## Project map
 
 | File | Responsibility |
@@ -160,11 +166,14 @@ A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-sc
 | [`js/main.js`](js/main.js) | Entry gate, Discord resident flow, live presence heartbeat, panels, chat and game loop |
 | [`js/invite.js`](js/invite.js) | Signed invitations, passes and cancellations |
 | [`js/discord-auth.js`](js/discord-auth.js) | Browser Discord auth client, player keys, credential verification and presence heartbeats |
+| [`js/resident-session.js`](js/resident-session.js) | Local Discord session lifecycle and peer-refusal policy |
+| [`js/quality.js`](js/quality.js) | Graphics presets and adaptive resolution governor |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
 | [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
 | [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, input and sound |
+| [`bench/`](bench/) + [`scripts/benchmark.mjs`](scripts/benchmark.mjs) | Fixed-camera rendering benchmark and measured results |
 | [`vendor/`](vendor/) | Bundled dependencies |
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
 | [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |

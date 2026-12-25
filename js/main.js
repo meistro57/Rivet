@@ -18,6 +18,14 @@ import {
   credentialExpired,
   residenceFailureReason,
 } from "./resident-session.js";
+import {
+  QUALITY_LABELS,
+  QUALITY_MODES,
+  cleanQuality,
+  createGovernor,
+  presetFor,
+  stepGovernor,
+} from "./quality.js";
 import * as sound from "./sound.js";
 import { foundTown, makeInvite, readInvite, claimInvite, parsePass, checkPass, cleanName, Ledger, b64, unb64 } from "./invite.js";
 import {
@@ -71,6 +79,8 @@ function persist() {
 }
 save.look = cleanLook(save.look ?? { coat: Math.floor(Math.random() * COATS.length), skin: Math.floor(Math.random() * SKINS.length), hat: Math.floor(Math.random() * 3) });
 save.rivets = Array.isArray(save.rivets) ? save.rivets : [];
+save.graphics = cleanQuality(save.graphics);
+save.perf = save.perf === true;
 
 const touch = matchMedia("(pointer: coarse)").matches || !matchMedia("(any-pointer: fine)").matches;
 document.documentElement.classList.toggle("is-touch", touch);
@@ -93,7 +103,15 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-let pixelRatio = Math.min(devicePixelRatio, touch ? 1.6 : 2);
+let qualityMode = cleanQuality(save.graphics);
+let qualityPreset = presetFor(qualityMode, { devicePixelRatio, touch });
+let governor = createGovernor({
+  minPixelRatio: qualityPreset.minPixelRatio,
+  maxPixelRatio: qualityPreset.maxPixelRatio,
+  adaptive: qualityPreset.adaptive,
+  initial: qualityPreset.maxPixelRatio,
+});
+let pixelRatio = governor.pixelRatio;
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(58, 1, 0.1, 600);
@@ -114,6 +132,7 @@ await Promise.race([
 ]).catch(() => {});
 
 const world = new World(scene, { touch });
+world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
 const train = new Train(scene);
 const player = new Player(world.physics, train);
 const ball = new Ball(scene, world.physics, world.pitch);
@@ -138,6 +157,64 @@ const muted = new Set(); // player keys
 
 const allFound = () => save.rivets.length >= RIVETS;
 const profile = () => ({ look: save.look, rivets: save.rivets.length });
+
+// ---------- Graphics quality and diagnostics ----------
+
+const perf = { visible: save.perf, timer: 0, frames: 0, fps: 0 };
+
+function updatePerfStatic() {
+  $("perf-scale").textContent = `${pixelRatio.toFixed(2)}×`;
+  $("perf-preset").textContent = qualityPreset.label;
+}
+
+function applyPerfVisibility() {
+  const box = $("perf");
+  box.hidden = !perf.visible;
+  if (!perf.visible) return;
+  perf.timer = 0;
+  perf.frames = 0;
+  perf.fps = 0;
+  $("perf-fps").textContent = "—";
+  $("perf-calls").textContent = "—";
+  $("perf-tris").textContent = "—";
+  updatePerfStatic();
+}
+
+function updatePerfOverlay(raw) {
+  if (!perf.visible) return;
+  if (Number.isFinite(raw) && raw > 0 && raw < 0.5) {
+    perf.timer += raw;
+    perf.frames += 1;
+  }
+  if (perf.timer >= 0.25) {
+    perf.fps = perf.frames / perf.timer;
+    perf.timer = 0;
+    perf.frames = 0;
+    const info = renderer.info.render;
+    $("perf-fps").textContent = perf.fps.toFixed(0);
+    $("perf-calls").textContent = String(info.calls);
+    $("perf-tris").textContent = info.triangles.toLocaleString();
+    updatePerfStatic();
+  }
+}
+
+function applyQuality(mode) {
+  qualityMode = cleanQuality(mode);
+  save.graphics = qualityMode;
+  persist();
+  qualityPreset = presetFor(qualityMode, { devicePixelRatio, touch });
+  world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
+  governor = createGovernor({
+    minPixelRatio: qualityPreset.minPixelRatio,
+    maxPixelRatio: qualityPreset.maxPixelRatio,
+    adaptive: qualityPreset.adaptive,
+    initial: qualityPreset.maxPixelRatio,
+  });
+  pixelRatio = governor.pixelRatio;
+  resize();
+  renderer.shadowMap.needsUpdate = true;
+  updatePerfStatic();
+}
 
 // ---------- The gate ----------
 
@@ -1135,10 +1212,38 @@ const PANELS = {
     const soundPicker = el("fieldset", {}, el("legend", {}, "Sound"), el("div", { className: "choices" },
       ...[['On', false], ['Off', true]].map(([t, m]) =>
         el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t))));
+    const graphicsPicker = el("fieldset", {}, el("legend", {}, "Graphics"),
+      el("div", { className: "choices" },
+        ...QUALITY_MODES.map((mode) =>
+          el("button", {
+            type: "button",
+            "aria-pressed": String(qualityMode === mode),
+            onclick: () => {
+              applyQuality(mode);
+              showPanel("you");
+            },
+          }, QUALITY_LABELS[mode]))),
+      el("p", { className: "note" }, "Auto adapts resolution and recovers when frames improve. High keeps full detail; Low lowers shadow cost first."));
+    const perfPicker = el("fieldset", {}, el("legend", {}, "Performance diagnostics"),
+      el("div", { className: "choices" },
+        ...[["Off", false], ["On", true]].map(([label, on]) =>
+          el("button", {
+            type: "button",
+            "aria-pressed": String(perf.visible === on),
+            onclick: () => {
+              perf.visible = on;
+              save.perf = on;
+              persist();
+              applyPerfVisibility();
+              showPanel("you");
+            },
+          }, label))));
     if (discordEnabled()) {
       return [
         ...lookPicker(change),
         soundPicker,
+        graphicsPicker,
+        perfPicker,
         el("h3", {}, "Discord resident"),
         el("p", {}, `Signed in as ${myPass ? myPass.name : "resident"}.`),
         el("p", { className: "note" }, "Your browser holds a local resident key bound to your short-lived Discord credential. Access is renewed while you are in town."),
@@ -1154,6 +1259,8 @@ const PANELS = {
       el("fieldset", {}, el("legend", {}, "Sound"), el("div", { className: "choices" },
         ...[["On", false], ["Off", true]].map(([t, m]) =>
           el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t)))),
+      graphicsPicker,
+      perfPicker,
       el("h3", {}, "Your pass"),
       el("p", {}, "Your pass lives in this browser. Copy your pass link to use it on another device, or keep it somewhere safe in case you clear your browser data."),
       el("p", { className: "note" }, "Keep this link private. Whoever opens it becomes you."),
@@ -1317,7 +1424,6 @@ function updateOthers(dt) {
 }
 
 let last = performance.now();
-let slow = 0;
 let mapTimer = 0;
 let stepPhase = 0;
 let wasStopped = train.now.stopped;
@@ -1376,15 +1482,19 @@ function frame(t) {
   last = t;
   tick(Math.min(0.05, Math.max(0.001, raw)));
   renderer.render(scene, camera);
-  // If the device can't keep up, lower the resolution rather than the frame rate.
-  if (inTown && raw < 0.5) {
-    slow = raw > 1 / 38 ? slow + raw : Math.max(0, slow - raw * 2);
-    if (slow > 3 && pixelRatio > 0.8) {
-      pixelRatio = Math.max(0.8, pixelRatio * 0.8);
-      slow = 0;
+  updatePerfOverlay(raw);
+  if (inTown && qualityPreset.adaptive) {
+    stepGovernor(governor, {
+      dtMs: raw * 1000,
+      hidden: document.hidden || document.visibilityState !== "visible",
+    });
+    if (governor.changed) {
+      pixelRatio = governor.pixelRatio;
       resize();
+      updatePerfStatic();
     }
   }
 }
+applyPerfVisibility();
 requestAnimationFrame(frame);
 openGate();

@@ -2,6 +2,19 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.4.0",
+    date: "2026-12-24",
+    title: "Rendering optimization and adaptive quality",
+    changes: [
+      "Batched avatar mesh parts per animated joint while preserving skins, hats, emotes and disposal.",
+      "Instanced Christmas tree lights and merged compatible train car meshes while keeping cars dynamic, lit, shadowed and collidable.",
+      "Chunked static town meshes on a 64m grid for better frustum culling and measured triangle reductions.",
+      "Added persisted Auto, Low, Medium and High graphics presets with lower shadow cost first on Low.",
+      "Replaced the one-way pixel-ratio governor with bounded hysteresis and recovery that ignores hidden tabs, throttling and stable 30fps caps.",
+      "Added an optional diagnostics overlay showing FPS, draw calls, triangles, render scale and active preset, plus a reproducible fixed-camera benchmark harness.",
+    ],
+  },
+  {
     version: "0.3.1",
     date: "2026-12-24",
     title: "Peer refusal and session hotfix",

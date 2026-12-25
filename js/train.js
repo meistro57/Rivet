@@ -127,11 +127,15 @@ function buildCar(index) {
   const cream = mat(0xeadfc4);
   const steel = mat(0x3a4248, { metalness: 0.5 });
   const wood = mat(0x9a6b3f, { metalness: 0 });
+  const lamp = mat(0xffe2a8, { emissive: 0xffc56b, emissiveIntensity: 1.2 });
+  const batches = new Map();
   const add = (w, h, d, x, y, z, m) => {
-    const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), m);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = mesh.receiveShadow = true;
-    g.add(mesh);
+    if (!batches.has(m)) batches.set(m, []);
+    batches.get(m).push(new T.BoxGeometry(w, h, d).translate(x, y, z));
+  };
+  const addAll = (w, h, d, x, y, z, m) => {
+    if (Array.isArray(x)) for (const px of x) add(w, h, d, px, y, z, m);
+    else add(w, h, d, x, y, z, m);
   };
   const L = CAR_LENGTH;
   add(L, 0.12, 3, 0, DECK - 0.06, 0, wood);
@@ -139,18 +143,22 @@ function buildCar(index) {
   // Outer side is closed, the station side is open.
   add(L, 0.95, 0.1, 0, DECK + 0.47, -1.45, green);
   add(L, 0.1, 0.16, 0, DECK + 1, -1.45, cream);
-  for (const x of [-L / 2 + 0.1, L / 2 - 0.1]) {
-    add(0.1, 0.95, 0.9, x, DECK + 0.47, -1.02, green);
-    add(0.1, 0.95, 0.9, x, DECK + 0.47, 1.02, green);
-  }
+  addAll(0.1, 0.95, 0.9, [-L / 2 + 0.1, L / 2 - 0.1], DECK + 0.47, -1.02, green);
+  addAll(0.1, 0.95, 0.9, [-L / 2 + 0.1, L / 2 - 0.1], DECK + 0.47, 1.02, green);
   for (const x of [-L / 2 + 0.1, -L / 6, L / 6, L / 2 - 0.1])
     for (const z of [-1.42, 1.42]) add(0.1, 2.6, 0.1, x, DECK + 1.3, z, cream);
   add(L + 0.3, 0.14, 3.3, 0, DECK + 2.66, 0, green);
   add(L, 0.12, 2, 0, DECK + 2.78, 0, cream);
   add(L - 2.4, 0.08, 0.5, 0, DECK + 0.45, -1.1, wood);
-  for (const x of [-3.6, 0, 3.6]) add(0.08, 0.45, 0.4, x, DECK + 0.22, -1.1, steel);
-  const lamp = mat(0xffe2a8, { emissive: 0xffc56b, emissiveIntensity: 1.2 });
-  for (const x of [-3, 0, 3]) add(0.5, 0.06, 0.3, x, DECK + 2.56, 0, lamp);
+  addAll(0.08, 0.45, 0.4, [-3.6, 0, 3.6], DECK + 0.22, -1.1, steel);
+  addAll(0.5, 0.06, 0.3, [-3, 0, 3], DECK + 2.56, 0, lamp);
   if (index === 0) for (const z of [-0.9, 0.9]) add(0.08, 0.2, 0.3, L / 2 + 0.06, DECK - 0.25, z, lamp);
+  for (const [material, list] of batches) {
+    const merged = T.mergeGeometries(list, false);
+    list.forEach((box) => box.dispose());
+    const mesh = new T.Mesh(merged, material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    g.add(mesh);
+  }
   return g;
 }

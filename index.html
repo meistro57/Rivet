@@ -33,6 +33,13 @@
 
     <canvas id="map" width="240" height="240" aria-label="Map of the town"></canvas>
     <div id="rivets" title="Golden rivets found"><i aria-hidden="true"></i><span></span></div>
+    <div id="perf" hidden aria-label="Performance diagnostics" aria-live="off">
+      <span>FPS <b id="perf-fps">—</b></span>
+      <span>Draws <b id="perf-calls">—</b></span>
+      <span>Tris <b id="perf-tris">—</b></span>
+      <span>Scale <b id="perf-scale">—</b></span>
+      <span>Preset <b id="perf-preset">—</b></span>
+    </div>
     <div id="toasts" role="status"></div>
 
     <section id="talk" aria-label="Chat">
