@@ -34,6 +34,7 @@ export class Net {
     this.renewals = new Map(); // Discord credential renewal challenges
     this.earlyGated = new Map(); // gated messages buffered while a Discord peer finishes auth
     this.refusedBy = new Set();
+    this.refusalNotices = new Map(); // Discord peerId -> last refusal notice time
     this.early = new Map(); // ledgers that arrived before their sender was let in
     this.profile = {};
     this.revalTimer = null;
@@ -130,8 +131,6 @@ export class Net {
     });
     this.refuse.onMessage((d, { peerId }) => {
       // They won't talk to us, so don't list them either.
-      this.refusedBy.add(peerId);
-      this.drop(peerId, null);
       const reason =
         d === "void"
           ? "void"
@@ -140,6 +139,13 @@ export class Net {
             : this.mode === "discord" && typeof d === "string"
               ? d
               : "invalid";
+      this.refusedBy.add(peerId);
+      this.drop(peerId, null);
+      if (this.mode === "discord") {
+        // A remote refusal only ends this connection, never our own residence.
+        this.notifyPeerRefusal(peerId, reason);
+        return;
+      }
       this.on.refused(reason);
     });
     if (this.mode === "discord") {
@@ -181,6 +187,14 @@ export class Net {
       expectedPlayerPublicKey,
       now: this.clock(),
     });
+  }
+
+  notifyPeerRefusal(peerId, reason) {
+    const now = this.clock();
+    const last = this.refusalNotices.get(peerId);
+    if (last !== undefined && now - last < 5000) return;
+    this.refusalNotices.set(peerId, now);
+    this.on.refused?.(reason, peerId);
   }
 
   setProfile(p, d) {

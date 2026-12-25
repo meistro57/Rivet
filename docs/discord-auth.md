@@ -159,6 +159,12 @@ Peer handshake (`js/net.js`, Discord mode):
    whose credential expires are refused and dropped by the periodic revalidation
    (and clients leave town if their own renewal fails), keeping compliant-peer
    eviction within the ≤5-minute credential bound.
+6. A `refuse` message in Discord mode is connection-local: the receiver marks
+   and drops only that sender, clears its pending/renewal handshake state, and
+   rate-limits local notices. It never treats a peer's refusal as authority to
+   clear local credentials, sign out the resident, or expire a trusted session;
+   only verified local expiry and auth-service refresh/revoke outcomes end the
+   local residence.
 
 See [the peer-level contract](#credential-and-proof-of-possession-contract-for-mission-02)
 for exact formats and Mission 03+ integration notes.
@@ -579,7 +585,11 @@ Mission 03 suite:
   independent valid residents, no gameplay data handled or sent before auth,
   forged/expired/wrong-town/key-mismatch/replayed proof rejection, legacy
   invitation greeting rejection, legacy invite mode regression, mixed-mode
-  matchmaking isolation, credential renewal and expired-peer disconnection.
+  matchmaking isolation, credential renewal and expired-peer disconnection,
+  unauthenticated and authenticated refusal isolation with rate limiting,
+  delayed-handshake timeout, one bad peer alongside a valid peer, guarded own
+  credential expiry, and session-policy handling of role removal, revocation
+  and outages while live production config stays enabled.
 - Mission 03 bot/presence tests: signed interaction PING/verification and stale
   timestamps, wrong guild/DM/malformed roles/missing Rivet role, staff-only
   invitations, disabled and constrained role management, truthful empty/live/

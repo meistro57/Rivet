@@ -12,6 +12,12 @@ import { Ball } from "./ball.js";
 import { Input } from "./input.js";
 import { Avatar, COATS, SKINS, HATS, EMOTES, cleanLook } from "./avatar.js";
 import { Net } from "./net.js";
+import {
+  TOKEN_CLEAR_CODES,
+  classifyRefusal,
+  credentialExpired,
+  residenceFailureReason,
+} from "./resident-session.js";
 import * as sound from "./sound.js";
 import { foundTown, makeInvite, readInvite, claimInvite, parsePass, checkPass, cleanName, Ledger, b64, unb64 } from "./invite.js";
 import {
@@ -363,7 +369,7 @@ function showDiscordReturning(error) {
           go.disabled = false;
           go.textContent = label;
           const code = x?.code ?? "service_offline";
-          if (["invalid_session", "reauth_required", "role_required", "guild_required", "membership_pending", "invalid_proof"].includes(code)) {
+          if (TOKEN_CLEAR_CODES.has(code)) {
             clearDiscordToken();
             return showDiscordLogin(code);
           }
@@ -501,15 +507,13 @@ function startDiscordRenewal() {
       await net?.updateCredential(session.credential);
     } catch (error) {
       const code = error?.code ?? "service_offline";
-      const expired = !discordSession || Date.now() >= discordSession.payload.exp * 1000;
-      if (
-        expired ||
-        ["role_required", "guild_required", "membership_pending", "reauth_required", "invalid_session", "invalid_proof"].includes(code)
-      ) {
-        leaveDiscordTown(code);
-      } else {
-        toast(describeAuthError(code), true, 7000);
-      }
+      const reason = residenceFailureReason({
+        code,
+        payload: discordSession?.payload,
+        now: Date.now(),
+      });
+      if (reason) leaveDiscordTown(reason);
+      else toast(describeAuthError(code), true, 7000);
     } finally {
       discordRefreshing = false;
     }
@@ -523,7 +527,7 @@ async function processDiscordGate() {
   if (validateDiscordConfig(config.DISCORD_AUTH)) return showDiscordLogin();
   if (legacyHash) return showDiscordLogin("invite_disabled");
   if (authHash?.error) {
-    if (["role_required", "guild_required", "membership_pending", "reauth_required", "invalid_session"].includes(authHash.error)) {
+    if (TOKEN_CLEAR_CODES.has(authHash.error)) {
       clearDiscordToken();
     }
     return showDiscordLogin(authHash.error);
@@ -536,7 +540,7 @@ async function processDiscordGate() {
       await enter();
     } catch (error) {
       const code = error?.code ?? "service_offline";
-      if (["role_required", "guild_required", "membership_pending", "reauth_required", "invalid_session", "invalid_ticket", "invalid_state", "invalid_proof"].includes(code)) {
+      if (TOKEN_CLEAR_CODES.has(code)) {
         clearDiscordToken();
       }
       return showDiscordLogin(code);
@@ -707,7 +711,7 @@ async function enter() {
   sound.startSound(!!save.muted);
   const discord = discordEnabled() && discordSession;
   if (discord) {
-    if (Date.now() >= discord.payload.exp * 1000) throw new AuthClientError("credential_expired");
+    if (credentialExpired(discord.payload)) throw new AuthClientError("credential_expired");
     myPass = {
       name: discord.resident.displayName,
       player: discord.payload.sub,
@@ -801,18 +805,13 @@ async function enter() {
     },
     ball: (id, d) => ball.receive(d),
     refused(reason) {
-      if (discordEnabled() && ["expired", "invalid", "wrong-town", "void", "used"].includes(reason)) {
-        leaveDiscordTown(reason === "expired" ? "credential_expired" : reason === "wrong-town" ? "wrong_audience" : "invalid_proof");
-        return;
-      }
-      const text = {
-        void: "Your pass was cancelled by someone further up your invite chain. Other players can't see you now.",
-        used: "Someone here says your invite was already used by another person, so they can't let you in. Ask for a new one. If you're moving devices, use your pass link instead.",
-        invalid: "Another player's browser couldn't check your pass. One of you may have an old version of the page, so try reloading.",
-      }[reason];
-      if (refusedOnce.has(reason)) return;
-      refusedOnce.add(reason);
-      toast(text ?? "Your residence couldn't be verified. Sign in with Discord again.", true, 15000);
+      const outcome = classifyRefusal(reason, discordEnabled() ? "discord" : "invite");
+      if (refusedOnce.has(outcome.reason)) return;
+      refusedOnce.add(outcome.reason);
+      toast(outcome.notice, true, outcome.peerLocal ? 8000 : 15000);
+    },
+    expired() {
+      if (discordEnabled() && inTown) leaveDiscordTown("credential_expired");
     },
     error(e) {
       if (e.code === "peer-connect-failed" && !warnedConnect) {
@@ -821,13 +820,13 @@ async function enter() {
       }
     },
   }, discord ? { mode: "discord", discord: discordNet } : undefined);
+  if (discord) {
+    const navInvite = document.querySelector('[data-panel="invite"]');
+    if (navInvite) navInvite.textContent = "Resident";
+    startDiscordRenewal();
+  }
   try {
     await net.start(profile());
-    if (discord) {
-      const navInvite = document.querySelector('[data-panel="invite"]');
-      if (navInvite) navInvite.textContent = "Resident";
-      startDiscordRenewal();
-    }
   } catch (e) {
     console.error(e);
     toast("Couldn't start multiplayer. You can look around, but nobody else will show up until you reload.", true, 12000);
