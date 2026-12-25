@@ -96,6 +96,7 @@ Future roles may include venue hosts, event organisers, repair crews, municipal 
 - **StageMind Theatre**: approved presentation/effects cartridges, stage audio/cues, live audience discussion, screens/draw tools, optional shared presentations. Keep GPU and audio budgets; do not autoplay.
 - [#30](https://github.com/meistro57/Rivet/issues/30): reusable escape-room cartridges: keys, locks, logic gates, triggers, sequences, multiplayer puzzle state, hints, timers, resets and designer. Clockmaker shop, railway mystery, observatory, Hive Lab and Circus Theatre mysteries.
 - Ambient soundscape: train rumble, footsteps by surface, creek, wind, rain, thunder; positional sound sources with master sound controls. Use original/authorized assets.
+- **Surprise scenario director:** authored, reversible scenario cartridges can introduce hidden caverns under basements, lost tunnels, secret doors and mysteries triggered by time/weather/discoveries. Keep twists unannounced within a clearly opt-in surprise-event town; no hidden monitoring or targeting. Persist discovery state, bound changes, test reproducibly and allow director rollback. AI characters see only their scoped in-world observations. Track under #30.
 - Future interiors, recording studio, listening parties, collectable records, venue events, original mini-games, custom scenario/mod kits. Only build interiors when a gameplay purpose justifies the added cost.
 
 ## Architecture direction
