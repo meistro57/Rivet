@@ -4,6 +4,7 @@
 import * as T from "../vendor/three.js";
 import { getRelaySockets } from "../vendor/trystero.js";
 import config from "../config.js";
+import { APP_VERSION, RELEASES } from "./releases.js";
 import { World } from "./world.js";
 import { Train } from "./train.js";
 import { Player } from "./player.js";
@@ -65,6 +66,8 @@ save.rivets = Array.isArray(save.rivets) ? save.rivets : [];
 const touch = matchMedia("(pointer: coarse)").matches || !matchMedia("(any-pointer: fine)").matches;
 document.documentElement.classList.toggle("is-touch", touch);
 document.title = config.TOWN_NAME;
+$("version").textContent = `v${APP_VERSION} · Changelog`;
+$("version").title = `Rivet v${APP_VERSION} — release notes`;
 $("town").textContent = config.TOWN_NAME;
 
 // ---------- The scene ----------
@@ -851,8 +854,11 @@ const input = new Input(canvas, {
 
 let openPanel = null;
 function closePanel() {
+  const wasChangelog = openPanel === "changelog";
   openPanel = null;
   $("panel").hidden = true;
+  $("version").setAttribute("aria-expanded", "false");
+  if (wasChangelog) $("version").focus();
 }
 for (const b of document.querySelectorAll("[data-panel]"))
   b.addEventListener("click", () => (openPanel === b.dataset.panel ? closePanel() : showPanel(b.dataset.panel)));
@@ -860,8 +866,9 @@ $("panel").addEventListener("keydown", (e) => e.key === "Escape" && closePanel()
 
 function showPanel(name) {
   document.exitPointerLock?.();
-  const title = { invite: discordEnabled() ? "Resident" : "Invite", people: "People", you: "You" }[name];
+  const title = { invite: discordEnabled() ? "Resident" : "Invite", people: "People", you: "You", changelog: "Changelog" }[name];
   openPanel = name;
+  $("version").setAttribute("aria-expanded", String(name === "changelog"));
   $("panel").replaceChildren(
     el("div", { className: "top" }, el("h2", {}, title), el("button", { type: "button", className: "btn quiet small", onclick: closePanel }, "Close")),
     ...PANELS[name]().flat().filter(Boolean),
@@ -907,6 +914,17 @@ const shareButton = (text, url) =>
 
 let freshInvite = null;
 const PANELS = {
+  changelog() {
+    return RELEASES.map((release) =>
+      el("section", { className: "release-entry" },
+        el("div", { className: "release-heading" },
+          el("h3", {}, `v${release.version} — ${release.title}`),
+          release.date ? el("time", { dateTime: release.date }, release.date) : null,
+        ),
+        el("ul", { className: "release-changes" }, release.changes.map((change) => el("li", {}, change))),
+      ),
+    );
+  },
   invite() {
     if (discordEnabled()) {
       return [
