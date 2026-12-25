@@ -128,6 +128,7 @@ Each browser checks a new peer's pass before exchanging town data with that peer
 | `MAX_PLAYERS` | 16 | Configured multiplayer limit |
 | `TURN_SERVERS` | Empty | Optional relay servers for difficult networks |
 | `RELAYS` | Empty | Optional custom Nostr matchmaking relays |
+| `DISCORD_AUTH` | Disabled | Optional Discord resident gate (see `docs/discord-auth.md`; off by default) |
 
 See [config.js](config.js) for the settings. Anything written there is public.
 
@@ -142,9 +143,9 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 - **Connectivity:** restrictive networks may require a TURN server. Public matchmaking relays have no guaranteed uptime.
 - **Scale:** every player connects to every other player, so upload bandwidth and device performance limit practical town size.
 
-### Discord authentication service (in progress)
+### Optional Discord resident mode
 
-A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [`server/`](server/) with setup, API and credential-contract documentation in [`docs/discord-auth.md`](docs/discord-auth.md). It is not wired into this static site yet; the live GitHub Pages town continues to use standalone signed invitations, and no credentials or client-side secrets are required for the static build. Once the browser integration lands, a permitted resident will sign in with Discord and only members of the configured guild holding its **Rivet** role will receive short-lived peer-verified town credentials.
+A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [`server/`](server/) with setup, API and credential-contract documentation in [`docs/discord-auth.md`](docs/discord-auth.md). Discord mode is opt-in via `DISCORD_AUTH.ENABLED` in [`config.js`](config.js) and is off by default; standalone founder/invite mode remains the default and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. No credentials or client-side secrets are required for the static build.
 
 ## Project map
 
@@ -152,9 +153,10 @@ A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [
 | --- | --- |
 | [`index.html`](index.html) and [`css/style.css`](css/style.css) | Browser interface and controls |
 | [`config.js`](config.js) | Town settings |
-| [`js/main.js`](js/main.js) | Entry gate, panels, chat and game loop |
+| [`js/main.js`](js/main.js) | Entry gate, Discord resident flow, panels, chat and game loop |
 | [`js/invite.js`](js/invite.js) | Signed invitations, passes and cancellations |
-| [`js/net.js`](js/net.js) | Peer-to-peer networking |
+| [`js/discord-auth.js`](js/discord-auth.js) | Browser Discord auth client, player keys and credential verification |
+| [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
 | [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
@@ -162,7 +164,7 @@ A self-hosted Node service for Discord OAuth and Rivet-role admission lives in [
 | [`vendor/`](vendor/) | Bundled dependencies |
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
 | [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |
-| [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) | Self-hosted Discord authentication service and contract (not yet enabled on Pages) |
+| [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) | Self-hosted Discord authentication service and browser/peer contract |
 
 Third-party libraries include Three.js, Trystero and noble-ed25519. The UI uses Barlow fonts. See [vendor/LICENSES.txt](vendor/LICENSES.txt) for their notices.
 

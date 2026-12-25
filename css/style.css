@@ -58,6 +58,12 @@ textarea { font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; min-height: 
 .btn.quiet { background: #e4d5b1; color: var(--ink); }
 .btn.quiet:hover { background: #d9c89d; }
 .btn.small { min-height: 38px; padding: 7px 13px; font-size: 15px; }
+.btn.discord { background: #5865f2; color: #fff; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.btn.discord:hover { background: #4752c4; }
+.discord-mark { width: 24px; height: 18px; border-radius: 9px; background: #fff; position: relative; flex: none; }
+.discord-mark::before, .discord-mark::after { content: ""; position: absolute; top: 6px; width: 4px; height: 4px; border-radius: 50%; background: #5865f2; }
+.discord-mark::before { left: 6px; }
+.discord-mark::after { right: 6px; }
 .btn:disabled { opacity: .55; cursor: default; }
 .link { border: 0; background: none; padding: 6px 0; color: var(--enamel); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; text-align: left; }
 

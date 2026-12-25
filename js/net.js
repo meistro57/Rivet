@@ -2,49 +2,111 @@
 // Browser-to-browser multiplayer. Public relays only introduce players to each
 // other; after that, everything travels directly between their browsers.
 //
-// Nobody is let in on trust. A new peer has to show a valid pass first, and
-// until it does we ignore what it sends and send it nothing about the town.
+// Nobody is let in on trust. Legacy towns check a signed pass; Discord towns
+// verify a short-lived issuer-signed credential plus a fresh proof of
+// possession of the bound player key before exchanging any town data.
 
 import { joinRoom } from "../vendor/trystero.js";
 import config from "../config.js";
 import { checkPass, signHello, checkHello } from "./invite.js";
+import {
+  peerPopMessage,
+  randomNonce,
+  signPeerPop,
+  verifyCredential,
+  verifyPlayerProof,
+} from "./discord-auth.js";
 
 export class Net {
-  constructor(me, myPass, ledger, handlers) {
+  constructor(me, myPass, ledger, handlers, options = {}) {
     this.me = me;
     this.myPass = myPass;
     this.ledger = ledger;
     this.on = handlers;
-    this.players = new Map(); // peerId -> { pass, look, rivets }
+    this.mode = options.mode ?? "invite";
+    this.discord = options.discord ?? null;
+    this.roomFactory = options.roomFactory ?? joinRoom;
+    this.clock = options.clock ?? Date.now;
+    this.players = new Map(); // peerId -> { pass, look, rivets } or Discord resident record
     this.waiting = new Set(); // peers whose greeting is being checked
+    this.pending = new Map(); // Discord initial handshake state
+    this.earlyChallenges = new Map(); // Discord challenges that arrived before hello
+    this.renewals = new Map(); // Discord credential renewal challenges
+    this.earlyGated = new Map(); // gated messages buffered while a Discord peer finishes auth
     this.refusedBy = new Set();
     this.early = new Map(); // ledgers that arrived before their sender was let in
     this.profile = {};
+    this.revalTimer = null;
+    this.expiryNotified = false;
   }
 
   async start(profile) {
     this.profile = profile;
-    const room = (this.room = joinRoom(
-      {
-        appId: config.APP_ID,
-        password: this.me.room,
-        maxUsers: config.MAX_PLAYERS,
-        maxReceiveBytes: 512 * 1024,
-        ...(config.TURN_SERVERS.length && { turnConfig: config.TURN_SERVERS }),
-        relayConfig: config.RELAYS.length ? { urls: config.RELAYS } : { redundancy: 7 },
-      },
-      "town-" + this.myPass.founder.slice(0, 20),
-    ));
+    let room;
+    if (this.mode === "discord") {
+      const d = this.discord;
+      if (!d?.credential || !d?.secret || !d?.auth) {
+        throw new Error("Discord credentials are not ready");
+      }
+      const mm = d.matchmaking;
+      if (!mm?.appId || !mm?.roomId || !mm?.password) {
+        throw new Error("Discord matchmaking material is missing");
+      }
+      const payload = await this.verifyPinnedCredential(d.credential, d.publicKey);
+      d.payload = payload;
+      this.expiryNotified = false;
+      room = this.roomFactory(
+        {
+          appId: mm.appId,
+          password: mm.password,
+          maxUsers: config.MAX_PLAYERS,
+          maxReceiveBytes: 512 * 1024,
+          ...(config.TURN_SERVERS.length && { turnConfig: config.TURN_SERVERS }),
+          relayConfig: config.RELAYS.length ? { urls: config.RELAYS } : { redundancy: 7 },
+        },
+        mm.roomId,
+      );
+    } else {
+      room = this.roomFactory(
+        {
+          appId: config.APP_ID,
+          password: this.me.room,
+          maxUsers: config.MAX_PLAYERS,
+          maxReceiveBytes: 512 * 1024,
+          ...(config.TURN_SERVERS.length && { turnConfig: config.TURN_SERVERS }),
+          relayConfig: config.RELAYS.length ? { urls: config.RELAYS } : { redundancy: 7 },
+        },
+        "town-" + this.myPass.founder.slice(0, 20),
+      );
+    }
+    this.room = room;
 
     this.selfReady = room.getSelf().then((s) => (this.self = s.peerId));
     this.hello = room.makeAction("hello");
     this.refuse = room.makeAction("refuse");
-    this.ledgerMsg = room.makeAction("ledger");
+    if (this.mode === "discord") {
+      this.challenge = room.makeAction("challenge");
+      this.proof = room.makeAction("proof");
+      this.ready = room.makeAction("ready");
+      this.renew = room.makeAction("renew");
+    } else {
+      this.ledgerMsg = room.makeAction("ledger");
+    }
     const gated = (name, fn) => {
       const action = room.makeAction(name);
       action.onMessage((data, { peerId }) => {
         const p = this.players.get(peerId);
-        if (p) fn(peerId, data, p);
+        if (p) {
+          fn(peerId, data, p);
+          return;
+        }
+        if (this.mode === "discord" && this.pending.has(peerId)) {
+          const queue = this.earlyGated.get(peerId) ?? [];
+          if (queue.length < 32) {
+            queue.push((player) => fn(peerId, data, player));
+            this.earlyGated.set(peerId, queue);
+          }
+        }
       });
       return action;
     };
@@ -62,31 +124,71 @@ export class Net {
       this.on.look(id, p);
     });
 
-    this.hello.onMessage((d, { peerId }) => this.receiveHello(peerId, d));
+    this.hello.onMessage((d, { peerId }) => {
+      if (this.mode === "discord") this.receiveDiscordHello(peerId, d);
+      else this.receiveHello(peerId, d);
+    });
     this.refuse.onMessage((d, { peerId }) => {
       // They won't talk to us, so don't list them either.
       this.refusedBy.add(peerId);
       this.drop(peerId, null);
-      this.on.refused(d === "void" ? "void" : d === "used" ? "used" : "invalid");
+      const reason =
+        d === "void"
+          ? "void"
+          : d === "used"
+            ? "used"
+            : this.mode === "discord" && typeof d === "string"
+              ? d
+              : "invalid";
+      this.on.refused(reason);
     });
-    this.ledgerMsg.onMessage(async (d, { peerId }) => {
-      if (!this.players.has(peerId)) this.early.set(peerId, d);
-      else if (await this.ledger.merge(d)) this.recheck();
-    });
+    if (this.mode === "discord") {
+      this.challenge.onMessage((d, { peerId }) => this.receiveChallenge(peerId, d));
+      this.proof.onMessage((d, { peerId }) => this.receiveProof(peerId, d));
+      this.ready.onMessage((d, { peerId }) => this.receiveReady(peerId, d));
+      this.renew.onMessage((d, { peerId }) => this.receiveRenew(peerId, d));
+    } else {
+      this.ledgerMsg.onMessage(async (d, { peerId }) => {
+        if (!this.players.has(peerId)) this.early.set(peerId, d);
+        else if (await this.ledger.merge(d)) this.recheck();
+      });
+    }
 
     await this.selfReady;
     room.onPeerJoin(async ({ peerId }) => {
-      const sig = await signHello(this.me, this.self, peerId);
-      this.send(this.hello, { pass: this.me.pass, sig, ...this.profile }, peerId);
+      if (this.mode === "discord") {
+        this.send(this.hello, { credential: this.discord.credential }, peerId);
+      } else {
+        const sig = await signHello(this.me, this.self, peerId);
+        this.send(this.hello, { pass: this.me.pass, sig, ...this.profile }, peerId);
+      }
     });
     room.onPeerLeave(({ peerId }) => this.drop(peerId));
     room.onError((e) => this.on.error(e));
+    if (this.mode === "discord") {
+      this.revalTimer = setInterval(() => this.revalidatePeers(), 1000);
+      this.revalTimer?.unref?.();
+    }
+  }
+
+  async verifyPinnedCredential(credential, expectedPlayerPublicKey) {
+    const auth = this.discord.auth;
+    return verifyCredential(credential, {
+      issuer: auth.ISSUER,
+      audience: auth.AUDIENCE,
+      keyId: auth.ISSUER_KEY_ID,
+      publicKey: auth.ISSUER_PUBLIC_KEY,
+      expectedPlayerPublicKey,
+      now: this.clock(),
+    });
   }
 
   setProfile(p, d) {
     p.look = d?.look;
     p.rivets = Math.min(99, Math.max(0, Number(d?.rivets) | 0));
   }
+
+  // ---------- Legacy invite-mode handshake ----------
 
   async receiveHello(id, d) {
     if (this.players.has(id) || this.waiting.has(id) || this.refusedBy.has(id)) return;
@@ -105,7 +207,7 @@ export class Net {
         this.send(this.refuse, reason, id);
         return;
       }
-      if (!this.room.getPeers()[id] || this.refusedBy.has(id)) return; // gone while we were checking
+      if ((this.room.getPeers && !this.room.getPeers()[id]) || this.refusedBy.has(id)) return; // gone while checking
       const p = { pass };
       this.setProfile(p, d);
       this.players.set(id, p);
@@ -121,6 +223,7 @@ export class Net {
 
   /** After the ledger changes, put out anyone whose pass no longer holds. */
   recheck() {
+    if (this.mode !== "invite") return;
     const mine = this.ledger.judge(this.myPass);
     if (mine) return this.on.refused(mine);
     for (const [id, p] of this.players) {
@@ -133,9 +236,293 @@ export class Net {
   }
 
   async void(target) {
+    if (this.mode !== "invite") return;
     await this.ledger.addVoid(this.me, target);
     this.broadcast(this.ledgerMsg, this.ledger.toJSON());
     this.recheck();
+  }
+
+  // ---------- Discord-mode handshake and renewal ----------
+
+  async receiveDiscordHello(id, d) {
+    if (
+      this.players.has(id) ||
+      this.pending.has(id) ||
+      this.waiting.has(id) ||
+      this.refusedBy.has(id)
+    ) {
+      return;
+    }
+    if (!d || typeof d.credential !== "string") {
+      this.refusedBy.add(id);
+      this.send(this.refuse, "invalid", id);
+      return;
+    }
+    this.waiting.add(id);
+    try {
+      const payload = await this.verifyPinnedCredential(d.credential);
+      if (this.room.getPeers && !this.room.getPeers()[id]) return;
+      if (this.players.has(id) || this.pending.has(id) || this.refusedBy.has(id)) return;
+      const challengeNonce = randomNonce(24);
+      this.pending.set(id, {
+        credential: d.credential,
+        payload,
+        challengeNonce,
+        proofSentNonce: null,
+        proofVerified: false,
+        readySent: false,
+        readyReceived: false,
+        profile: null,
+        createdAt: this.clock(),
+      });
+      this.send(this.challenge, { nonce: challengeNonce }, id);
+      const early = this.earlyChallenges.get(id);
+      if (early) {
+        this.earlyChallenges.delete(id);
+        await this.sendInitialProof(id, early.nonce);
+      }
+    } catch (error) {
+      const reason =
+        error?.code === "credential_expired"
+          ? "expired"
+          : ["wrong_audience", "wrong_issuer"].includes(error?.code)
+            ? "wrong-town"
+            : "invalid";
+      this.refusedBy.add(id);
+      this.send(this.refuse, reason, id);
+    } finally {
+      this.waiting.delete(id);
+    }
+  }
+
+  async sendInitialProof(id, nonce) {
+    const pending = this.pending.get(id);
+    if (!pending || typeof nonce !== "string" || nonce.length < 16 || nonce.length > 256) return;
+    if (pending.proofSentNonce === nonce) return;
+    pending.proofSentNonce = nonce;
+    try {
+      const signature = await signPeerPop(
+        this.discord.secret,
+        this.discord.auth.AUDIENCE,
+        this.discord.payload.jti,
+        id,
+        this.self,
+        nonce,
+      );
+      if (!this.pending.has(id)) return;
+      this.send(this.proof, { signature }, id);
+    } catch {
+      this.failPending(id, "invalid");
+    }
+  }
+
+  async receiveChallenge(id, d) {
+    if (!d || typeof d.nonce !== "string" || d.nonce.length < 16 || d.nonce.length > 256) return;
+    if (d.kind === "renew") {
+      if (!this.players.has(id)) return;
+      try {
+        const signature = await signPeerPop(
+          this.discord.secret,
+          this.discord.auth.AUDIENCE,
+          this.discord.payload.jti,
+          id,
+          this.self,
+          d.nonce,
+        );
+        this.send(this.proof, { signature, kind: "renew" }, id);
+      } catch {
+        this.failPending(id, "invalid");
+      }
+      return;
+    }
+    if (!this.pending.has(id)) {
+      if (!this.refusedBy.has(id)) {
+        this.earlyChallenges.set(id, { nonce: d.nonce, at: this.clock() });
+      }
+      return;
+    }
+    await this.sendInitialProof(id, d.nonce);
+  }
+
+  async receiveProof(id, d) {
+    if (!d || typeof d.signature !== "string") return;
+    if (d.kind === "renew") {
+      const renewal = this.renewals.get(id);
+      if (!renewal) return;
+      if (this.clock() >= renewal.expiresAt || this.clock() >= renewal.payload.exp * 1000) {
+        this.renewals.delete(id);
+        this.send(this.refuse, "expired", id);
+        this.drop(id, true, "expired");
+        return;
+      }
+      const message = peerPopMessage(
+        this.discord.auth.AUDIENCE,
+        renewal.payload.jti,
+        this.self,
+        id,
+        renewal.nonce,
+      );
+      if (!(await verifyPlayerProof(renewal.payload.pub, message, d.signature))) {
+        this.renewals.delete(id);
+        this.send(this.refuse, "invalid", id);
+        this.drop(id, true, "invalid");
+        return;
+      }
+      const player = this.players.get(id);
+      this.renewals.delete(id);
+      if (!player) return;
+      player.credential = renewal.credential;
+      player.credentialPayload = renewal.payload;
+      player.expiresAt = renewal.payload.exp * 1000;
+      player.pass.name = renewal.payload.name;
+      player.name = renewal.payload.name;
+      return;
+    }
+
+    const pending = this.pending.get(id);
+    if (!pending || pending.proofVerified) return;
+    if (this.clock() >= pending.payload.exp * 1000) {
+      this.failPending(id, "expired");
+      return;
+    }
+    const message = peerPopMessage(
+      this.discord.auth.AUDIENCE,
+      pending.payload.jti,
+      this.self,
+      id,
+      pending.challengeNonce,
+    );
+    if (!(await verifyPlayerProof(pending.payload.pub, message, d.signature))) {
+      this.failPending(id, "invalid");
+      return;
+    }
+    if (!this.pending.has(id) || this.players.has(id)) return;
+    pending.proofVerified = true;
+    if (!pending.readySent) {
+      pending.readySent = true;
+      this.send(this.ready, { profile: this.profile }, id);
+    }
+    this.maybeActivate(id);
+  }
+
+  receiveReady(id, d) {
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    pending.profile = d?.profile;
+    pending.readyReceived = true;
+    this.maybeActivate(id);
+  }
+
+  maybeActivate(id) {
+    const pending = this.pending.get(id);
+    if (!pending || !pending.proofVerified || !pending.readyReceived || this.players.has(id)) return;
+    if (this.clock() >= pending.payload.exp * 1000) {
+      this.failPending(id, "expired");
+      return;
+    }
+    this.pending.delete(id);
+    this.earlyChallenges.delete(id);
+    const queued = this.earlyGated.get(id) ?? [];
+    this.earlyGated.delete(id);
+    const player = {
+      mode: "discord",
+      credential: pending.credential,
+      credentialPayload: pending.payload,
+      expiresAt: pending.payload.exp * 1000,
+      name: pending.payload.name,
+      residentId: pending.payload.sub,
+      pass: {
+        name: pending.payload.name,
+        player: pending.payload.sub,
+        founder: this.discord.auth.AUDIENCE,
+        generation: config.MAX_GENERATIONS,
+        invitedBy: null,
+        hops: [],
+      },
+    };
+    this.setProfile(player, pending.profile);
+    this.players.set(id, player);
+    this.on.join(id, player);
+    for (const apply of queued) apply(player);
+  }
+
+  failPending(id, reason) {
+    this.pending.delete(id);
+    this.earlyChallenges.delete(id);
+    this.earlyGated.delete(id);
+    this.refusedBy.add(id);
+    this.send(this.refuse, reason, id);
+  }
+
+  async receiveRenew(id, d) {
+    const player = this.players.get(id);
+    if (!player || !d || typeof d.credential !== "string") return;
+    let payload;
+    try {
+      payload = await this.verifyPinnedCredential(d.credential, player.credentialPayload.pub);
+    } catch {
+      this.send(this.refuse, "invalid", id);
+      this.drop(id, true, "invalid");
+      return;
+    }
+    if (
+      payload.sub !== player.credentialPayload.sub ||
+      payload.pub !== player.credentialPayload.pub ||
+      !this.players.has(id)
+    ) {
+      this.send(this.refuse, "invalid", id);
+      this.drop(id, true, "invalid");
+      return;
+    }
+    const nonce = randomNonce(24);
+    this.renewals.set(id, {
+      credential: d.credential,
+      payload,
+      nonce,
+      expiresAt: this.clock() + 10_000,
+    });
+    this.send(this.challenge, { nonce, kind: "renew" }, id);
+  }
+
+  /** Called by the browser after it renews its own credential. */
+  async updateCredential(credential) {
+    if (this.mode !== "discord") return;
+    const payload = await this.verifyPinnedCredential(credential, this.discord.publicKey);
+    if (payload.sub !== this.discord.payload.sub || payload.pub !== this.discord.payload.pub) {
+      throw new Error("Credential identity changed");
+    }
+    this.discord.credential = credential;
+    this.discord.payload = payload;
+    this.expiryNotified = false;
+    if (this.players.size) this.broadcast(this.renew, { credential });
+  }
+
+  /** Drop peers whose credential expired and clean stale handshake state. */
+  revalidatePeers(now = this.clock()) {
+    if (this.mode !== "discord") return;
+    for (const [id, p] of [...this.players]) {
+      if (now >= p.credentialPayload.exp * 1000) {
+        this.send(this.refuse, "expired", id);
+        this.drop(id, true, "expired");
+      }
+    }
+    for (const [id, pending] of [...this.pending]) {
+      if (now - pending.createdAt > 15_000) this.failPending(id, "invalid");
+    }
+    for (const [id, early] of [...this.earlyChallenges]) {
+      if (now - early.at > 15_000) this.earlyChallenges.delete(id);
+    }
+    for (const [id, renewal] of [...this.renewals]) {
+      if (now >= renewal.expiresAt) this.renewals.delete(id);
+    }
+    if (
+      this.discord?.payload &&
+      now >= this.discord.payload.exp * 1000 &&
+      !this.expiryNotified
+    ) {
+      this.expiryNotified = true;
+      this.on.expired?.();
+    }
   }
 
   updateProfile(profile) {
@@ -143,13 +530,17 @@ export class Net {
     this.broadcast(this.look, profile);
   }
 
-  /** `removed`: false if they left, true if their pass was cancelled, null to say nothing. */
-  drop(id, removed = false) {
+  /** `removed`: false if they left, true if their pass/access ended, null to say nothing. */
+  drop(id, removed = false, reason = null) {
     this.early.delete(id);
+    this.pending.delete(id);
+    this.renewals.delete(id);
+    this.earlyChallenges.delete(id);
+    this.earlyGated.delete(id);
     const p = this.players.get(id);
     if (!p) return;
     this.players.delete(id);
-    this.on.leave(id, p, removed);
+    this.on.leave(id, p, removed, reason);
   }
 
   send(action, data, target) {
@@ -159,6 +550,8 @@ export class Net {
     if (this.players.size) this.send(action, data, [...this.players.keys()]);
   }
   leave() {
+    if (this.revalTimer) clearInterval(this.revalTimer);
+    this.revalTimer = null;
     this.room?.leave().catch(() => {});
   }
 }
