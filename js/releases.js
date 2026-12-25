@@ -2,6 +2,18 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.3.1",
+    date: "2026-12-24",
+    title: "Peer refusal and session hotfix",
+    changes: [
+      "Isolated Discord peer refusals to the refusing connection so a remote peer can never sign out a resident or clear local credentials.",
+      "Rate-limited peer refusal notices and cleared pending/renewal state for the refused connection only.",
+      "Wired trusted local credential expiry and refresh/revoke outcomes to the resident session lifecycle.",
+      "Added regression tests for unauthenticated and authenticated refusals, delayed handshakes, one bad peer alongside a valid peer, own credential expiry, role removal, and legacy invite mode.",
+      "Kept live Discord configuration, bot integration, presence heartbeats, and legacy invite semantics intact.",
+    ],
+  },
+  {
     version: "0.3.0",
     date: "2026-12-24",
     title: "Discord bot and live presence",
