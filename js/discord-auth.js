@@ -113,6 +113,37 @@ export function worksSubmitMessage(
   ].join("|");
 }
 
+export function worldMessage(audience, credentialId, issuedAt, action, payloadDigest) {
+  return [
+    PROOF_PREFIX,
+    "world",
+    audience,
+    credentialId,
+    issuedAt,
+    action,
+    payloadDigest,
+  ].join("|");
+}
+
+export function stableWorldStringify(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableWorldStringify(item === undefined ? null : item)).join(",")}]`;
+  }
+  const keys = Object.keys(value)
+    .filter((key) => value[key] !== undefined)
+    .sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableWorldStringify(value[key])}`).join(",")}}`;
+}
+
+export async function worldPayloadDigest(payload = {}) {
+  const bytes = new TextEncoder().encode(stableWorldStringify(payload));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  let binary = "";
+  for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 async function signText(secret, message) {
   try {
     return b64(await signAsync(enc.encode(message), unb64(secret)));
@@ -158,6 +189,9 @@ export const signWorksSubmitProof = (
     secret,
     worksSubmitMessage(audience, credentialId, issuedAt, idempotencyKey, submissionDigest),
   );
+
+export const signWorldProof = (secret, audience, credentialId, issuedAt, action, payloadDigest) =>
+  signText(secret, worldMessage(audience, credentialId, issuedAt, action, payloadDigest));
 
 export async function verifyPlayerProof(publicKey, message, signature) {
   try {
@@ -625,6 +659,41 @@ export async function fetchHiveCatalog({
   return data;
 }
 
+export async function worldRequest({
+  auth,
+  secret,
+  credential,
+  credentialId,
+  action,
+  path = "/world/state",
+  payload = {},
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 6000,
+  now = Date.now(),
+}) {
+  if (typeof credential !== "string" || !credential) throw new AuthClientError("invalid_credential");
+  if (typeof credentialId !== "string" || !credentialId) throw new AuthClientError("invalid_credential");
+  if (typeof action !== "string" || !action) throw new AuthClientError("invalid_action");
+  const issuedAt = Math.trunc(now);
+  const payloadDigest = await worldPayloadDigest(payload ?? {});
+  const signature = await signWorldProof(
+    secret,
+    auth.AUDIENCE,
+    credentialId,
+    issuedAt,
+    action,
+    payloadDigest,
+  );
+  const data = await requestJson(`${authBase(auth)}${path}`, {
+    method: "POST",
+    body: { credential, issuedAt, action, payload: payload ?? {}, signature },
+    fetchImpl,
+    timeoutMs,
+  });
+  if (data.ok !== true) throw new AuthClientError("bad_response");
+  return data;
+}
+
 export async function listWorksIssues({
   auth,
   query = "",
@@ -728,6 +797,21 @@ export function describeAuthError(code) {
       github_rejected: "GitHub rejected the report. Check the fields.",
       invalid_submission: "The report was not valid. Preview it again.",
       invalid_idempotency_key: "The report attempt was invalid. Preview it again.",
+      world_disabled: "Durable town memory is disabled on this deployment.",
+      live_world_mutations_disabled: "Construction and surprise scenarios are disabled on the live profile.",
+      rate_limited_world: "Too many world actions right now. Wait a moment.",
+      cell_occupied: "That plot cell is already occupied.",
+      plot_full: "The test plot has reached its object limit.",
+      scenario_not_active: "The scenario is not active right now.",
+      scenario_not_discovered: "Find and inspect the hidden entrance first.",
+      nothing_to_undo: "There is nothing to undo.",
+      nothing_to_rollback: "There is nothing to roll back.",
+      invalid_look: "That look is not valid.",
+      invalid_rivets: "That collectible progress is not valid.",
+      invalid_journal_text: "Write at least a couple of characters.",
+      invalid_category: "Choose a feedback category.",
+      journal_not_found: "That journal entry was not found.",
+      not_owner: "You can only remove your own placed object.",
     }[code] ?? `Sign-in failed (${code || "unknown error"}). Try again.`
   );
 }

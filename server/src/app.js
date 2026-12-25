@@ -10,6 +10,7 @@ import {
   presenceListMessage,
   refreshMessage,
   revokeMessage,
+  worldMessage,
   worksSubmitMessage,
 } from "./contract.js";
 import {
@@ -36,6 +37,9 @@ import {
   sha256B64url,
 } from "./util.js";
 import { WORKS_LIMITS, WorksService, worksSubmissionDigest } from "./works.js";
+import { worldDigest } from "./world-format.js";
+import { WorldService } from "./world-service.js";
+import { WorldStore } from "./world-store.js";
 
 const JSON_HEADERS = {
   "content-type": "application/json; charset=utf-8",
@@ -59,6 +63,15 @@ const API_ROUTES = new Set([
   "/presence/list",
   "/hive/catalog",
   "/works/issues",
+  "/world/state",
+  "/world/profile",
+  "/world/profile/delete",
+  "/world/journal",
+  "/world/journal/delete",
+  "/world/construction/place",
+  "/world/construction/remove",
+  "/world/construction/undo",
+  "/world/scenario/interact",
 ]);
 const PRESENCE_PROOF_WINDOW_MS = 120_000;
 
@@ -165,11 +178,33 @@ export function createAuthService(config, deps = {}) {
       logger,
     });
 
+  const worldStore =
+    deps.worldStore ??
+    (config.world?.enabled
+      ? new WorldStore({
+          filePath: config.world.filePath,
+          townId: config.audience,
+          deploymentProfile: config.deploymentProfile,
+          clock,
+          logger,
+        })
+      : null);
+  const world =
+    deps.worldService ??
+    new WorldService({
+      config,
+      store: worldStore,
+      clock,
+      logger,
+      presence,
+    });
+
   const cleanupTimer = setInterval(() => {
     store.cleanup();
     limiter.cleanup();
     presence.cleanup();
     works.cleanup();
+    world.prune?.();
   }, 30_000);
   cleanupTimer.unref?.();
 
@@ -744,6 +779,34 @@ export function createAuthService(config, deps = {}) {
     return payload;
   }
 
+  function verifyWorldRequest(body, expectedAction) {
+    if (body.action !== expectedAction) throw new AuthError("invalid_action", 400);
+    if (body.payload !== undefined && !isObject(body.payload)) {
+      throw new AuthError("invalid_payload", 400);
+    }
+    const payloadObject = body.payload ?? {};
+    const digest = worldDigest(payloadObject);
+    const credentialPayload = verifyIntegrationProof(body, (credentialPayload) =>
+      worldMessage(
+        config.audience,
+        credentialPayload.jti,
+        body.issuedAt,
+        expectedAction,
+        digest,
+      ),
+    );
+    return { credentialPayload, payload: payloadObject };
+  }
+
+  async function handleWorld(req, res, action, fn) {
+    enforceRateLimit(req, `world-${action}`);
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    const { credentialPayload, payload } = verifyWorldRequest(body, action);
+    const result = fn(credentialPayload, payload);
+    sendJson(res, 200, result);
+  }
+
   async function handleHiveCatalog(req, res) {
     enforceRateLimit(req, "hive-catalog");
     if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
@@ -975,6 +1038,41 @@ export function createAuthService(config, deps = {}) {
         else if (path === "/presence/list") await handlePresenceList(req, res);
         else if (path === "/hive/catalog") await handleHiveCatalog(req, res);
         else if (path === "/works/issues") await handleWorksSubmit(req, res);
+        else if (path === "/world/state") {
+          await handleWorld(req, res, "state", (credential) => world.publicState(credential.sub));
+        } else if (path === "/world/profile") {
+          await handleWorld(req, res, "profile-update", (credential, payload) =>
+            world.updateProfile(credential.sub, credential.name, payload),
+          );
+        } else if (path === "/world/profile/delete") {
+          await handleWorld(req, res, "profile-delete", (credential, payload) =>
+            world.deleteProfile(credential.sub, payload),
+          );
+        } else if (path === "/world/journal") {
+          await handleWorld(req, res, "journal-add", (credential, payload) =>
+            world.addJournal(credential.sub, payload),
+          );
+        } else if (path === "/world/journal/delete") {
+          await handleWorld(req, res, "journal-delete", (credential, payload) =>
+            world.deleteJournalEntry(credential.sub, payload),
+          );
+        } else if (path === "/world/construction/place") {
+          await handleWorld(req, res, "construction-place", (credential, payload) =>
+            world.placeConstruction(credential.sub, payload),
+          );
+        } else if (path === "/world/construction/remove") {
+          await handleWorld(req, res, "construction-remove", (credential, payload) =>
+            world.removeConstruction(credential.sub, payload),
+          );
+        } else if (path === "/world/construction/undo") {
+          await handleWorld(req, res, "construction-undo", (credential, payload) =>
+            world.undoConstruction(credential.sub, payload),
+          );
+        } else if (path === "/world/scenario/interact") {
+          await handleWorld(req, res, "scenario-interact", (credential, payload) =>
+            world.interactScenario(credential.sub, payload),
+          );
+        }
         return;
       }
       sendJson(res, 404, { error: "not_found" });
@@ -1001,9 +1099,12 @@ export function createAuthService(config, deps = {}) {
     presence,
     hive,
     works,
+    world,
+    worldStore,
     config,
     stop() {
       clearInterval(cleanupTimer);
+      world.stop?.();
     },
   };
 }

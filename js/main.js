@@ -23,6 +23,15 @@ import { KioskModal } from "./kiosk-modal.js";
 import { createGrommetKioskView, createMiniPlayer } from "./grommet-kiosk.js";
 import { StorefrontMusic } from "./storefront-music.js";
 import { createWorksKioskView } from "./works-kiosk.js";
+import { WeatherView, weatherSummary } from "./weather.js";
+import { WorldClient } from "./world-client.js";
+import { CAVERN_HATCH } from "./plot.js";
+import {
+  createCavernView,
+  createTestPlotView,
+  createTownHallView,
+  describeWorldError,
+} from "./world-kiosk.js";
 import { World } from "./world.js";
 import { Train } from "./train.js";
 import { Player } from "./player.js";
@@ -104,6 +113,8 @@ save.listenVolume = Number.isFinite(Number(save.listenVolume))
   : 0.7;
 save.listenConsent = save.listenConsent === true;
 save.sharePlayback = save.sharePlayback !== false;
+save.surpriseOptOut = save.surpriseOptOut === true;
+save.reducedFlash = save.reducedFlash === true;
 
 const deployment = deploymentProfile(config);
 const touch = matchMedia("(pointer: coarse)").matches || !matchMedia("(any-pointer: fine)").matches;
@@ -228,6 +239,32 @@ miniPlayer = createMiniPlayer({
   },
 });
 $("hud").append(miniPlayer.root);
+
+let worldState = null;
+let worldClient = null;
+let activeWorldView = null;
+let activeKioskKind = null;
+let profileApplied = false;
+
+const weatherView = new WeatherView({
+  canvas: $("weather"),
+  flash: $("lightning"),
+  getReducedFlash: () =>
+    save.reducedFlash === true ||
+    (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches),
+  getQuality: () => qualityPreset,
+  getTouch: () => touch,
+  isMuted: () => sound.muted,
+  onThunder: () => sound.play("thunder"),
+});
+
+worldClient = new WorldClient({
+  config,
+  getSession: () =>
+    discordSession ? { ...discordSession, auth: config.DISCORD_AUTH } : null,
+  onState: (state) => handleWorldState(state),
+  onError: () => {},
+});
 
 // ---------- Graphics quality and diagnostics ----------
 
@@ -547,6 +584,8 @@ function showDiscordReturning(error) {
 async function signOutDiscord() {
   await stopPresence();
   music.dispose();
+  worldClient?.dispose();
+  weatherView?.stop();
   const d = save.discord;
   if (d?.refreshToken && d.secret && d.publicKey && !validateDiscordConfig(config.DISCORD_AUTH)) {
     try {
@@ -573,6 +612,15 @@ async function signOutDiscord() {
 function leaveDiscordTown(code) {
   if (kioskModal.isOpen) kioskModal.close("left-town");
   music.dispose();
+  worldClient?.stop();
+  weatherView?.stop();
+  world.setHatchVisible(false);
+  world.setConstructionObjects([]);
+  world.setConstructionPreview(null);
+  activeWorldView?.dispose?.();
+  activeWorldView = null;
+  worldState = null;
+  profileApplied = false;
   void stopPresence();
   clearInterval(discordRenewTimer);
   discordRenewTimer = null;
@@ -642,7 +690,10 @@ async function stopPresence() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && inTown && discordSession) void presence?.wake();
+  if (!document.hidden && inTown && discordSession) {
+    void presence?.wake();
+    void worldClient?.refreshState();
+  }
 });
 addEventListener("online", () => {
   if (inTown && discordSession) void presence?.wake();
@@ -901,10 +952,16 @@ async function enter() {
   input.enabled = true;
   if (discord) startPresence();
   player.spawn();
+  profileApplied = false;
+  worldState = null;
+  weatherView.setWeather(null);
+  world.setConstructionObjects([]);
+  world.setHatchVisible(false);
   refreshMusicUI();
   consumeDestination();
   updatePoiHud();
   void music.prepare().catch(() => {});
+  if (worldClient.enabled) worldClient.start();
   if (deployment.isTest) {
     const problems = testProfileConfigProblems(config);
     if (problems.length) toast(`Test profile needs attention: ${problems.join(" ")}`, true, 12000);
@@ -1011,6 +1068,8 @@ const refusedOnce = new Set();
 let warnedConnect = false;
 addEventListener("pagehide", () => {
   music.dispose();
+  worldClient?.dispose();
+  weatherView?.stop();
   void stopPresence();
   net?.leave();
 });
@@ -1085,8 +1144,7 @@ const input = new Input(canvas, {
       startTalking();
     } else if (/^Digit[1-4]$/.test(e.code)) emote(Number(e.code.at(-1)));
     else if (e.code === "KeyE" && !openPanel && !kioskModal.isOpen) {
-      const attraction = promptAttraction(player.pos);
-      if (attraction) openKiosk(attraction);
+      void handleNearbyInteraction();
     } else if (e.code === "Escape") closePanel();
   },
 });
@@ -1372,12 +1430,26 @@ const PANELS = {
               showPanel("you");
             },
           }, label))));
+    const flashPicker = el("fieldset", {}, el("legend", {}, "Weather flashes"),
+      el("div", { className: "choices" },
+        ...[["Full", false], ["Reduced", true]].map(([label, reduced]) =>
+          el("button", {
+            type: "button",
+            "aria-pressed": String(save.reducedFlash === reduced),
+            onclick: () => {
+              save.reducedFlash = reduced;
+              persist();
+              showPanel("you");
+            },
+          }, label))),
+      el("p", { className: "note" }, "Reduced caps lightning brightness; the system reduced-motion preference is always respected. Sound Off also mutes thunder."));
     if (discordEnabled()) {
       return [
         ...lookPicker(change),
         soundPicker,
         graphicsPicker,
         perfPicker,
+        flashPicker,
         ...testProfileControls(),
         el("h3", {}, "Discord resident"),
         el("p", {}, `Signed in as ${myPass ? myPass.name : "resident"}.`),
@@ -1396,6 +1468,7 @@ const PANELS = {
           el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t)))),
       graphicsPicker,
       perfPicker,
+      flashPicker,
       ...testProfileControls(),
       el("h3", {}, "Your pass"),
       el("p", {}, "Your pass lives in this browser. Copy your pass link to use it on another device, or keep it somewhere safe in case you clear your browser data."),
@@ -1544,6 +1617,85 @@ function renderPlacesList() {
   card.hidden = false;
 }
 
+function scenarioHatchVisible(state) {
+  if (config.WORLD?.ENABLED !== true || save.surpriseOptOut === true) return false;
+  const status = state?.scenario?.status;
+  return Boolean(status && status !== "idle");
+}
+
+function nearHatchActive() {
+  if (!worldState || save.surpriseOptOut === true || config.WORLD?.ENABLED !== true) return false;
+  if (worldState.scenario?.status !== "active") return false;
+  const hatch = worldState.scenario.hatch ?? CAVERN_HATCH;
+  const radius = worldState.scenario.discoveryRadius ?? 2.7;
+  return Math.hypot(hatch.x - player.pos.x, hatch.z - player.pos.z) <= radius;
+}
+
+function applySyncedProfile(profile) {
+  if (!profile || !profile.look) return;
+  const merged = [...new Set([...save.rivets, ...(profile.rivets ?? [])])]
+    .filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS)
+    .sort((a, b) => a - b);
+  save.look = cleanLook(profile.look);
+  save.rivets = merged;
+  persist();
+  for (const rivet of world.rivets) if (save.rivets.includes(rivet.id)) hideRivet(rivet);
+  showRivets();
+  avatar?.setLook(save.look, allFound());
+  net?.updateProfile(profile());
+  toast("Loaded your synced resident profile.", false, 4000);
+}
+
+function handleWorldState(state) {
+  worldState = state;
+  weatherView?.setWeather(state.weather);
+  world.setConstructionObjects(state.construction?.objects ?? []);
+  world.setHatchVisible(scenarioHatchVisible(state));
+  if (!profileApplied) {
+    profileApplied = true;
+    if (state.myProfile?.syncEnabled) applySyncedProfile(state.myProfile);
+  }
+  activeWorldView?.refresh?.(state);
+  updatePoiHud();
+}
+
+async function interactHatch() {
+  if (!worldClient || !worldState || worldState.scenario?.status !== "active") return;
+  if (kioskModal.isOpen) return;
+  document.exitPointerLock?.();
+  try {
+    await worldClient.scenarioInteract({ action: "discover" });
+    openCavern();
+  } catch (error) {
+    toast(describeWorldError(error?.code), true, 5000);
+  }
+}
+
+function openCavern() {
+  if (kioskModal.isOpen) return;
+  const view = createCavernView({ worldClient });
+  activeWorldView = view;
+  activeKioskKind = "cavern";
+  kioskModal.open({
+    title: "Hidden Cavern",
+    content: view.node,
+    onClose: () => closeKiosk(),
+  });
+  view.refresh(worldState ?? worldClient.state);
+  void worldClient.refreshState();
+}
+
+async function handleNearbyInteraction() {
+  if (!inTown || kioskModal.isOpen) return;
+  if (nearHatchActive()) {
+    await interactHatch();
+    return;
+  }
+  if (openPanel) return;
+  const attraction = promptAttraction(player.pos);
+  if (attraction) openKiosk(attraction);
+}
+
 function updatePoiHud() {
   const prompt = $("prompt");
   const waypoint = $("waypoint");
@@ -1553,7 +1705,11 @@ function updatePoiHud() {
     return;
   }
   const near = promptAttraction(player.pos);
-  if (near && !kioskModal.isOpen) {
+  if (nearHatchActive() && !kioskModal.isOpen) {
+    prompt.hidden = false;
+    prompt.textContent = touch ? "Tap to inspect the strange hatch" : "Press E to inspect the strange hatch";
+    prompt.setAttribute("aria-label", "Inspect the strange hatch");
+  } else if (near && !kioskModal.isOpen) {
     prompt.hidden = false;
     prompt.textContent = touch ? `Tap to open ${near.name}` : `Press E to open ${near.name}`;
     prompt.setAttribute("aria-label", `${near.name}: ${near.purpose}`);
@@ -1588,6 +1744,7 @@ function openKiosk(attraction) {
   input.enabled = false;
   $("prompt").hidden = true;
   openKioskId = attraction.id;
+  activeKioskKind = attraction.kind;
   if (attraction.kind === "music") {
     grommetView = createGrommetKioskView({ music });
     grommetView.refresh(music.view());
@@ -1597,6 +1754,38 @@ function openKiosk(attraction) {
       onClose: closeKiosk,
     });
     if (!music.catalog && !music.loading) grommetView.load();
+  } else if (attraction.kind === "community") {
+    const view = createTownHallView({
+      worldClient,
+      getLocalSave: () => save,
+      persist,
+      appVersion: APP_VERSION,
+      onSurpriseOptOutChange: () => {
+        world.setHatchVisible(scenarioHatchVisible(worldState));
+        updatePoiHud();
+      },
+    });
+    activeWorldView = view;
+    kioskModal.open({
+      title: attraction.name,
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
+    view.refresh(worldState ?? worldClient.state);
+    void worldClient.refreshState();
+  } else if (attraction.kind === "plot") {
+    const view = createTestPlotView({
+      worldClient,
+      onPreview: (preview) => world.setConstructionPreview(preview),
+    });
+    activeWorldView = view;
+    kioskModal.open({
+      title: attraction.name,
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
+    view.refresh(worldState ?? worldClient.state);
+    void worldClient.refreshState();
   } else {
     const worksView = createWorksKioskView({
       config,
@@ -1609,10 +1798,11 @@ function openKiosk(attraction) {
         platform: (navigator.userAgentData?.platform || navigator.platform || "unknown").slice(0, 40),
       }),
     });
+    activeWorldView = worksView;
     kioskModal.open({
       title: attraction.name,
       content: worksView.node,
-      onClose: closeKiosk,
+      onClose: () => closeKiosk(),
     });
     void worksView.loadIssues();
   }
@@ -1620,15 +1810,18 @@ function openKiosk(attraction) {
 }
 
 function closeKiosk() {
+  activeWorldView?.dispose?.();
+  activeWorldView = null;
+  activeKioskKind = null;
   openKioskId = null;
   grommetView = null;
+  world.setConstructionPreview(null);
   if (inTown) input.enabled = true;
   updatePoiHud();
 }
 
 $("prompt").addEventListener("click", () => {
-  const attraction = promptAttraction(player.pos);
-  if (attraction) openKiosk(attraction);
+  void handleNearbyInteraction();
 });
 $("places").addEventListener("click", () => {
   if (placesOpen) {
@@ -1920,6 +2113,7 @@ function tick(dt) {
   ball.update(dt);
   updateOthers(dt);
   const { day } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
+  if (inTown) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
     wasStopped = train.now.stopped;

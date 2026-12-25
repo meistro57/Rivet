@@ -76,3 +76,20 @@ export function worksSubmitMessage(
     submissionDigest,
   ].join("|");
 }
+
+/**
+ * Mission 05 durable world action proof. The payload digest is the base64url
+ * SHA-256 of the canonical (sorted-key) JSON payload, binding the proof to the
+ * exact action and mutation fields including idempotency keys.
+ */
+export function worldMessage(audience, credentialId, issuedAt, action, payloadDigest) {
+  return [
+    PROOF_PREFIX,
+    "world",
+    audience,
+    credentialId,
+    issuedAt,
+    action,
+    payloadDigest,
+  ].join("|");
+}
