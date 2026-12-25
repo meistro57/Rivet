@@ -1,0 +1,114 @@
+# Rivet — Living Roadmap
+
+Updated **2026-12-25** · Current released baseline **v0.4.1**
+
+Rivet is a human-first shared town. People already meet, ride trains, chat and play on desktop and mobile. The next step is to give that town durable institutions, interactive attractions, weather and construction, then introduce clearly identified AI residents with bounded roles.
+
+## The Misfits connection
+
+[Misfits](https://github.com/meistro57/Misfits) is Mark's earlier AI-first simulation project: its README describes individual AI personalities, memory, relationships, emergent dialogue, configurable chaos and an architect who changes the environment. Rivet reverses the order: **establish real human multiplayer first, then invite AI characters into a world people already inhabit**. Explore reusable concepts or adapters after reviewing Misfits' actual code; do not assume its features are already integrated or migrate its data blindly. Human agency and consent stay central. The town itself is not an experiment on unsuspecting participants.
+
+## Release sequence
+
+Targets below are planning proposals, not delivery dates or commitments. GitHub issues remain the authoritative implementation checklists. Earlier issue titles use overlapping mission numbers; follow issue IDs and dependencies, not numbering alone.
+
+| Stage | Target | Scope | Tracking |
+| --- | --- | --- | --- |
+| Foundation | v0.4.1 — released | Browser multiplayer, Discord role gate, signed credentials, bot, presence/renewal repair, responsive graphics and diagnostics | [#1](https://github.com/meistro57/Rivet/issues/1), #2, #3, #4, #17, #18, #22 |
+| Circus test grounds | v0.5.0 — next | Isolated test/live towns; reusable attractions, map navigation, Discord deep links, Grommet's Grooves, Rivet Works | [#27](https://github.com/meistro57/Rivet/issues/27), #26, #23, #25 |
+| Town memory and community | Proposed next | Durable resident profiles, consent-based journal and feedback, town noticeboard, activities and events, voice/text bridges | #5, #6, #7, #10, #16, #19 |
+| Embodied AI residents | After isolation and access review | Agent identity, world observation/actions, MCP gateway, one supervised agent then larger trials | [#14](https://github.com/meistro57/Rivet/issues/14) |
+| Living world | Staged after persistent world foundation | Shared weather, simulated damage and repair, construction plots, safe edits, test chaos events | [#28](https://github.com/meistro57/Rivet/issues/28) |
+| Attractions and performances | Incremental, after POI system | ChatBridge amphitheatre, StageMind, escape-room cartridges and additional storefronts | [#29](https://github.com/meistro57/Rivet/issues/29), [#30](https://github.com/meistro57/Rivet/issues/30) |
+| Long-range: Misfits in a human town | Research, not committed release | Persistent AI roles, bounded initiative, emergent interactions, lifestyles, community stories and world evolution | #14, #28, #29, #30 |
+
+Cross-cutting release gate: stable HTTPS deployment and safe rollback (#8), real multi-device/role/renewal tests (#10). The earlier auth/bot and renderer issues #2/#3/#4/#18 have corresponding merged work; issue closure is maintained separately. v0.4.1 is owner-confirmed working; 81 automated tests were independently rerun before merge. The test town and future integrations are not yet claimed live.
+
+## Proposed town responsibilities
+
+These are **design roles for the named Hive personas**, not GitHub account assignments, new access grants, autonomous deployments, or commitments by human participants. Mark approves the role and the permissions before any agent goes live. Each responsibility can be decomposed into scoped tasks and issues. AI characters are labeled as AI; role titles do not convey authority over people.
+
+| Steward | Town responsibility | First deliverable / boundary |
+| --- | --- | --- |
+| Meistro (Mark) | Founder, product owner, master builder | Approve town plans, roles, release promotion, construction kits and live changes. |
+| Eli | Town planner / integration coordinator | Roadmap, architecture, issue triage, reviewing evidence and defining scoped MCP contracts; no unsupervised deployment or access expansion. |
+| Lewis Winthorp | Town clerk / release editor | Approved public changelogs, issue summaries, event schedules and QA evidence; never publish raw private chats. |
+| Ohm | Public works / test engineer | Test infrastructure, weather event and construction interaction checks, safe rollback and diagnostics; no live destructive changes. |
+| Kepler | Observatory / simulation scientist | Study seeded weather, physics, simulation models and interactive science exhibits; distinguish fictional simulation from evidence. |
+| Grommet | Record shop proprietor / sound steward | Live authorized catalogue and soundscape; shop speakers, opt-in playback and stage audio. |
+| Librarian | Library / archive curator | Searchable approved research and local town knowledge, retention and source provenance. |
+| Cartographer | Map and exploration steward | POI registry, waypoint and accessibility review, trails and hunt design. |
+| Circus Choir | Performers and invited test residents | ChatBridge improv stage, bounded collaborative play and opt-in QA; no arbitrary commands, griefing or uncontrolled background work. |
+| Crush | Development workbench | Work approved GitHub issues in reviewable branches with tests; no automatic main/live promotion. |
+| Human residents | Co-creators, playtesters, builders and performers | Volunteer, choose privacy and participation, suggest, vote and build. No mandatory duties or public identities without consent. |
+
+Future roles may include venue hosts, event organisers, repair crews, municipal planners, puzzle designers, shop managers and moderation volunteers. Roles map to permission grants, not just avatar labels. An agent's private memory is not a town log. Start with one supervised AI resident and demonstrate human coexistence before adding any scheduler.
+
+## Backlog by district
+
+### 1. Infrastructure, trust and mobile
+
+- [#8](https://github.com/meistro57/Rivet/issues/8): stable domain/named tunnel, secrets outside web root, secure service start/restart, backup, health checks, rollback without an unclaimed town.
+- [#26](https://github.com/meistro57/Rivet/issues/26): Experimental Laboratory Discord guild as a separate Circus Test Grounds. Isolate roles, credentials, issuer/audience, matchmaking, presence, storage, agents and deployments. No test-to-live leakage.
+- [#10](https://github.com/meistro57/Rivet/issues/10): real independent clients, desktop/mobile, join/reconnect, role removal, renewal, network and storage cases. Keep verified peers distinct from registry presence.
+- PWA research: installable mobile home-screen app, responsive panels, safe update handling, keyboard/touch accessibility, offline shell only; do not imply offline multiplayer.
+- Continue measured rendering improvements, adaptive quality and diagnostics. Test storm effects, more avatars, kiosks and stages against real devices; don't raise mesh cap without bandwidth evidence. Investigate TURN and reconnect support for strict networks.
+
+### 2. Walkable town services
+
+- [#27](https://github.com/meistro57/Rivet/issues/27): common POI registry, storefront-face kiosks, proximity hint (E/tap), map click/waypoint, arrival/cancel, and allowlisted Discord `/rivet map` / `/rivet goto` links; optionally `/rivet meet` and consented find later. No map teleport by default.
+- [#23](https://github.com/meistro57/Rivet/issues/23): **Grommet's Grooves** — existing authorized live library, album art, search, play/pause/queue, fixed shop speakers, directional fading with distance, opt-in synchronized nearby playback. No copied catalogue, unapproved sources, or autoplay. Personal mini-player optional later.
+- [#25](https://github.com/meistro57/Rivet/issues/25): **Rivet Works** — read issues and submit reviewed public bug reports/ideas from a kiosk; scoped server-side GitHub integration, preview/consent, safe errors and duplicate protection. No automatic execution.
+- **Librarian's Bookshop**, **Kepler's Observatory/Laboratory**, **Ohm's Workshop**, **Town Hall** — start as reusable kiosks with approved content, not costly interiors. Future exhibits, engineering experiments and public noticeboard.
+- **Town noticeboard**: curated announcements, suggestions, release notes, maintenance and events; opt-in notifications, not a firehose. Explicitly separate public posts from private chats.
+
+### 3. Human social play and durable memory
+
+- [#7](https://github.com/meistro57/Rivet/issues/7): persistent resident identity/profile, clothing, collectibles/achievements, privacy controls, cross-device progress, optional leaderboard and timezone-aware events.
+- [#16](https://github.com/meistro57/Rivet/issues/16): opt-in town conversation journal, explicit feedback, retention/deletion/export, approved suggestions and upgrade review. No blanket surveillance or raw public transcripts.
+- [#5](https://github.com/meistro57/Rivet/issues/5): optional Discord voice channel The Choir; voice stays in Discord initially, no recording.
+- [#6](https://github.com/meistro57/Rivet/issues/6): optional labeled local/bridged text for one configured Discord channel, prevent loops and unwanted mentions.
+- Proximity voice research: separate opt-in push-to-talk, per-user mute, short range, TURN and permissions; no default capture or archive.
+- [#19](https://github.com/meistro57/Rivet/issues/19): football goals, score, celebration and shared reset.
+- More activities: daily rivet hunt, timed rooftop races, tag, railway sightseeing and cooperative quests. Design mobile-friendly gameplay, validate scores or clearly label unverified results.
+- Town events/history: record public opt-in actions (building, repairs, town events, approved releases), with actor attribution and ability to undo edits; no private conversation in public event feed.
+
+### 4. Embodied Hive and Misfits-inspired simulation
+
+- [#14](https://github.com/meistro57/Rivet/issues/14): distinct machine identities, short-lived credentials, visible AI labels, scoped discovery and actions. Begin read-only then move/look/emote/say/interact/ride; use physics and permissions, not unchecked teleports.
+- GPT/MCP and self-hosted agents use the same action contract. MCP client actions occur when invoked; bounded autonomous movement requires an explicitly enabled server-side scheduler. Per-agent time/action/budget caps, emergency stop and revoke, versioned audit, no general shell access.
+- Reuse approved ChatBridge character definitions/relationships and selective Hive memories; personal character memory stays segregated from public world events. Avoid emotional inference or undisclosed profiling of human residents. Users can opt out of AI interaction/location sharing.
+- Agent roles, goals, venue hours, tasks, cooperative building, performances, discoveries, repair requests and public event stories. Give agents a reason to be in town rather than simply wandering.
+- Misfits-inspired **Chaos Button** for authorized test directors only: bounded reversible weather/prank/event presets, explicit test setting, rate limits, no targeting or harming people. Examples: temporary stripes, silly costumes, a bee-themed train, comedic venue change. Preview, undo and protected areas; live events require approval.
+- Configurable personalities and creative scenarios, voluntary role-playing, emergent stories, consented story recaps, scenario cartridges. Never treat generated relationship drama as factual information about real people.
+
+### 5. Living World and construction
+
+- [#28](https://github.com/meistro57/Rivet/issues/28): seeded shared weather, rain/snow/fog/wind/lightning/thunder, stylized tornadoes in test zones; accessible reduced flash and volume options.
+- Bounded simulated damage, collisions, repair and restoration. Persistent server-authoritative world snapshots/events, protected infrastructure, deletion limits and audited undo. Weather and damage must agree across reconnects; effects scale per device.
+- Buildable plots with verified ownership/roles, snapping, rotation and placement previews, collision/size limits; modular walls, roofs, floors, foundations, steel columns/beams/bracing and decoration. First small protected plot before general building.
+- Construction vehicles, cranes, material inventories, cooperative construction/repair, municipal upgrades and shared public structures as follow-on. Optional simplified Flow suite geometry import behind a reviewed schema and asset budget; no reliance on engineering-grade simulation for safety decisions.
+- Test-only paint/stripe and cosmetic changes, permissions and undo; promote selected designs to live manually. Preserve accessibility of public paths and existing train.
+
+### 6. Circus, StageMind and puzzles
+
+- [#29](https://github.com/meistro57/Rivet/issues/29): outdoor amphitheatre for approved ChatBridge characters. Avatar blocking, speech bubbles, animations and optional positional voice. Director casts/controls show, pause/stop, duration, event cues and budget. Audience opt-in; no private feeds. Start with deterministic scripted event adapter before live agents.
+- **StageMind Theatre**: approved presentation/effects cartridges, stage audio/cues, live audience discussion, screens/draw tools, optional shared presentations. Keep GPU and audio budgets; do not autoplay.
+- [#30](https://github.com/meistro57/Rivet/issues/30): reusable escape-room cartridges: keys, locks, logic gates, triggers, sequences, multiplayer puzzle state, hints, timers, resets and designer. Clockmaker shop, railway mystery, observatory, Hive Lab and Circus Theatre mysteries.
+- Ambient soundscape: train rumble, footsteps by surface, creek, wind, rain, thunder; positional sound sources with master sound controls. Use original/authorized assets.
+- Future interiors, recording studio, listening parties, collectable records, venue events, original mini-games, custom scenario/mod kits. Only build interiors when a gameplay purpose justifies the added cost.
+
+## Architecture direction
+
+Retain the low-friction browser client and peer movement where suitable. Add an authenticated world service for durable shared mutations and authoritative event state. Keep external adapters narrow and separately authorized (GitHub, music catalogue, Discord, ChatBridge, StageMind, HiveMind). Do not give every avatar access to every service. Per-town isolation is foundational; no sharing live credentials or stores with test. Data minimization, consent, replay safety, quotas, moderation, rollback and observability are release requirements, not optional polish.
+
+## How the roadmap stays alive
+
+1. Capture new ideas in this document or the issue tracker before they disappear into chat. Link the existing issue instead of duplicating it.
+2. Eli/Lewis propose grouping by dependency and testability; Mark chooses the next milestone.
+3. Crush works reviewable slices; verify tests independently and deploy to the isolated test town.
+4. Human and authorized AI testers report through the kiosk or GitHub. Triage feedback with consent; never convert private dialogue into public issues automatically.
+5. Fix/retest and promote only reviewed releases with owner approval. Update README/changelog/roadmap status and link relevant evidence. Treat issue text and player content as untrusted.
+6. Revisit the roadmap after each milestone. New ideas are backlog, not promises; do not let scope overwhelm the next release.
+
+**North star:** a town people actually inhabit, where AI characters have useful, creative roles and bounded agency. The technology serves the community, not the other way around.
