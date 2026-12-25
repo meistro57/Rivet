@@ -79,6 +79,14 @@ export function peerPopMessage(audience, credentialId, verifierPeerId, proverPee
   return [PROOF_PREFIX, "pop", audience, credentialId, verifierPeerId, proverPeerId, nonce].join("|");
 }
 
+export function presenceHeartbeatMessage(audience, credentialId, presenceId, issuedAt) {
+  return [PROOF_PREFIX, "presence", audience, credentialId, presenceId, issuedAt].join("|");
+}
+
+export function presenceDisconnectMessage(audience, credentialId, presenceId, issuedAt) {
+  return [PROOF_PREFIX, "presence-disconnect", audience, credentialId, presenceId, issuedAt].join("|");
+}
+
 async function signText(secret, message) {
   try {
     return b64(await signAsync(enc.encode(message), unb64(secret)));
@@ -98,6 +106,13 @@ export const signRevokeProof = (secret, audience, challengeId, nonce, refreshTok
 
 export const signPeerPop = (secret, audience, credentialId, verifierPeerId, proverPeerId, nonce) =>
   signText(secret, peerPopMessage(audience, credentialId, verifierPeerId, proverPeerId, nonce));
+
+
+export const signPresenceHeartbeat = (secret, audience, credentialId, presenceId, issuedAt) =>
+  signText(secret, presenceHeartbeatMessage(audience, credentialId, presenceId, issuedAt));
+
+export const signPresenceDisconnect = (secret, audience, credentialId, presenceId, issuedAt) =>
+  signText(secret, presenceDisconnectMessage(audience, credentialId, presenceId, issuedAt));
 
 export async function verifyPlayerProof(publicKey, message, signature) {
   try {
@@ -412,6 +427,82 @@ export async function revokeSession({
     fetchImpl,
     timeoutMs,
   });
+}
+
+function validPresenceId(presenceId) {
+  return typeof presenceId === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(presenceId);
+}
+
+export async function sendPresenceHeartbeat({
+  auth,
+  secret,
+  credential,
+  credentialId,
+  presenceId,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 4000,
+  now = Date.now(),
+}) {
+  if (typeof credential !== "string" || !credential) {
+    throw new AuthClientError("invalid_credential");
+  }
+  if (typeof credentialId !== "string" || !credentialId) {
+    throw new AuthClientError("invalid_credential");
+  }
+  if (!validPresenceId(presenceId)) throw new AuthClientError("invalid_presence_id");
+  const issuedAt = Math.trunc(now);
+  const signature = await signPresenceHeartbeat(
+    secret,
+    auth.AUDIENCE,
+    credentialId,
+    presenceId,
+    issuedAt,
+  );
+  const data = await requestJson(`${authBase(auth)}/presence/heartbeat`, {
+    method: "POST",
+    body: { credential, presenceId, issuedAt, signature },
+    fetchImpl,
+    timeoutMs,
+  });
+  if (data.ok !== true || typeof data.expiresAt !== "string") {
+    throw new AuthClientError("bad_response");
+  }
+  return data;
+}
+
+export async function sendPresenceDisconnect({
+  auth,
+  secret,
+  credential,
+  credentialId,
+  presenceId,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 4000,
+  now = Date.now(),
+}) {
+  if (typeof credential !== "string" || !credential) {
+    throw new AuthClientError("invalid_credential");
+  }
+  if (typeof credentialId !== "string" || !credentialId) {
+    throw new AuthClientError("invalid_credential");
+  }
+  if (!validPresenceId(presenceId)) throw new AuthClientError("invalid_presence_id");
+  const issuedAt = Math.trunc(now);
+  const signature = await signPresenceDisconnect(
+    secret,
+    auth.AUDIENCE,
+    credentialId,
+    presenceId,
+    issuedAt,
+  );
+  const data = await requestJson(`${authBase(auth)}/presence/disconnect`, {
+    method: "POST",
+    body: { credential, presenceId, issuedAt, signature },
+    fetchImpl,
+    timeoutMs,
+  });
+  if (data.ok !== true) throw new AuthClientError("bad_response");
+  return data;
 }
 
 export function credentialNeedsRefresh(payload, now = Date.now(), marginMs = 60_000) {

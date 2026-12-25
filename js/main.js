@@ -23,8 +23,11 @@ import {
   generatePlayerKey,
   parseAuthHash,
   publicKeyForSecret,
+  randomNonce,
   refreshSession,
   revokeSession,
+  sendPresenceDisconnect,
+  sendPresenceHeartbeat,
   startUrl,
   validateDiscordConfig,
 } from "./discord-auth.js";
@@ -120,6 +123,10 @@ let inTown = false;
 let discordSession = null;
 let discordRefreshing = false;
 let discordRenewTimer = null;
+const presenceId = randomNonce(16);
+let presenceTimer = null;
+let presenceInFlight = false;
+let presenceConnected = false;
 const others = new Map(); // peerId -> { avatar, name, target, ... }
 const muted = new Set(); // player keys
 
@@ -382,6 +389,7 @@ function showDiscordReturning(error) {
 }
 
 async function signOutDiscord() {
+  await stopPresence();
   const d = save.discord;
   if (d?.refreshToken && d.secret && d.publicKey && !validateDiscordConfig(config.DISCORD_AUTH)) {
     try {
@@ -406,6 +414,7 @@ async function signOutDiscord() {
 }
 
 function leaveDiscordTown(code) {
+  void stopPresence();
   clearInterval(discordRenewTimer);
   discordRenewTimer = null;
   net?.leave();
@@ -427,6 +436,56 @@ function leaveDiscordTown(code) {
   $("gate").hidden = false;
   clearDiscordToken();
   showDiscordLogin(code);
+}
+
+const PRESENCE_INTERVAL_MS = 15_000;
+
+async function heartbeatPresence() {
+  if (!discordEnabled() || !inTown || !discordSession || presenceInFlight) return;
+  const session = discordSession;
+  presenceInFlight = true;
+  try {
+    await sendPresenceHeartbeat({
+      auth: config.DISCORD_AUTH,
+      secret: session.secret,
+      credential: session.credential,
+      credentialId: session.payload.jti,
+      presenceId,
+    });
+    if (inTown && discordSession === session) presenceConnected = true;
+  } catch {
+    if (discordSession === session) presenceConnected = false;
+  } finally {
+    presenceInFlight = false;
+  }
+}
+
+function startPresence() {
+  clearInterval(presenceTimer);
+  presenceTimer = null;
+  if (!discordEnabled() || !discordSession) return;
+  void heartbeatPresence();
+  presenceTimer = setInterval(heartbeatPresence, PRESENCE_INTERVAL_MS);
+}
+
+async function stopPresence() {
+  clearInterval(presenceTimer);
+  presenceTimer = null;
+  const session = discordSession;
+  const wasConnected = presenceConnected;
+  presenceConnected = false;
+  if (!wasConnected || !session || !discordEnabled()) return;
+  try {
+    await sendPresenceDisconnect({
+      auth: config.DISCORD_AUTH,
+      secret: session.secret,
+      credential: session.credential,
+      credentialId: session.payload.jti,
+      presenceId,
+    });
+  } catch {
+    /* Stale presence is removed by the server TTL. */
+  }
 }
 
 function startDiscordRenewal() {
@@ -678,6 +737,7 @@ async function enter() {
   $("hud").hidden = false;
   inTown = true;
   input.enabled = true;
+  if (discord) startPresence();
   player.spawn();
   setTimeout(() => $("keys").classList.add("gone"), 14000);
   if (!storageWorks) toast(discord ? "This browser isn't saving data, so you'll need to sign in with Discord again next time." : "This browser isn't saving data, so your pass will be lost when you close the tab. Copy your pass link from You.", true, 12000);
@@ -775,7 +835,10 @@ async function enter() {
 }
 const refusedOnce = new Set();
 let warnedConnect = false;
-addEventListener("pagehide", () => net?.leave());
+addEventListener("pagehide", () => {
+  void stopPresence();
+  net?.leave();
+});
 addEventListener("pageshow", (e) => e.persisted && location.reload());
 
 function makeOther(p) {

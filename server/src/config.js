@@ -134,6 +134,11 @@ export function loadConfig(env = process.env) {
     });
     allowedOrigins.add(parsed.origin);
   }
+  const townUrl = env.TOWN_URL?.trim() || allowedReturnUrls[0];
+  parseUrl(townUrl, "TOWN_URL", { allowPath: true, allowQuery: true, allowHash: false });
+  if (!allowedReturnUrls.includes(townUrl)) {
+    throw new ConfigError("TOWN_URL must exactly match an ALLOWED_RETURN_URLS entry");
+  }
 
   const clientId = required(env, "DISCORD_CLIENT_ID");
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(clientId)) {
@@ -177,6 +182,7 @@ export function loadConfig(env = process.env) {
   const stateTtlSeconds = integerEnv(env, "STATE_TTL_SECONDS", 300, { min: 10, max: 900 });
   const ticketTtlSeconds = integerEnv(env, "TICKET_TTL_SECONDS", 60, { min: 5, max: 300 });
   const challengeTtlSeconds = integerEnv(env, "CHALLENGE_TTL_SECONDS", 60, { min: 5, max: 300 });
+  const presenceTtlSeconds = integerEnv(env, "PRESENCE_TTL_SECONDS", 45, { min: 10, max: 300 });
   const discordTimeoutMs = integerEnv(env, "DISCORD_TIMEOUT_MS", 5000, { min: 20, max: 30000 });
   const maxBodyBytes = integerEnv(env, "MAX_BODY_BYTES", 16384, { min: 256, max: 1024 * 1024 });
   const rateLimitMax = integerEnv(env, "RATE_LIMIT_MAX", 60, { min: 1, max: 100000 });
@@ -197,12 +203,45 @@ export function loadConfig(env = process.env) {
     throw new ConfigError("TLS_CERT_FILE and TLS_KEY_FILE must be set together");
   }
 
+  const discordPublicKey = env.DISCORD_PUBLIC_KEY?.trim() || "";
+  if (discordPublicKey && !/^[0-9a-fA-F]{64}$/.test(discordPublicKey)) {
+    throw new ConfigError("DISCORD_PUBLIC_KEY must be a 64-character hex Ed25519 public key");
+  }
+  const botToken = env.DISCORD_BOT_TOKEN?.trim() || "";
+  if (botToken.length > 512) throw new ConfigError("DISCORD_BOT_TOKEN is too long");
+  if (botToken && /\s/.test(botToken)) throw new ConfigError("DISCORD_BOT_TOKEN is invalid");
+  const applicationId = (env.DISCORD_APPLICATION_ID || clientId).trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(applicationId)) {
+    throw new ConfigError("DISCORD_APPLICATION_ID is invalid");
+  }
+  const staffRoleId = env.DISCORD_STAFF_ROLE_ID?.trim() || "";
+  if (staffRoleId && !/^\d{1,32}$/.test(staffRoleId)) {
+    throw new ConfigError("DISCORD_STAFF_ROLE_ID must be a numeric id");
+  }
+  const staffUserIds = (env.DISCORD_STAFF_USER_IDS || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  for (const id of staffUserIds) {
+    if (!/^\d{1,32}$/.test(id)) {
+      throw new ConfigError("DISCORD_STAFF_USER_IDS must contain comma-separated numeric ids");
+    }
+  }
+  if (new Set(staffUserIds).size !== staffUserIds.length) {
+    throw new ConfigError("DISCORD_STAFF_USER_IDS must not contain duplicate ids");
+  }
+  const roleManagementEnabled = booleanEnv(env, "DISCORD_ROLE_MANAGEMENT_ENABLED", false);
+  if (roleManagementEnabled && !botToken) {
+    throw new ConfigError("DISCORD_ROLE_MANAGEMENT_ENABLED requires DISCORD_BOT_TOKEN");
+  }
+
   return {
     host: env.HOST?.trim() || "127.0.0.1",
     port: integerEnv(env, "PORT", 8787, { min: 0, max: 65535 }),
     publicBaseUrl: normalizedBase,
     issuer,
     audience,
+    townUrl,
     secureCookies,
     trustProxy: booleanEnv(env, "TRUST_PROXY", false),
     maxBodyBytes,
@@ -211,6 +250,7 @@ export function loadConfig(env = process.env) {
     stateTtlSeconds,
     ticketTtlSeconds,
     challengeTtlSeconds,
+    presenceTtlSeconds,
     discordTimeoutMs,
     rateLimit: { max: rateLimitMax, windowMs: rateLimitWindowSeconds * 1000 },
     signingKeyId,
@@ -233,6 +273,14 @@ export function loadConfig(env = process.env) {
       authorizeUrl,
       tokenUrl,
       apiBaseUrl,
+    },
+    bot: {
+      publicKey: discordPublicKey || null,
+      botToken,
+      applicationId,
+      staffRoleId: staffRoleId || null,
+      staffUserIds,
+      roleManagementEnabled,
     },
     tls: tlsCertFile ? { certFile: tlsCertFile, keyFile: tlsKeyFile } : null,
   };

@@ -31,3 +31,16 @@ export function revokeMessage(audience, challengeId, nonce, refreshToken) {
 export function peerPopMessage(audience, credentialId, verifierPeerId, proverPeerId, nonce) {
   return [PROOF_PREFIX, "pop", audience, credentialId, verifierPeerId, proverPeerId, nonce].join("|");
 }
+
+/**
+ * Mission 03 proof of possession: a browser proves it still holds the player
+ * key bound to its short-lived credential before refreshing or removing live
+ * presence. `presenceId` is a per-tab random value, not a resident identity.
+ */
+export function presenceHeartbeatMessage(audience, credentialId, presenceId, issuedAt) {
+  return [PROOF_PREFIX, "presence", audience, credentialId, presenceId, issuedAt].join("|");
+}
+
+export function presenceDisconnectMessage(audience, credentialId, presenceId, issuedAt) {
+  return [PROOF_PREFIX, "presence-disconnect", audience, credentialId, presenceId, issuedAt].join("|");
+}
