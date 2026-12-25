@@ -182,6 +182,7 @@ async function makeResident(
     state: [],
     say: [],
     ball: [],
+    score: [],
     look: [],
     refused: [],
     error: [],
@@ -203,6 +204,7 @@ async function makeResident(
       state: (id, data) => events.state.push({ id, data }),
       say: (id, text) => events.say.push({ id, text }),
       ball: (id, data) => events.ball.push({ id, data }),
+      score: (id, data) => events.score.push({ id, data }),
       look: (id, p) => events.look.push({ id, p }),
       refused: (reason) => events.refused.push(reason),
       error: (error) => events.error.push(error),
@@ -309,7 +311,7 @@ test("two independent valid residents connect, prove possession and exchange gat
   assert.ok(authLogs.some((m) => m.action === "proof"));
   assert.ok(authLogs.some((m) => m.action === "ready"));
   authLogs.forEach((message, index) => {
-    if (!["state", "say", "ball", "look"].includes(message.action)) return;
+    if (!["state", "say", "ball", "score", "look"].includes(message.action)) return;
     const readyIndex = authLogs.findIndex(
       (m) => m.from === message.from && m.action === "ready",
     );
@@ -318,9 +320,14 @@ test("two independent valid residents connect, prove possession and exchange gat
 
   a.net.send(a.net.state, [1, 2, 3], "peer-b");
   a.net.broadcast(a.net.say, "hello town");
-  await waitFor(() => b.events.state.length === 2 && b.events.say.length === 1, "gated traffic");
+  a.net.send(a.net.score, { rev: 1 }, "peer-b");
+  await waitFor(
+    () => b.events.state.length === 2 && b.events.say.length === 1 && b.events.score.length === 1,
+    "gated traffic",
+  );
   assert.deepEqual(b.events.state[1].data, [1, 2, 3]);
   assert.equal(b.events.say[0].text, "hello town");
+  assert.deepEqual(b.events.score[0].data, { rev: 1 });
   a.net.updateProfile({ look: { coat: 3, skin: 0, hat: 2 }, rivets: 9 });
   await waitFor(() => b.events.look.some((e) => e.p.rivets === 9), "profile update");
 });
@@ -380,6 +387,7 @@ test("no gameplay data is handled or sent before authentication completes", asyn
   rogue.action("state").send([1, 2, 3], { target: "victim" });
   rogue.action("say").send("pre-auth chat", { target: "victim" });
   rogue.action("ball").send([1, 2, 3, 4, 5, 6, 7], { target: "victim" });
+  rogue.action("score").send({ rev: 1 }, { target: "victim" });
   rogue.action("look").send({ look: { coat: 1, skin: 1, hat: 1 }, rivets: 28 }, { target: "victim" });
   await new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal(victim.net.players.size, 0);
@@ -387,6 +395,7 @@ test("no gameplay data is handled or sent before authentication completes", asyn
   assert.equal(victim.events.state.length, 0);
   assert.equal(victim.events.say.length, 0);
   assert.equal(victim.events.ball.length, 0);
+  assert.equal(victim.events.score.length, 0);
   assert.equal(victim.events.look.length, 0);
 
   // A valid credential without its proof gets a challenge only; no profile/state is sent.
@@ -398,7 +407,7 @@ test("no gameplay data is handled or sent before authentication completes", asyn
   );
   const toRogue = network.log.filter((m) => m.to === "rogue");
   assert.equal(
-    toRogue.some((m) => ["ready", "state", "say", "ball", "look"].includes(m.action)),
+    toRogue.some((m) => ["ready", "state", "say", "ball", "score", "look"].includes(m.action)),
     false,
   );
   assert.equal(

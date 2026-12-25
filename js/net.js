@@ -127,6 +127,9 @@ export class Net {
     this.shop = gated("shop", (id, d) => {
       this.on.shop?.(id, d);
     });
+    this.score = gated("score", (id, d) => {
+      this.on.score?.(id, d);
+    });
 
     this.hello.onMessage((d, { peerId }) => {
       if (this.mode === "discord") this.receiveDiscordHello(peerId, d);

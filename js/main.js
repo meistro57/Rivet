@@ -36,6 +36,7 @@ import { World } from "./world.js";
 import { Train } from "./train.js";
 import { Player } from "./player.js";
 import { Ball } from "./ball.js";
+import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
 import { Avatar, COATS, SKINS, HATS, EMOTES, cleanLook } from "./avatar.js";
 import { Net } from "./net.js";
@@ -177,6 +178,7 @@ world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualit
 const train = new Train(scene);
 const player = new Player(world.physics, train);
 const ball = new Ball(scene, world.physics, world.pitch);
+const football = new FootballScoring({ peerId: randomNonce(12), pitch: world.pitch });
 const RIVETS = world.rivets.length;
 save.rivets = save.rivets.filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS);
 
@@ -210,6 +212,72 @@ const POI_PENDING_KEY = "rivet:poi:" + location.pathname;
 function refreshMusicUI(state = music.view()) {
   miniPlayer?.refresh(state);
   grommetView?.refresh(state);
+}
+
+function refreshFootballUI() {
+  const node = $("football-score");
+  if (!node) return;
+  const score = football.view().score;
+  node.textContent = `Football · North ${score.north} — ${score.south} South`;
+}
+
+function resetBallForFootball(ballSeq, local) {
+  const resetFrom = Number.isSafeInteger(ballSeq) && ballSeq >= 0 ? ballSeq : ball.seq;
+  ball.reset();
+  ball.seq = Math.max(ball.seq, resetFrom + 1);
+  ball.mine = false;
+  if (local && net?.players.size) net.broadcast(net.ball, ball.packet());
+}
+
+function celebrateFootballGoal(side) {
+  const label = FOOTBALL_END_LABELS[side] ?? "Pitch";
+  const score = football.view().score;
+  const summary = `North ${score.north} — ${score.south} South`;
+  toast(`Goal at the ${label.toLowerCase()} end! ${summary}`, false, 5000);
+  line(null, `Goal at the ${label.toLowerCase()} end — ${summary}`);
+  sound.play("all");
+  avatar?.play(4);
+  for (const other of others.values()) other.avatar.play(4);
+}
+
+function applyFootballResult(result, local) {
+  if (!result?.accepted) return;
+  const { message, event } = result;
+  if (local && net?.players.size) {
+    net.broadcast(net.score, message);
+  }
+  if (event === "goal" || event === "reset") {
+    resetBallForFootball(message.ballSeq, local);
+    refreshFootballUI();
+    if (event === "goal") celebrateFootballGoal(message.side);
+    else toast("Football score reset.", false, 4000);
+  } else {
+    refreshFootballUI();
+  }
+}
+
+function onLocalFootballGoal(goal) {
+  const result = football.observeGoal({ side: goal.side, ballSeq: ball.seq });
+  applyFootballResult(result, true);
+}
+
+function checkFootballGoal(previous) {
+  if (!inTown) return;
+  const goal = detectFootballGoal(previous, ball.p, world.pitch);
+  if (goal) onLocalFootballGoal(goal);
+}
+
+function resetFootballScore() {
+  const result = football.resetScore({ ballSeq: ball.seq });
+  applyFootballResult(result, true);
+}
+
+function footballControls() {
+  return [
+    el("h3", {}, "Football"),
+    el("p", { className: "note" }, "The football score, goal events and resets are shared peer-to-peer. Any resident can claim a goal or reset the score; there is no authoritative match server."),
+    confirmButton("Reset football score", "Sure? Reset score", resetFootballScore),
+  ];
 }
 
 const music = new StorefrontMusic({
@@ -958,6 +1026,7 @@ async function enter() {
   world.setConstructionObjects([]);
   world.setHatchVisible(false);
   refreshMusicUI();
+  refreshFootballUI();
   consumeDestination();
   updatePoiHud();
   void music.prepare().catch(() => {});
@@ -987,10 +1056,12 @@ async function enter() {
       net.send(net.state, player.packet(avatar.emote), id);
       if (ball.seq) net.send(net.ball, ball.packet(), id);
       music.sendSnapshotTo(id);
+      if (football.view().rev > 0) net.send(net.score, football.snapshot(), id);
       refreshPeople();
     },
     leave(id, p, removed, reason) {
       music.forgetPeer(id);
+      football.forgetPeer(id);
       others.get(id)?.avatar.dispose();
       others.delete(id);
       if (removed !== null) {
@@ -1028,9 +1099,18 @@ async function enter() {
       line(o.name, text);
       sound.play("say");
     },
-    ball: (id, d) => ball.receive(d),
+    ball: (id, d) => {
+      const before = { x: ball.p.x, y: ball.p.y, z: ball.p.z };
+      ball.receive(d);
+      checkFootballGoal(before);
+    },
     shop: (id, d) => {
       if (others.has(id)) music.receive(d, id);
+    },
+    score: (id, d) => {
+      if (!others.has(id)) return;
+      const result = football.receive(d, id);
+      if (result.accepted) applyFootballResult(result, false);
     },
     refused(reason) {
       const outcome = classifyRefusal(reason, discordEnabled() ? "discord" : "invite");
@@ -1059,6 +1139,7 @@ async function enter() {
   }
   try {
     await net.start(profile());
+    if (net.self) football.setPeerId(net.self);
   } catch (e) {
     console.error(e);
     toast("Couldn't start multiplayer. You can look around, but nobody else will show up until you reload.", true, 12000);
@@ -1451,6 +1532,7 @@ const PANELS = {
         perfPicker,
         flashPicker,
         ...testProfileControls(),
+        ...footballControls(),
         el("h3", {}, "Discord resident"),
         el("p", {}, `Signed in as ${myPass ? myPass.name : "resident"}.`),
         el("p", { className: "note" }, "Your browser holds a local resident key bound to your short-lived Discord credential. Access is renewed while you are in town."),
@@ -1470,6 +1552,7 @@ const PANELS = {
       perfPicker,
       flashPicker,
       ...testProfileControls(),
+      ...footballControls(),
       el("h3", {}, "Your pass"),
       el("p", {}, "Your pass lives in this browser. Copy your pass link to use it on another device, or keep it somewhere safe in case you clear your browser data."),
       el("p", { className: "note" }, "Keep this link private. Whoever opens it becomes you."),
@@ -2068,6 +2151,7 @@ let musicUiTimer = 0;
 let stepPhase = 0;
 let wasStopped = train.now.stopped;
 const listenForward = new T.Vector3();
+const priorBall = { x: 0, y: 0, z: 0 };
 
 function tick(dt) {
   const now = Date.now() / 1000;
@@ -2110,7 +2194,11 @@ function tick(dt) {
     camera.position.set(Math.sin(a) * 34, 15, Math.cos(a) * 34);
     camera.lookAt(0, 6, 0);
   }
+  priorBall.x = ball.p.x;
+  priorBall.y = ball.p.y;
+  priorBall.z = ball.p.z;
   ball.update(dt);
+  checkFootballGoal(priorBall);
   updateOthers(dt);
   const { day } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
   if (inTown) weatherView.update(Date.now(), dt);

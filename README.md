@@ -153,6 +153,7 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 - **Network privacy:** direct WebRTC connections may expose peers' IP addresses to one another. Do not treat Rivet as an anonymous chat service.
 - **Connectivity:** restrictive networks may require a TURN server. Public matchmaking relays have no guaranteed uptime.
 - **Scale:** every player connects to every other player, so upload bandwidth and device performance limit practical town size.
+- **Shared football score:** goals, resets and the score are agreed peer-to-peer; there is no authoritative match server. Revision rules and deterministic tie-breaks reject stale, duplicate and replayed events, but malicious, disconnected or conflicting peers can still claim goals or reset the score. Match state is in memory and clears when everyone leaves.
 
 ### Optional Discord resident mode
 
@@ -225,7 +226,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
 | [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
-| [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, input and sound |
+| [`js/avatar.js`](js/avatar.js), [`js/ball.js`](js/ball.js), [`js/football-scoring.js`](js/football-scoring.js), [`js/input.js`](js/input.js), [`js/sound.js`](js/sound.js) | Avatars, football, shared scoring, input and sound |
 | [`bench/`](bench/) + [`scripts/benchmark.mjs`](scripts/benchmark.mjs) | Fixed-camera rendering benchmark and measured results |
 | [`vendor/`](vendor/) | Bundled dependencies |
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
