@@ -1,0 +1,925 @@
+// filename: js/main.js
+// Ties it together: the ticket at the gate, the town, and everyone in it.
+
+import * as T from "../vendor/three.js";
+import { getRelaySockets } from "../vendor/trystero.js";
+import config from "../config.js";
+import { World } from "./world.js";
+import { Train } from "./train.js";
+import { Player } from "./player.js";
+import { Ball } from "./ball.js";
+import { Input } from "./input.js";
+import { Avatar, COATS, SKINS, HATS, EMOTES, cleanLook } from "./avatar.js";
+import { Net } from "./net.js";
+import * as sound from "./sound.js";
+import { foundTown, makeInvite, readInvite, claimInvite, parsePass, checkPass, cleanName, Ledger, b64, unb64 } from "./invite.js";
+
+const $ = (id) => document.getElementById(id);
+
+/** Tiny DOM helper. Strings become text, never HTML. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k in node && k !== "list") node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children.flat().filter((c) => c != null && c !== false));
+  return node;
+}
+
+// ---------- Saved data ----------
+
+const KEY = "rivet:" + location.pathname.replace(/index\.html$/, "");
+let save = {};
+try {
+  save = JSON.parse(localStorage.getItem(KEY)) ?? {};
+} catch {
+  /* start fresh */
+}
+let storageWorks = true;
+function persist() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(save));
+  } catch {
+    storageWorks = false;
+  }
+}
+save.look = cleanLook(save.look ?? { coat: Math.floor(Math.random() * COATS.length), skin: Math.floor(Math.random() * SKINS.length), hat: Math.floor(Math.random() * 3) });
+save.rivets = Array.isArray(save.rivets) ? save.rivets : [];
+
+const touch = matchMedia("(pointer: coarse)").matches || !matchMedia("(any-pointer: fine)").matches;
+document.documentElement.classList.toggle("is-touch", touch);
+document.title = config.TOWN_NAME;
+$("town").textContent = config.TOWN_NAME;
+
+// ---------- The scene ----------
+
+const canvas = $("view");
+let renderer;
+try {
+  renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+} catch {
+  $("gate").replaceChildren(el("p", { className: "loading" }, "This browser can't show 3D graphics. Try turning on hardware acceleration, or another browser."));
+  throw new Error("WebGL is not available");
+}
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+let pixelRatio = Math.min(devicePixelRatio, touch ? 1.6 : 2);
+
+const scene = new T.Scene();
+const camera = new T.PerspectiveCamera(58, 1, 0.1, 600);
+function resize() {
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 0.8 ? 70 : 58;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+
+// Signs are painted with the display font, so wait for it (but not forever).
+await Promise.race([
+  Promise.all([document.fonts.load('700 60px "Barlow Condensed"'), document.fonts.load("600 40px Barlow")]),
+  new Promise((r) => setTimeout(r, 2500)),
+]).catch(() => {});
+
+const world = new World(scene, { touch });
+const train = new Train(scene);
+const player = new Player(world.physics, train);
+const ball = new Ball(scene, world.physics, world.pitch);
+const RIVETS = world.rivets.length;
+save.rivets = save.rivets.filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS);
+
+let me = null; // { secret, room, pass, invites }
+let myPass = null;
+let avatar = null;
+let net = null;
+let ledger = null;
+let inTown = false;
+const others = new Map(); // peerId -> { avatar, name, target, ... }
+const muted = new Set(); // player keys
+
+const allFound = () => save.rivets.length >= RIVETS;
+const profile = () => ({ look: save.look, rivets: save.rivets.length });
+
+// ---------- The gate ----------
+
+function ticket(aside, ...body) {
+  $("gate").replaceChildren(el("div", { className: "ticket" }, el("header", {}, el("h1", {}, config.TOWN_NAME), el("span", {}, aside)), ...body));
+}
+
+function lookPicker(onChange = () => {}) {
+  const group = (title, key, items, swatch) => {
+    const box = el("div", { className: swatch ? "swatches" : "choices" });
+    items.forEach((item, i) =>
+      box.append(
+        el(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": String(save.look[key] === i),
+            "aria-label": `${title} ${swatch ? i + 1 : item}`,
+            style: swatch ? `background:${item}` : "",
+            onclick: (e) => {
+              save.look[key] = i;
+              for (const b of box.children) b.setAttribute("aria-pressed", String(b === e.currentTarget));
+              persist();
+              onChange();
+            },
+          },
+          swatch ? "" : item,
+        ),
+      ),
+    );
+    return el("fieldset", {}, el("legend", {}, title), box);
+  };
+  return [group("Coat", "coat", COATS, true), group("Skin", "skin", SKINS, true), group("Hat", "hat", HATS, false)];
+}
+
+/** A form that asks for a name and look, then runs `submit(name)`. */
+function nameForm(button, submit, intro) {
+  const name = el("input", { type: "text", maxLength: 16, required: true, autocomplete: "nickname", value: save.lastName ?? "" });
+  const err = el("p", { className: "error", role: "alert", hidden: true });
+  const go = el("button", { className: "btn go", type: "submit" }, button);
+  return el(
+    "form",
+    {
+      className: "body",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        const n = cleanName(name.value);
+        if (!n) {
+          err.textContent = "Type a name first.";
+          err.hidden = false;
+          return name.focus();
+        }
+        go.disabled = true;
+        try {
+          save.lastName = n;
+          await submit(n);
+        } catch (x) {
+          err.textContent = x.message;
+          err.hidden = false;
+          go.disabled = false;
+        }
+      },
+    },
+    intro,
+    el("label", { className: "field" }, el("span", {}, "Your name"), name),
+    ...lookPicker(),
+    err,
+    go,
+  );
+}
+
+async function enterWith(pass) {
+  me = pass;
+  save.me = pass;
+  persist();
+  await enter();
+}
+
+function showGate(error) {
+  if (save.me) return showReturning(error);
+  const known = !!config.FOUNDER;
+  const paste = el("textarea", { placeholder: "Paste an invite link here", "aria-label": "Invite link", spellcheck: false });
+  const err = el("p", { className: "error", role: "alert", hidden: !error }, error ?? "");
+  const open = async () => {
+    try {
+      await useCode(paste.value);
+    } catch (x) {
+      err.textContent = x.message;
+      err.hidden = false;
+    }
+  };
+  ticket(
+    "Admission by invite",
+    el(
+      "div",
+      { className: "body" },
+      el("p", { className: "lead" }, "You need an invite to come in. Anyone who already lives here can send you one."),
+      paste,
+      err,
+      el("button", { type: "button", className: "btn", onclick: open }, "Use this invite"),
+    ),
+    !known &&
+      el(
+        "div",
+        { className: "stub" },
+        el("p", { className: "note" }, "Nobody runs this town yet. If this is your site, claim it and you'll be the one who sends the first invites."),
+        el("button", { type: "button", className: "link", onclick: showFounding }, "Claim this town"),
+      ),
+  );
+}
+
+function showFounding() {
+  ticket(
+    "Founder",
+    nameForm(
+      "Claim the town",
+      async (n) => enterWith(await foundTown(n)),
+      el("p", { className: "lead" }, "You'll be the founder. Every invite will trace back to you."),
+    ),
+  );
+}
+
+async function showInvite(code) {
+  const inv = await readInvite(code);
+  ticket(
+    "Admit one",
+    nameForm(
+      "Enter the town",
+      async (n) => {
+        const pass = await claimInvite(inv, n);
+        history.replaceState(null, "", location.pathname);
+        await enterWith(pass);
+      },
+      el("p", { className: "lead" }, el("b", {}, inv.inviter.name), " invited you to town."),
+    ),
+  );
+}
+
+function showReturning(error) {
+  let pass;
+  try {
+    pass = parsePass(save.me.pass);
+  } catch {
+    delete save.me;
+    persist();
+    return showGate("Your saved pass was damaged. You'll need a new invite.");
+  }
+  const go = el(
+    "button",
+    {
+      type: "button",
+      className: "btn go",
+      onclick: async () => {
+        go.disabled = true;
+        try {
+          await enterWith(save.me);
+        } catch (x) {
+          showReturning(x.message);
+        }
+      },
+    },
+    "Enter the town",
+  );
+  ticket(
+    pass.invitedBy ? "Resident" : "Founder",
+    el(
+      "div",
+      { className: "body" },
+      el("p", { className: "lead" }, "Welcome back, ", el("b", {}, pass.name), "."),
+      error && el("p", { className: "error", role: "alert" }, error),
+      go,
+    ),
+  );
+}
+
+/** Accepts an invite link, a pass link, or either code on its own. */
+async function useCode(text) {
+  text = text.trim();
+  const moved = text.match(/#pass=([\w-]+)/);
+  if (moved) {
+    let p;
+    try {
+      p = JSON.parse(new TextDecoder().decode(unb64(moved[1])));
+    } catch {
+      throw new Error("That pass link is incomplete. Copy the whole link and try again.");
+    }
+    await checkPass(p.pass, config.FOUNDER);
+    history.replaceState(null, "", location.pathname);
+    save.me = { secret: p.secret, room: p.room, pass: p.pass, invites: Array.isArray(p.invites) ? p.invites : [] };
+    if (Array.isArray(p.rivets)) save.rivets = [...new Set([...save.rivets, ...p.rivets])].filter((i) => Number.isInteger(i) && i >= 0 && i < RIVETS);
+    persist();
+    return showReturning();
+  }
+  const code = text.match(/#invite=([\w.-]+)/)?.[1] ?? text;
+  if (!code) throw new Error("Paste an invite link first.");
+  await showInvite(code);
+}
+
+async function openGate() {
+  if (/^#(invite|pass)=/.test(location.hash)) {
+    if (save.me && location.hash.startsWith("#invite=")) {
+      history.replaceState(null, "", location.pathname);
+      return showReturning();
+    }
+    if (save.me) {
+      // A pass link on a browser that already has a pass: ask, don't overwrite.
+      const link = location.hash;
+      history.replaceState(null, "", location.pathname);
+      const now = parsePass(save.me.pass).name;
+      return ticket(
+        "Two passes",
+        el(
+          "div",
+          { className: "body" },
+          el("p", { className: "lead" }, `This browser already has a pass for ${now}. Replace it with the one from the link?`),
+          el("button", { type: "button", className: "btn go", onclick: () => useCode(link).catch((x) => showReturning(x.message)) }, "Replace it"),
+          el("button", { type: "button", className: "btn quiet", onclick: () => showReturning() }, `Keep ${now}`),
+        ),
+      );
+    }
+    try {
+      return await useCode(location.hash);
+    } catch (x) {
+      history.replaceState(null, "", location.pathname);
+      return showGate(x.message);
+    }
+  }
+  showGate();
+}
+addEventListener("hashchange", () => !inTown && openGate());
+
+// ---------- Going in ----------
+
+async function enter() {
+  sound.startSound(!!save.muted);
+  myPass = await checkPass(me.pass, config.FOUNDER);
+  const saved = save.ledger?.town === myPass.founder ? save.ledger : undefined;
+  ledger = new Ledger(myPass.founder, saved, () => {
+    save.ledger = { town: myPass.founder, ...ledger.toJSON() };
+    persist();
+    if (openPanel === "invite") showPanel("invite");
+  });
+  const problem = ledger.judge(myPass);
+  if (problem === "void") throw new Error("Your pass was cancelled by someone further up your invite chain.");
+
+  avatar = new Avatar("", save.look, allFound());
+  scene.add(avatar.root);
+  for (const r of world.rivets) if (save.rivets.includes(r.id)) hideRivet(r);
+  showRivets();
+  $("gate").hidden = true;
+  $("hud").hidden = false;
+  inTown = true;
+  input.enabled = true;
+  player.spawn();
+  setTimeout(() => $("keys").classList.add("gone"), 14000);
+  if (!storageWorks) toast("This browser isn't saving data, so your pass will be lost when you close the tab. Copy your pass link from You.", true, 12000);
+
+  net = new Net(me, myPass, ledger, {
+    join(id, p) {
+      others.set(id, makeOther(p));
+      line(null, `${p.pass.name} came to town`);
+      sound.play("join");
+      net.send(net.state, player.packet(avatar.emote), id);
+      if (ball.seq) net.send(net.ball, ball.packet(), id);
+      refreshPeople();
+    },
+    leave(id, p, removed) {
+      others.get(id)?.avatar.dispose();
+      others.delete(id);
+      if (removed !== null) {
+        line(null, `${p.pass.name} ${removed ? "had their pass cancelled" : "left town"}`);
+        sound.play("leave");
+      }
+      refreshPeople();
+    },
+    look(id, p) {
+      others.get(id)?.avatar.setLook(p.look, p.rivets >= RIVETS);
+      refreshPeople();
+    },
+    state(id, d) {
+      const o = others.get(id);
+      if (!o || !Array.isArray(d) || d.length !== 8 || !d.every(Number.isFinite)) return;
+      const lim = (v, m) => Math.max(-m, Math.min(m, v));
+      const car = Number.isInteger(d[7]) && d[7] >= 0 && d[7] < train.cars.length ? d[7] : -1;
+      const target = { x: lim(d[0], 200), y: lim(d[1], 80), z: lim(d[2], 200), yaw: d[3], speed: lim(d[4], 12), air: !!d[5], car };
+      if (d[6] !== o.emote) {
+        o.emote = d[6];
+        o.avatar.play(d[6] >= 1 && d[6] <= EMOTES.length ? d[6] : 0);
+      }
+      // Stepping on or off the train changes what the numbers are relative to.
+      if (o.target?.car !== car) o.snap = true;
+      o.target = target;
+    },
+    say(id, text) {
+      const o = others.get(id);
+      if (!o || !text.trim() || muted.has(o.key)) return;
+      o.avatar.say(text);
+      line(o.name, text);
+      sound.play("say");
+    },
+    ball: (id, d) => ball.receive(d),
+    refused(reason) {
+      const text = {
+        void: "Your pass was cancelled by someone further up your invite chain. Other players can't see you now.",
+        used: "Someone here says your invite was already used by another person, so they can't let you in. Ask for a new one. If you're moving devices, use your pass link instead.",
+        invalid: "Another player's browser couldn't check your pass. One of you may have an old version of the page, so try reloading.",
+      }[reason];
+      if (refusedOnce.has(reason)) return;
+      refusedOnce.add(reason);
+      toast(text, true, 15000);
+    },
+    error(e) {
+      if (e.code === "peer-connect-failed" && !warnedConnect) {
+        warnedConnect = true;
+        toast("A player is trying to join, but one of your networks is blocking the connection. Switching between Wi-Fi and mobile data often fixes it.", true, 12000);
+      }
+    },
+  });
+  try {
+    await net.start(profile());
+  } catch (e) {
+    console.error(e);
+    toast("Couldn't start multiplayer. You can look around, but nobody else will show up until you reload.", true, 12000);
+  }
+}
+const refusedOnce = new Set();
+let warnedConnect = false;
+addEventListener("pagehide", () => net?.leave());
+addEventListener("pageshow", (e) => e.persisted && location.reload());
+
+function makeOther(p) {
+  const a = new Avatar(p.pass.name, p.look, p.rivets >= RIVETS);
+  a.root.visible = false;
+  scene.add(a.root);
+  return { avatar: a, name: p.pass.name, key: p.pass.player, target: null, emote: 0, snap: true, pos: { x: 0, y: 0, z: 0 }, yaw: 0 };
+}
+
+// ---------- Chat, toasts, emotes ----------
+
+function line(name, text) {
+  const li = el("li", name ? {} : { className: "sys" }, name && el("b", {}, name), text);
+  $("log").append(li);
+  while ($("log").children.length > 40) $("log").firstChild.remove();
+  setTimeout(() => li.classList.add("old"), 14000);
+}
+function toast(text, bad = false, ms = 5000) {
+  const t = el("div", { className: bad ? "bad" : "" }, text);
+  $("toasts").append(t);
+  while ($("toasts").children.length > 3) $("toasts").firstChild.remove();
+  setTimeout(() => t.remove(), ms);
+}
+let lastSay = -1e9;
+$("chat").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("chat-text").value.trim();
+  const now = performance.now();
+  if (text && now - lastSay < 600) return;
+  $("chat-text").value = "";
+  $("chat-text").blur();
+  $("hud").classList.remove("talking");
+  if (!text) return;
+  lastSay = now;
+  avatar.say(text);
+  line("You", text);
+  net.broadcast(net.say, text);
+});
+$("chat-text").addEventListener("keydown", (e) => e.key === "Escape" && e.target.blur());
+$("chat-text").addEventListener("blur", () => setTimeout(() => $("hud").classList.remove("talking"), 200));
+function startTalking() {
+  document.exitPointerLock?.();
+  $("hud").classList.add("talking");
+  $("chat-text").focus();
+}
+$("talk-btn").addEventListener("click", startTalking);
+
+function emote(i) {
+  avatar.play(i);
+  sendState(true);
+}
+$("emotes").append(
+  ...EMOTES.map((name, i) =>
+    el("button", { type: "button", onclick: () => { emote(i + 1); toggleEmotes(false); } }, name),
+  ),
+);
+function toggleEmotes(show) {
+  $("emotes").hidden = !show;
+  $("emote-btn").setAttribute("aria-expanded", String(show));
+}
+$("emote-btn").addEventListener("click", () => toggleEmotes($("emotes").hidden));
+
+const input = new Input(canvas, {
+  onLook: (x, y) => player.look(x, y),
+  onZoom: (d) => (player.cam.dist = Math.min(11, Math.max(2.2, player.cam.dist + d))),
+  onKey(e) {
+    if (e.code === "Enter") {
+      e.preventDefault();
+      startTalking();
+    } else if (/^Digit[1-4]$/.test(e.code)) emote(Number(e.code.at(-1)));
+    else if (e.code === "Escape") closePanel();
+  },
+});
+
+// ---------- Panels ----------
+
+let openPanel = null;
+function closePanel() {
+  openPanel = null;
+  $("panel").hidden = true;
+}
+for (const b of document.querySelectorAll("[data-panel]"))
+  b.addEventListener("click", () => (openPanel === b.dataset.panel ? closePanel() : showPanel(b.dataset.panel)));
+$("panel").addEventListener("keydown", (e) => e.key === "Escape" && closePanel());
+
+function showPanel(name) {
+  document.exitPointerLock?.();
+  const title = { invite: "Invite", people: "People", you: "You" }[name];
+  openPanel = name;
+  $("panel").replaceChildren(
+    el("div", { className: "top" }, el("h2", {}, title), el("button", { type: "button", className: "btn quiet small", onclick: closePanel }, "Close")),
+    ...PANELS[name]().flat().filter(Boolean),
+  );
+  $("panel").hidden = false;
+}
+const refreshPeople = () => {
+  $("count").textContent = others.size + 1;
+  if (openPanel === "people") showPanel("people");
+};
+
+const siteUrl = () => location.origin + location.pathname;
+async function copy(text, button) {
+  const was = button.textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+  } catch {
+    button.textContent = "Copy failed";
+  }
+  setTimeout(() => (button.textContent = was), 1800);
+}
+/** A button that asks for a second press before doing something drastic. */
+function confirmButton(label, sure, action) {
+  let armed = false;
+  const b = el("button", {
+    type: "button",
+    className: "btn quiet small",
+    onclick: () => {
+      if (armed) return action();
+      armed = true;
+      b.textContent = sure;
+      setTimeout(() => {
+        armed = false;
+        b.textContent = label;
+      }, 3500);
+    },
+  }, label);
+  return b;
+}
+const shareButton = (text, url) =>
+  navigator.share && el("button", { type: "button", className: "btn quiet", onclick: () => navigator.share({ text, url }).catch(() => {}) }, "Share");
+
+let freshInvite = null;
+const PANELS = {
+  invite() {
+    const parts = [];
+    if (!config.FOUNDER && !myPass.invitedBy) {
+      const entry = `FOUNDER: "${myPass.founder}",`;
+      parts.push(
+        el(
+          "div",
+          { className: "lock" },
+          el("h3", {}, "Lock the town to you"),
+          el("p", {}, "Right now anyone could claim this address for themselves. Put this line in config.js, in place of the empty FOUNDER line, and only your invites will work here."),
+          el("textarea", { readOnly: true, value: entry, "aria-label": "Line for config.js", onfocus: (e) => e.target.select() }),
+          el("button", { type: "button", className: "btn small", onclick: (e) => copy(entry, e.currentTarget) }, "Copy the line"),
+        ),
+      );
+    }
+    if (myPass.generation >= config.MAX_GENERATIONS) {
+      parts.push(el("p", {}, "You're at the end of your invite chain, so you can't invite people. Ask someone earlier in the chain to do it."));
+      return parts;
+    }
+    parts.push(
+      el("p", {}, `Each invite lets in one person and lasts ${config.INVITE_DAYS} days. They can then invite people too.`),
+    );
+    if (freshInvite) {
+      const url = `${siteUrl()}#invite=${freshInvite.code}`;
+      parts.push(
+        el("textarea", { readOnly: true, value: url, "aria-label": "Invite link", onfocus: (e) => e.target.select() }),
+        el(
+          "div",
+          { className: "row" },
+          el("button", { type: "button", className: "btn", onclick: (e) => copy(url, e.currentTarget) }, "Copy link"),
+          shareButton(`Come and join me in ${config.TOWN_NAME}`, url),
+        ),
+      );
+    }
+    parts.push(
+      el(
+        "button",
+        {
+          type: "button",
+          className: freshInvite ? "btn quiet" : "btn go",
+          onclick: async () => {
+            freshInvite = await makeInvite(me);
+            me.invites.unshift({ key: freshInvite.key, code: freshInvite.code, made: freshInvite.made, expires: freshInvite.expires });
+            me.invites = me.invites.slice(0, 60);
+            persist();
+            showPanel("invite");
+          },
+        },
+        freshInvite ? "Make another" : "Make an invite",
+      ),
+    );
+    const day = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const rows = me.invites.map((inv) => {
+      const claim = ledger.claims.get(inv.key);
+      const cancelled = ledger.voids.has(inv.key + "." + myPass.player);
+      const expired = Date.now() > inv.expires;
+      const status = cancelled ? "Cancelled" : claim ? `Used by ${cleanName(claim[2])}` : expired ? "Expired" : `Not used yet, expires ${day(inv.expires)}`;
+      const live = !cancelled && !claim && !expired;
+      return el(
+        "li",
+        {},
+        el("div", {}, `Made ${day(inv.made)}`, el("small", {}, status)),
+        el(
+          "div",
+          { className: "row" },
+          live && el("button", { type: "button", className: "btn quiet small", onclick: (e) => copy(`${siteUrl()}#invite=${inv.code}`, e.currentTarget) }, "Copy"),
+          !cancelled && (claim || !expired) && confirmButton(claim ? "Remove" : "Cancel", "Sure?", async () => {
+            await net.void(inv.key);
+            if (freshInvite?.key === inv.key) freshInvite = null;
+            showPanel("invite");
+          }),
+        ),
+      );
+    });
+    if (rows.length) parts.push(el("h3", {}, "Your invites"), el("p", { className: "note" }, "Removing someone also removes everyone they invited."), el("ul", {}, rows));
+    return parts;
+  },
+
+  people() {
+    const row = (name, detail, ...actions) => el("li", {}, el("div", {}, name, el("small", {}, detail)), el("div", { className: "row" }, ...actions));
+    const about = (p, rivets) => `${p.invitedBy ? `Invited by ${p.invitedBy}` : "Founder"}, ${rivets} of ${RIVETS} rivets`;
+    const rows = [row(`${myPass.name} (you)`, about(myPass, save.rivets.length))];
+    for (const [id, p] of net.players) {
+      const key = p.pass.player;
+      const above = key !== myPass.player && (p.pass.founder === myPass.player || p.pass.hops.slice(0, -1).some((h) => h.player === myPass.player));
+      rows.push(
+        row(
+          p.pass.name,
+          about(p.pass, p.rivets),
+          el("button", {
+            type: "button",
+            className: "btn quiet small",
+            onclick: () => {
+              muted.has(key) ? muted.delete(key) : (muted.add(key), others.get(id)?.avatar.hush());
+              showPanel("people");
+            },
+          }, muted.has(key) ? "Unmute" : "Mute"),
+          above && confirmButton("Remove", "Sure?", () => net.void(key)),
+        ),
+      );
+    }
+    return [
+      others.size === 0 && el("p", {}, relayNote()),
+      el("ul", {}, rows),
+      el("p", { className: "note" }, "You can remove anyone who came in through you, and everyone they invited goes too."),
+    ];
+  },
+
+  you() {
+    const change = () => {
+      avatar.setLook(save.look, allFound());
+      net.updateProfile(profile());
+    };
+    const link = () => {
+      const data = { secret: me.secret, room: me.room, pass: me.pass, invites: me.invites.slice(0, 5), rivets: save.rivets };
+      return `${siteUrl()}#pass=${b64(new TextEncoder().encode(JSON.stringify(data)))}`;
+    };
+    return [
+      ...lookPicker(change),
+      el("fieldset", {}, el("legend", {}, "Sound"), el("div", { className: "choices" },
+        ...[["On", false], ["Off", true]].map(([t, m]) =>
+          el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t)))),
+      el("h3", {}, "Your pass"),
+      el("p", {}, "Your pass lives in this browser. Copy your pass link to use it on another device, or keep it somewhere safe in case you clear your browser data."),
+      el("p", { className: "note" }, "Keep this link private. Whoever opens it becomes you."),
+      el("button", { type: "button", className: "btn", onclick: (e) => copy(link(), e.currentTarget) }, "Copy my pass link"),
+    ];
+  },
+};
+function relayNote() {
+  const live = Object.values(getRelaySockets()).some((s) => s?.readyState === 1);
+  return live ? "Nobody else is here right now. Leave the town open and they'll appear when they arrive." : "Still reaching the matchmaking relays. If this doesn't change, your network may be blocking them.";
+}
+
+// ---------- Rivets ----------
+
+const showRivets = () => ($("rivets").lastElementChild.textContent = `${save.rivets.length} / ${RIVETS}`);
+function hideRivet(r) {
+  r.taken = true;
+  r.group.visible = false;
+}
+function checkRivets() {
+  for (const r of world.rivets) {
+    if (r.taken || Math.hypot(r.x - player.pos.x, r.z - player.pos.z) > 1.1 || Math.abs(r.y + 0.6 - player.pos.y) > 1.7) continue;
+    hideRivet(r);
+    save.rivets.push(r.id);
+    persist();
+    showRivets();
+    if (allFound()) {
+      sound.play("all");
+      toast("That's every rivet in town. The golden hard hat is yours.", false, 9000);
+      avatar.setLook(save.look, true);
+      avatar.play(4);
+      line(null, "You found every rivet");
+    } else {
+      sound.play("rivet");
+      if (save.rivets.length === 1) toast(`A golden rivet! There are ${RIVETS} around town. Find them all for a golden hard hat.`, false, 7000);
+    }
+    net.updateProfile(profile());
+  }
+}
+
+// ---------- Map ----------
+
+const map = $("map").getContext("2d");
+function drawMap() {
+  const S = 240;
+  const scale = 1.75;
+  const g = map;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = world.winter ? "#dfe8ea" : "#8aa765";
+  g.fillRect(0, 0, S, S);
+  g.translate(S / 2, S / 2);
+  g.rotate(player.cam.yaw - Math.PI);
+  g.scale(scale, scale);
+  g.translate(-player.pos.x, -player.pos.z);
+  const r = (x, z, w, d, c) => {
+    g.fillStyle = c;
+    g.fillRect(x - w / 2, z - d / 2, w, d);
+  };
+  r(90, 0, 10, 300, "#5f9db0");
+  r(0, 0, 134, 134, "#5a5d63");
+  r(0, 0, 9, 240, "#5a5d63");
+  r(0, 0, 240, 9, "#5a5d63");
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    r(x * 30.75, z * 45.75, 51.5, 22.5, "#b9b2a3");
+    r(x * 45.75, z * 30.75, 22.5, 51.5, "#b9b2a3");
+  }
+  r(0, 0, 51, 51, "#c9bfa9");
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    r(x * 14.5, z * 14.5, 17, 17, world.winter ? "#eef3f4" : "#8aa765");
+    r(x * 20.7, z * 45.75, 28, 14.5, "#a3604a");
+    r(z * 45.75, x * 20.7, 14.5, 28, "#a3604a");
+  }
+  g.lineWidth = 2.6;
+  g.strokeStyle = "#2f5a4b";
+  g.beginPath();
+  g.roundRect(-62, -62, 124, 124, 14);
+  g.stroke();
+  const dot = (x, z, size, c) => {
+    g.beginPath();
+    g.arc(x, z, size, 0, 7);
+    g.fillStyle = c;
+    g.fill();
+  };
+  dot(45, -45, 5, "#b84a30");
+  for (const c of train.cars) dot(c.x, c.z, 3.4, "#e6a92f");
+  g.strokeStyle = "#fff";
+  g.lineWidth = 1;
+  for (const o of others.values())
+    if (o.target) {
+      dot(o.pos.x, o.pos.z, 3.4, "#c23f18");
+      g.stroke();
+    }
+  g.setTransform(1, 0, 0, 1, S / 2, S / 2);
+  g.rotate(player.cam.yaw - player.yaw);
+  g.beginPath();
+  g.moveTo(0, -13);
+  g.lineTo(9, 9);
+  g.lineTo(0, 4);
+  g.lineTo(-9, 9);
+  g.closePath();
+  g.fillStyle = "#16332c";
+  g.strokeStyle = "#fff";
+  g.lineWidth = 3;
+  g.stroke();
+  g.fill();
+}
+
+// ---------- Sending ----------
+
+let lastPacket = "";
+let lastSent = 0;
+function sendState(force) {
+  if (!net?.players.size) return;
+  const p = player.packet(avatar.emote);
+  const text = p.join();
+  const now = performance.now();
+  // Standing still costs one message a second instead of twelve.
+  if (!force && text === lastPacket && now - lastSent < 1000) return;
+  lastPacket = text;
+  lastSent = now;
+  net.broadcast(net.state, p);
+}
+let ballWasMoving = false;
+setInterval(() => {
+  if (!inTown) return;
+  sendState(false);
+  if (ball.mine && net.players.size && (ball.moving || ballWasMoving)) net.broadcast(net.ball, ball.packet());
+  ballWasMoving = ball.moving;
+}, 83);
+
+// ---------- Every frame ----------
+
+function updateOthers(dt) {
+  const k = 1 - Math.exp(-11 * dt);
+  for (const o of others.values()) {
+    const t = o.target;
+    if (!t) continue;
+    if (o.snap) {
+      if (t.car < 0 && o.avatar.root.visible && Math.hypot(t.x - o.pos.x, t.z - o.pos.z) < 6) o.rel = { ...o.pos, yaw: o.yaw };
+      else if (t.car >= 0 && o.avatar.root.visible) {
+        const l = train.toLocal(t.car, o.pos.x, o.pos.z);
+        o.rel = Math.hypot(l.x - t.x, l.z - t.z) < 6 ? { x: l.x, y: o.pos.y, z: l.z, yaw: o.yaw - train.cars[t.car].yaw } : { ...t };
+      } else o.rel = { ...t };
+      o.snap = false;
+    }
+    const r = o.rel;
+    if (Math.hypot(t.x - r.x, t.y - r.y, t.z - r.z) > 12) Object.assign(r, { x: t.x, y: t.y, z: t.z });
+    r.x += (t.x - r.x) * k;
+    r.y += (t.y - r.y) * k;
+    r.z += (t.z - r.z) * k;
+    const d = t.yaw - r.yaw;
+    r.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * k;
+    const w = t.car >= 0 ? train.toWorld(t.car, r.x, r.z) : r;
+    o.pos = { x: w.x, y: r.y, z: w.z };
+    o.yaw = r.yaw + (t.car >= 0 ? train.cars[t.car].yaw : 0);
+    o.avatar.root.position.set(o.pos.x, o.pos.y, o.pos.z);
+    o.avatar.root.rotation.y = o.yaw;
+    o.avatar.root.visible = true;
+    o.avatar.animate(dt, t.speed, t.air);
+  }
+}
+
+let last = performance.now();
+let slow = 0;
+let mapTimer = 0;
+let stepPhase = 0;
+let wasStopped = train.now.stopped;
+
+function tick(dt) {
+  const now = Date.now() / 1000;
+  if (inTown) player.boardCheck();
+  train.update(now);
+  if (inTown) {
+    player.ride();
+    if (player.update(dt, input.read())) {
+      sound.play("jump");
+      input.jumpQueued = 0;
+    }
+    if (ball.touch(player)) sound.play("kick");
+    checkRivets();
+    avatar.root.position.set(player.pos.x, player.pos.y, player.pos.z);
+    avatar.root.rotation.y = player.yaw;
+    avatar.animate(dt, player.speed, !player.grounded);
+    player.placeCamera(camera, dt);
+    avatar.body.visible = player.cam.now > 1.1;
+    if (player.grounded && player.speed > 1) {
+      stepPhase += dt * (2.2 + player.speed * 1.75);
+      if (stepPhase > Math.PI) {
+        stepPhase -= Math.PI;
+        sound.play("step");
+      }
+    }
+  } else {
+    // Behind the ticket: a slow turn around the square.
+    const a = now * 0.035;
+    camera.position.set(Math.sin(a) * 34, 15, Math.cos(a) * 34);
+    camera.lookAt(0, 6, 0);
+  }
+  ball.update(dt);
+  updateOthers(dt);
+  const { day } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
+  if (inTown) {
+    if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
+    wasStopped = train.now.stopped;
+    if ((mapTimer -= dt) < 0) {
+      mapTimer = 0.07;
+      drawMap();
+      const mins = Math.floor((day * 1440) / 10) * 10;
+      $("clock").textContent = `${((Math.floor(mins / 60) + 11) % 12) + 1}:${String(mins % 60).padStart(2, "0")} ${mins < 720 ? "am" : "pm"}`;
+      const t = train.now;
+      $("line").textContent = t.stopped ? `Train boarding at ${t.station}, leaves in ${Math.ceil(t.wait)}s` : `Train to ${t.station} in ${Math.ceil(t.wait)}s`;
+    }
+  }
+}
+const ORIGIN = new T.Vector3();
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  const raw = (t - last) / 1000;
+  last = t;
+  tick(Math.min(0.05, Math.max(0.001, raw)));
+  renderer.render(scene, camera);
+  // If the device can't keep up, lower the resolution rather than the frame rate.
+  if (inTown && raw < 0.5) {
+    slow = raw > 1 / 38 ? slow + raw : Math.max(0, slow - raw * 2);
+    if (slow > 3 && pixelRatio > 0.8) {
+      pixelRatio = Math.max(0.8, pixelRatio * 0.8);
+      slow = 0;
+      resize();
+    }
+  }
+}
+requestAnimationFrame(frame);
+openGate();

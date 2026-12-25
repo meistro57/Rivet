@@ -1,0 +1,37 @@
+// filename: config.js
+// The town's setup sheet. This is the only file you need to edit.
+
+export default {
+  // Name shown on the ticket and in the browser tab.
+  TOWN_NAME: "Rivet",
+
+  // The founder's public key. Leave empty until you have claimed the town in
+  // the browser; the game then gives you the line to paste here. Once it is
+  // set, only invites that trace back to you are accepted on this site.
+  FOUNDER: "",
+
+  // Keeps your town's matchmaking apart from everyone else's.
+  // Anything unique works. Changing it later splits old and new visitors.
+  APP_ID: "rivet-town-meistro57",
+
+  // How many hand-offs an invite chain can have. You are generation 0, people
+  // you invite are 1, people they invite are 2, and so on. Links get longer
+  // with each generation; 6 keeps them under Discord's 2,000 characters.
+  MAX_GENERATIONS: 6,
+
+  // Days before an unused invite expires.
+  INVITE_DAYS: 14,
+
+  // Every player connects to every other player, so upload bandwidth sets the
+  // ceiling. 16 is a sensible limit for home connections.
+  MAX_PLAYERS: 16,
+
+  // Optional. Some phone networks and office firewalls block direct
+  // connections, and those players need a TURN server. Example:
+  // [{ urls: "turn:your.server:3478", username: "user", credential: "pass" }]
+  // Anything written here is public.
+  TURN_SERVERS: [],
+
+  // Optional. Your own Nostr relays for matchmaking. Empty uses public ones.
+  RELAYS: [],
+};
