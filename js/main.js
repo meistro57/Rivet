@@ -13,6 +13,20 @@ import { Avatar, COATS, SKINS, HATS, EMOTES, cleanLook } from "./avatar.js";
 import { Net } from "./net.js";
 import * as sound from "./sound.js";
 import { foundTown, makeInvite, readInvite, claimInvite, parsePass, checkPass, cleanName, Ledger, b64, unb64 } from "./invite.js";
+import {
+  AuthClientError,
+  checkService,
+  credentialNeedsRefresh,
+  describeAuthError,
+  exchangeTicket,
+  generatePlayerKey,
+  parseAuthHash,
+  publicKeyForSecret,
+  refreshSession,
+  revokeSession,
+  startUrl,
+  validateDiscordConfig,
+} from "./discord-auth.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -100,6 +114,9 @@ let avatar = null;
 let net = null;
 let ledger = null;
 let inTown = false;
+let discordSession = null;
+let discordRefreshing = false;
+let discordRenewTimer = null;
 const others = new Map(); // peerId -> { avatar, name, target, ... }
 const muted = new Set(); // player keys
 
@@ -181,6 +198,291 @@ async function enterWith(pass) {
   save.me = pass;
   persist();
   await enter();
+}
+
+// ---------- Discord resident gate ----------
+
+const discordEnabled = () => config.DISCORD_AUTH?.ENABLED === true;
+const discordReturnUrl = () => config.DISCORD_AUTH.RETURN_URL || location.origin + location.pathname;
+const discordPlayerKey = () =>
+  save.discord?.secret && save.discord?.publicKey
+    ? { secret: save.discord.secret, publicKey: save.discord.publicKey }
+    : null;
+
+async function ensureDiscordKey() {
+  const existing = save.discord ?? {};
+  if (existing.secret) {
+    try {
+      const publicKey = await publicKeyForSecret(existing.secret);
+      if (!existing.publicKey || existing.publicKey === publicKey) {
+        save.discord = { ...existing, publicKey };
+        persist();
+        return save.discord;
+      }
+    } catch {
+      /* regenerate below */
+    }
+  }
+  const key = await generatePlayerKey();
+  save.discord = { secret: key.secret, publicKey: key.publicKey };
+  persist();
+  return save.discord;
+}
+
+function rememberDiscordSession(session) {
+  discordSession = { ...session, secret: save.discord.secret, publicKey: save.discord.publicKey };
+  save.discord = {
+    ...save.discord,
+    refreshToken: session.refreshToken,
+    resident: session.resident,
+  };
+  persist();
+}
+
+function clearDiscordToken() {
+  discordSession = null;
+  if (!save.discord) return;
+  const { secret, publicKey } = save.discord;
+  if (secret && publicKey) save.discord = { secret, publicKey };
+  else delete save.discord;
+  persist();
+}
+
+async function refreshDiscordSession() {
+  const d = save.discord;
+  if (!d?.secret || !d.publicKey || !d.refreshToken) throw new AuthClientError("invalid_session");
+  const session = await refreshSession({
+    auth: config.DISCORD_AUTH,
+    secret: d.secret,
+    publicKey: d.publicKey,
+    refreshToken: d.refreshToken,
+  });
+  rememberDiscordSession(session);
+  return session;
+}
+
+async function exchangeDiscordTicket(ticket) {
+  const d = save.discord;
+  if (!d?.secret || !d.publicKey) throw new AuthClientError("invalid_player_key");
+  const session = await exchangeTicket({
+    auth: config.DISCORD_AUTH,
+    secret: d.secret,
+    publicKey: d.publicKey,
+    ticket,
+  });
+  rememberDiscordSession(session);
+  return session;
+}
+
+async function startDiscordLogin(button, err) {
+  const configError = validateDiscordConfig(config.DISCORD_AUTH);
+  if (configError) {
+    err.textContent = configError;
+    err.hidden = false;
+    return;
+  }
+  button.disabled = true;
+  err.hidden = true;
+  const label = button.textContent;
+  button.textContent = "Checking sign-in service…";
+  try {
+    const key = await ensureDiscordKey();
+    await checkService({ auth: config.DISCORD_AUTH });
+    location.assign(startUrl(config.DISCORD_AUTH, key.publicKey, discordReturnUrl()));
+  } catch (error) {
+    button.disabled = false;
+    button.replaceChildren(
+      el("span", { className: "discord-mark", "aria-hidden": "true" }),
+      label,
+    );
+    err.textContent = describeAuthError(error?.code ?? "service_offline");
+    err.hidden = false;
+  }
+}
+
+function showDiscordLogin(error) {
+  const configError = validateDiscordConfig(config.DISCORD_AUTH);
+  const err = el("p", {
+    className: "error",
+    role: "alert",
+    hidden: !error && !configError,
+  }, configError || (error ? describeAuthError(error) : ""));
+  const button = el(
+    "button",
+    {
+      type: "button",
+      className: "btn discord go",
+      disabled: Boolean(configError),
+      onclick: () => startDiscordLogin(button, err),
+    },
+    el("span", { className: "discord-mark", "aria-hidden": "true" }),
+    configError ? "Discord sign-in unavailable" : "Sign in with Discord",
+  );
+  ticket(
+    "Discord residence",
+    el(
+      "div",
+      { className: "body" },
+      el("p", { className: "lead" }, `Enter ${config.TOWN_NAME} with your Discord account. Only members of the town's Discord server with the Rivet role can come in.`),
+      err,
+      button,
+      el("p", { className: "note" }, "Your browser creates a local key for this town. Your Discord sign-in and room access stay on the town's auth service."),
+    ),
+  );
+}
+
+function showDiscordReturning(error) {
+  const saved = save.discord;
+  if (!saved?.refreshToken || !saved.secret || !saved.publicKey) return showDiscordLogin(error);
+  const name = saved.resident?.displayName || "resident";
+  const err = el("p", { className: "error", role: "alert", hidden: !error }, error ? describeAuthError(error) : "");
+  const go = el(
+    "button",
+    {
+      type: "button",
+      className: "btn go",
+      onclick: async () => {
+        go.disabled = true;
+        const label = go.textContent;
+        go.textContent = "Checking your residence…";
+        err.hidden = true;
+        try {
+          await refreshDiscordSession();
+          await enter();
+        } catch (x) {
+          go.disabled = false;
+          go.textContent = label;
+          const code = x?.code ?? "service_offline";
+          if (["invalid_session", "reauth_required", "role_required", "guild_required", "membership_pending", "invalid_proof"].includes(code)) {
+            clearDiscordToken();
+            return showDiscordLogin(code);
+          }
+          err.textContent = describeAuthError(code);
+          err.hidden = false;
+        }
+      },
+    },
+    "Enter the town",
+  );
+  ticket(
+    "Discord resident",
+    el(
+      "div",
+      { className: "body" },
+      el("p", { className: "lead" }, "Welcome back, ", el("b", {}, name), "."),
+      el("p", { className: "note" }, "Your Discord residence is verified by this town's auth service."),
+      err,
+      go,
+      el("button", { type: "button", className: "btn quiet", onclick: signOutDiscord }, "Sign out"),
+    ),
+  );
+}
+
+async function signOutDiscord() {
+  const d = save.discord;
+  if (d?.refreshToken && d.secret && d.publicKey && !validateDiscordConfig(config.DISCORD_AUTH)) {
+    try {
+      await revokeSession({
+        auth: config.DISCORD_AUTH,
+        secret: d.secret,
+        publicKey: d.publicKey,
+        refreshToken: d.refreshToken,
+      });
+    } catch {
+      /* sign out locally even if the service is offline */
+    }
+  }
+  clearInterval(discordRenewTimer);
+  discordRenewTimer = null;
+  net?.leave();
+  net = null;
+  discordSession = null;
+  delete save.discord;
+  persist();
+  location.reload();
+}
+
+function leaveDiscordTown(code) {
+  clearInterval(discordRenewTimer);
+  discordRenewTimer = null;
+  net?.leave();
+  net = null;
+  if (avatar) {
+    scene.remove(avatar.root);
+    avatar = null;
+  }
+  for (const o of others.values()) {
+    scene.remove(o.avatar.root);
+    o.avatar.dispose?.();
+  }
+  others.clear();
+  inTown = false;
+  input.enabled = false;
+  $("hud").hidden = true;
+  $("panel").hidden = true;
+  openPanel = null;
+  $("gate").hidden = false;
+  clearDiscordToken();
+  showDiscordLogin(code);
+}
+
+function startDiscordRenewal() {
+  clearInterval(discordRenewTimer);
+  discordRenewTimer = setInterval(async () => {
+    if (!inTown || !discordSession || discordRefreshing) return;
+    if (!credentialNeedsRefresh(discordSession.payload, Date.now(), 60_000)) return;
+    discordRefreshing = true;
+    try {
+      const session = await refreshDiscordSession();
+      discordSession = session;
+      if (myPass) myPass.name = session.resident.displayName;
+      await net?.updateCredential(session.credential);
+    } catch (error) {
+      const code = error?.code ?? "service_offline";
+      const expired = !discordSession || Date.now() >= discordSession.payload.exp * 1000;
+      if (
+        expired ||
+        ["role_required", "guild_required", "membership_pending", "reauth_required", "invalid_session", "invalid_proof"].includes(code)
+      ) {
+        leaveDiscordTown(code);
+      } else {
+        toast(describeAuthError(code), true, 7000);
+      }
+    } finally {
+      discordRefreshing = false;
+    }
+  }, 5000);
+}
+
+async function processDiscordGate() {
+  const legacyHash = /^#(invite|pass)=/.test(location.hash);
+  const authHash = parseAuthHash(location.hash);
+  if (legacyHash || authHash) history.replaceState(null, "", location.pathname);
+  if (validateDiscordConfig(config.DISCORD_AUTH)) return showDiscordLogin();
+  if (legacyHash) return showDiscordLogin("invite_disabled");
+  if (authHash?.error) {
+    if (["role_required", "guild_required", "membership_pending", "reauth_required", "invalid_session"].includes(authHash.error)) {
+      clearDiscordToken();
+    }
+    return showDiscordLogin(authHash.error);
+  }
+  if (authHash && "ticket" in authHash) {
+    ticket("Discord residence", el("div", { className: "body" }, el("p", { className: "note" }, "Signing you in with Discord…")));
+    if (!discordPlayerKey()) return showDiscordLogin("invalid_player_key");
+    try {
+      await exchangeDiscordTicket(authHash.ticket);
+      await enter();
+    } catch (error) {
+      const code = error?.code ?? "service_offline";
+      if (["role_required", "guild_required", "membership_pending", "reauth_required", "invalid_session", "invalid_ticket", "invalid_state", "invalid_proof"].includes(code)) {
+        clearDiscordToken();
+      }
+      return showDiscordLogin(code);
+    }
+    return;
+  }
+  if (save.discord?.refreshToken && save.discord?.secret) return showDiscordReturning();
+  showDiscordLogin();
 }
 
 function showGate(error) {
@@ -304,6 +606,7 @@ async function useCode(text) {
 }
 
 async function openGate() {
+  if (discordEnabled()) return processDiscordGate();
   if (/^#(invite|pass)=/.test(location.hash)) {
     if (save.me && location.hash.startsWith("#invite=")) {
       history.replaceState(null, "", location.pathname);
@@ -340,15 +643,29 @@ addEventListener("hashchange", () => !inTown && openGate());
 
 async function enter() {
   sound.startSound(!!save.muted);
-  myPass = await checkPass(me.pass, config.FOUNDER);
-  const saved = save.ledger?.town === myPass.founder ? save.ledger : undefined;
-  ledger = new Ledger(myPass.founder, saved, () => {
-    save.ledger = { town: myPass.founder, ...ledger.toJSON() };
-    persist();
-    if (openPanel === "invite") showPanel("invite");
-  });
-  const problem = ledger.judge(myPass);
-  if (problem === "void") throw new Error("Your pass was cancelled by someone further up your invite chain.");
+  const discord = discordEnabled() && discordSession;
+  if (discord) {
+    if (Date.now() >= discord.payload.exp * 1000) throw new AuthClientError("credential_expired");
+    myPass = {
+      name: discord.resident.displayName,
+      player: discord.payload.sub,
+      founder: config.DISCORD_AUTH.AUDIENCE,
+      generation: config.MAX_GENERATIONS,
+      invitedBy: null,
+      hops: [],
+    };
+    ledger = null;
+  } else {
+    myPass = await checkPass(me.pass, config.FOUNDER);
+    const saved = save.ledger?.town === myPass.founder ? save.ledger : undefined;
+    ledger = new Ledger(myPass.founder, saved, () => {
+      save.ledger = { town: myPass.founder, ...ledger.toJSON() };
+      persist();
+      if (openPanel === "invite") showPanel("invite");
+    });
+    const problem = ledger.judge(myPass);
+    if (problem === "void") throw new Error("Your pass was cancelled by someone further up your invite chain.");
+  }
 
   avatar = new Avatar("", save.look, allFound());
   scene.add(avatar.root);
@@ -360,9 +677,19 @@ async function enter() {
   input.enabled = true;
   player.spawn();
   setTimeout(() => $("keys").classList.add("gone"), 14000);
-  if (!storageWorks) toast("This browser isn't saving data, so your pass will be lost when you close the tab. Copy your pass link from You.", true, 12000);
+  if (!storageWorks) toast(discord ? "This browser isn't saving data, so you'll need to sign in with Discord again next time." : "This browser isn't saving data, so your pass will be lost when you close the tab. Copy your pass link from You.", true, 12000);
 
-  net = new Net(me, myPass, ledger, {
+  const discordNet = discord
+    ? {
+        credential: discord.credential,
+        secret: discord.secret,
+        publicKey: discord.publicKey,
+        payload: discord.payload,
+        matchmaking: discord.matchmaking,
+        auth: config.DISCORD_AUTH,
+      }
+    : null;
+  net = new Net(discord ? null : me, discord ? null : myPass, discord ? null : ledger, {
     join(id, p) {
       others.set(id, makeOther(p));
       line(null, `${p.pass.name} came to town`);
@@ -371,11 +698,15 @@ async function enter() {
       if (ball.seq) net.send(net.ball, ball.packet(), id);
       refreshPeople();
     },
-    leave(id, p, removed) {
+    leave(id, p, removed, reason) {
       others.get(id)?.avatar.dispose();
       others.delete(id);
       if (removed !== null) {
-        line(null, `${p.pass.name} ${removed ? "had their pass cancelled" : "left town"}`);
+        let ending;
+        if (reason === "expired") ending = "left town (access expired)";
+        else if (reason) ending = "left town (access ended)";
+        else ending = removed ? (discordEnabled() ? "left town (access ended)" : "had their pass cancelled") : "left town";
+        line(null, `${p.pass.name} ${ending}`);
         sound.play("leave");
       }
       refreshPeople();
@@ -407,6 +738,10 @@ async function enter() {
     },
     ball: (id, d) => ball.receive(d),
     refused(reason) {
+      if (discordEnabled() && ["expired", "invalid", "wrong-town", "void", "used"].includes(reason)) {
+        leaveDiscordTown(reason === "expired" ? "credential_expired" : reason === "wrong-town" ? "wrong_audience" : "invalid_proof");
+        return;
+      }
       const text = {
         void: "Your pass was cancelled by someone further up your invite chain. Other players can't see you now.",
         used: "Someone here says your invite was already used by another person, so they can't let you in. Ask for a new one. If you're moving devices, use your pass link instead.",
@@ -414,7 +749,7 @@ async function enter() {
       }[reason];
       if (refusedOnce.has(reason)) return;
       refusedOnce.add(reason);
-      toast(text, true, 15000);
+      toast(text ?? "Your residence couldn't be verified. Sign in with Discord again.", true, 15000);
     },
     error(e) {
       if (e.code === "peer-connect-failed" && !warnedConnect) {
@@ -422,9 +757,14 @@ async function enter() {
         toast("A player is trying to join, but one of your networks is blocking the connection. Switching between Wi-Fi and mobile data often fixes it.", true, 12000);
       }
     },
-  });
+  }, discord ? { mode: "discord", discord: discordNet } : undefined);
   try {
     await net.start(profile());
+    if (discord) {
+      const navInvite = document.querySelector('[data-panel="invite"]');
+      if (navInvite) navInvite.textContent = "Resident";
+      startDiscordRenewal();
+    }
   } catch (e) {
     console.error(e);
     toast("Couldn't start multiplayer. You can look around, but nobody else will show up until you reload.", true, 12000);
@@ -520,7 +860,7 @@ $("panel").addEventListener("keydown", (e) => e.key === "Escape" && closePanel()
 
 function showPanel(name) {
   document.exitPointerLock?.();
-  const title = { invite: "Invite", people: "People", you: "You" }[name];
+  const title = { invite: discordEnabled() ? "Resident" : "Invite", people: "People", you: "You" }[name];
   openPanel = name;
   $("panel").replaceChildren(
     el("div", { className: "top" }, el("h2", {}, title), el("button", { type: "button", className: "btn quiet small", onclick: closePanel }, "Close")),
@@ -568,6 +908,13 @@ const shareButton = (text, url) =>
 let freshInvite = null;
 const PANELS = {
   invite() {
+    if (discordEnabled()) {
+      return [
+        el("p", {}, `You are signed in as ${myPass.name} through Discord.`),
+        el("p", { className: "note" }, "Residence comes from the Rivet role in the town's Discord server. Access is re-checked when your short-lived credential renews."),
+        el("button", { type: "button", className: "btn quiet", onclick: signOutDiscord }, "Sign out"),
+      ];
+    }
     const parts = [];
     if (!config.FOUNDER && !myPass.invitedBy) {
       const entry = `FOUNDER: "${myPass.founder}",`;
@@ -647,6 +994,31 @@ const PANELS = {
 
   people() {
     const row = (name, detail, ...actions) => el("li", {}, el("div", {}, name, el("small", {}, detail)), el("div", { className: "row" }, ...actions));
+    if (discordEnabled()) {
+      const rows = [row(`${myPass.name} (you)`, "Verified Discord resident")];
+      for (const [id, p] of net.players) {
+        const key = p.pass.player;
+        rows.push(
+          row(
+            p.name ?? p.pass.name,
+            "Verified Discord resident",
+            el("button", {
+              type: "button",
+              className: "btn quiet small",
+              onclick: () => {
+                muted.has(key) ? muted.delete(key) : (muted.add(key), others.get(id)?.avatar.hush());
+                showPanel("people");
+              },
+            }, muted.has(key) ? "Unmute" : "Mute"),
+          ),
+        );
+      }
+      return [
+        others.size === 0 && el("p", {}, relayNote()),
+        el("ul", {}, rows),
+        el("p", { className: "note" }, "Residents are verified through Discord by the town's auth service."),
+      ];
+    }
     const about = (p, rivets) => `${p.invitedBy ? `Invited by ${p.invitedBy}` : "Founder"}, ${rivets} of ${RIVETS} rivets`;
     const rows = [row(`${myPass.name} (you)`, about(myPass, save.rivets.length))];
     for (const [id, p] of net.players) {
@@ -680,6 +1052,19 @@ const PANELS = {
       avatar.setLook(save.look, allFound());
       net.updateProfile(profile());
     };
+    const soundPicker = el("fieldset", {}, el("legend", {}, "Sound"), el("div", { className: "choices" },
+      ...[['On', false], ['Off', true]].map(([t, m]) =>
+        el("button", { type: "button", "aria-pressed": String(sound.muted === m), onclick: () => { sound.setMuted(m); save.muted = m; persist(); showPanel("you"); } }, t))));
+    if (discordEnabled()) {
+      return [
+        ...lookPicker(change),
+        soundPicker,
+        el("h3", {}, "Discord resident"),
+        el("p", {}, `Signed in as ${myPass ? myPass.name : "resident"}.`),
+        el("p", { className: "note" }, "Your browser holds a local resident key bound to your short-lived Discord credential. Access is renewed while you are in town."),
+        el("button", { type: "button", className: "btn", onclick: signOutDiscord }, "Sign out"),
+      ];
+    }
     const link = () => {
       const data = { secret: me.secret, room: me.room, pass: me.pass, invites: me.invites.slice(0, 5), rivets: save.rivets };
       return `${siteUrl()}#pass=${b64(new TextEncoder().encode(JSON.stringify(data)))}`;

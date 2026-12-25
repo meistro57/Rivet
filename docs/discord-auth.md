@@ -1,14 +1,15 @@
-# Rivet Discord authentication service (Mission 01)
+# Rivet Discord authentication (Missions 01–02)
 
 This directory contains the self-hosted, Node-based Discord OAuth and
 Rivet-role admission service delivered by
-[issue #2](https://github.com/meistro57/Rivet/issues/2).
+[issue #2](https://github.com/meistro57/Rivet/issues/2), plus the browser and
+peer-to-peer integration from [issue #3](https://github.com/meistro57/Rivet/issues/3).
 
-> **Status:** the GitHub Pages frontend is intentionally unchanged. Rivet still
-> uses its standalone signed-invite mode until Mission 02 wires the browser
-> login flow and peer-verified credentials into `js/main.js` / `js/net.js`.
-> The service exists, is tested against a mock Discord API, and is ready for
-> that contract.
+> **Status:** Discord resident mode is **opt-in and off by default** in
+> `config.js` (`DISCORD_AUTH.ENABLED: false`). Deployments that want it enable
+> it and configure their auth service URL and pinned issuer key. Standalone
+> founder/invite mode remains the default and is fully operational. The static
+> Pages build still needs no secrets and no build step.
 
 No paid services, credentials, or secrets are committed. The service has **no
 npm dependencies**; it uses Node 20+ built-ins (`node:http`, `node:crypto`,
@@ -80,7 +81,82 @@ timeouts all fail closed.
 Discord-mode matchmaking room material (`appId`, `roomId`, `password`) is kept
 in the auth service's private environment, never in `config.js` or the static
 bundle, and is returned only from authenticated exchange/refresh JSON responses
-(never in URLs, health/keys endpoints, errors, or logs).
+(never in URLs, health/keys endpoints, errors, or logs). The browser passes
+that material to `Net` for Discord mode; it is not persisted to localStorage.
+
+## Browser Discord mode (Mission 02)
+
+Enable Discord admission in [`config.js`](../config.js):
+
+```js
+DISCORD_AUTH: {
+  ENABLED: true,
+  AUTH_BASE_URL: "https://auth.example.com",
+  ISSUER: "https://auth.example.com",
+  AUDIENCE: "rivet-town-meistro57", // must match auth TOWN_AUDIENCE
+  ISSUER_KEY_ID: "rivet-2026-01",   // from /auth/keys or your deploy notes
+  ISSUER_PUBLIC_KEY: "<raw-base64url-public-key>",
+  RETURN_URL: "https://meistro57.github.io/Rivet/", // exact allowlisted return URL
+},
+```
+
+All `DISCORD_AUTH` values are public; only the auth service holds secrets.
+With `ENABLED: true`, the legacy `#invite=`/`#pass=` gate is not shown or
+honored, saved invite passes are not accepted, and `Net` refuses legacy pass
+greetings. Misconfiguration fails closed on the Discord gate (no fallback to
+invites). With `ENABLED: false`, the original standalone invite gate and
+matchmaking code path run unchanged.
+
+Browser flow (`js/discord-auth.js` + `js/main.js`):
+
+1. The branded **Sign in with Discord** gate creates/reuses a browser-local raw
+   Ed25519 player key pair (`save.discord`, localStorage) and checks `/health`
+   before navigating so an offline service produces an understandable retry
+   state.
+2. Login opens `/auth/discord/start?player_pub=<pub>&return=<exact URL>`. On
+   return, `#rivet_auth=<ticket>` is removed from history immediately and the
+   ticket is POSTed to `/auth/exchange` with the signed proof. `#rivet_auth_error`
+   maps to readable denied-role, pending-membership, expired-session, offline
+   and retry messages via `describeAuthError()`.
+3. `exchangeTicket`/`refreshSession` verify the signed credential against the
+   pinned issuer key, `kid`, `issuer`, `audience`, expiry and bound player key
+   before accepting the session. The browser displays only the signed Discord
+   display name and opaque resident id; raw Discord user ids and OAuth tokens
+   never reach the browser.
+4. Returning browsers show a resident card and call `/auth/challenge` +
+   `/auth/refresh` with fresh proof before entering, receiving a new credential
+   and current matchmaking material. While in town, renewal runs before expiry;
+   role removal, revoked sessions, pending membership or an outage that outlasts
+   the credential leaves the town and shows the corresponding retry/denied gate.
+5. **Sign out** revokes the refresh session through `/auth/revoke` and clears
+   local Discord session data; the local player key is kept for retry/reuse.
+
+Peer handshake (`js/net.js`, Discord mode):
+
+1. A joining peer sends `hello { credential }` only. The receiver verifies the
+   credential signature/issuer/audience/key/expiry first; invalid credentials
+   get `refuse` (`invalid`, `expired` or `wrong-town`) and no challenge.
+2. A valid credential gets a fresh random `challenge { nonce }`. The prover
+   returns `proof { signature }` using the exact peer PoP message above, bound
+   to the verifier/prover peer ids and the credential `jti`. Key mismatch,
+   replay, expired or wrong-town credentials are rejected; no player is added.
+3. After verifying proof, each side sends `ready { profile }` and activates the
+   peer only when both proofs are verified and both ready messages are seen
+   (mutual authentication). `state`, `say`, `ball`, `look`/presence and any
+   ledger traffic are gated until activation; early gated packets from a
+   pending handshake are buffered (bounded) and replayed only after activation.
+4. Authenticated peers use the `matchmaking` `{ appId, roomId, password }`
+   from exchange/refresh, which is isolated from legacy invite appId/password/
+   room id. Legacy passes or edited local profiles cannot enter this room.
+5. Credential renewal sends `renew { credential }` to authenticated peers; they
+   verify the new credential (same resident/key), issue a one-time challenge,
+   verify fresh PoP, and update the peer expiry without dropping them. Peers
+   whose credential expires are refused and dropped by the periodic revalidation
+   (and clients leave town if their own renewal fails), keeping compliant-peer
+   eviction within the ≤5-minute credential bound.
+
+See [the peer-level contract](#credential-and-proof-of-possession-contract-for-mission-02)
+for exact formats and Mission 03+ integration notes.
 
 ## Files
 
@@ -95,6 +171,9 @@ bundle, and is returned only from authenticated exchange/refresh JSON responses
 | `server/src/store.js` | In-memory states, tickets, challenges, sessions |
 | `server/src/rate-limit.js` | Per-route/client fixed-window limiter |
 | `server/src/paths.js` | Static-web-root path guard and private config defaults |
+| `js/discord-auth.js` | Browser player keys, credential verification, API/PoP client and error messages |
+| `js/main.js` | Branded Discord gate, local session/renewal, panel identity behavior |
+| `js/net.js` | Discord credential + fresh PoP handshake, gating, renewal and legacy invite path |
 | `server/.env.example` | Example environment variables (no secrets) |
 | `server/scripts/generate-signing-key.js` | Operator key generator |
 | `server/test/*.test.js` | Automated tests with mock OAuth/Discord API |
@@ -445,7 +524,7 @@ separate matchmaking rooms.
 
 ## Testing summary
 
-`cd server && npm test` passes the Mission 01 + hardening suite:
+`cd server && npm test` passes the Mission 01 + hardening + Mission 02 suite:
 
 - Mock Discord OAuth token exchange and guild-member API for allowed member,
   missing role, wrong guild, pending membership, denied consent, timeout and
@@ -464,12 +543,27 @@ separate matchmaking rooms.
   static server rooted at the repo.
 - CORS/OPTIONS, rate limiting `429`, health/ready/keys endpoints and log
   secret redaction.
+- Browser auth client tests: contract message parity with the server, config/
+  fragment parsing, full mock-Discord ticket exchange and credential
+  verification, room material receipt, refresh rotation/replay/role removal,
+  pending membership, offline service, revoked sessions, tampered response,
+  forged/wrong-town/expired/key-mismatch credentials and offline errors.
+- Peer handshake tests with in-memory trystero-like room factory: two and three
+  independent valid residents, no gameplay data handled or sent before auth,
+  forged/expired/wrong-town/key-mismatch/replayed proof rejection, legacy
+  invitation greeting rejection, legacy invite mode regression, mixed-mode
+  matchmaking isolation, credential renewal and expired-peer disconnection.
 
 ## Limitations and known constraints
 
-- Mission 01 does **not** change the live Pages auth mode, `js/main.js`,
-  `js/net.js`, or invite behavior. Until Mission 02, Discord mode is not
-  exposed in the browser UI; standalone invite links remain the live mode.
+- Discord mode is opt-in via `config.js` `DISCORD_AUTH.ENABLED`; the default
+  deployment continues to use standalone signed invitations and the live Pages
+  build ships no secrets. Discord entry/renewal requires the auth service to be
+  online; service outage fails closed rather than falling back to invites.
+- Browser-local `save.discord` holds the browser player private key and refresh
+  token in localStorage (comparable to the existing legacy pass storage). Any
+  XSS or shared-device access can read it; keep the static site free of
+  third-party scripts and sign out on shared devices.
 - In-memory single-process state only: horizontal scaling would need shared
   state; a restart forces re-authentication for refresh but does not
   invalidate already-issued credentials before expiry.
@@ -493,31 +587,38 @@ separate matchmaking rooms.
 - No bot, voice, text bridge, profiles or deployment automation yet
   (Missions 03–07). No paid services are introduced.
 
-## Prerequisites for Mission 02
+## Mission 02 implementation notes and Mission 03+ handoff
 
-Before wiring the browser, Mission 02 should:
+Implemented in Mission 02:
 
-1. Generate a browser Ed25519 player key pair (raw 32-byte pub/secret format
-   compatible with `vendor/ed25519.js`) and keep the private key in the
-   browser; never send it to the auth service.
-2. Open `GET {PUBLIC_BASE_URL}/auth/discord/start?player_pub=<pub>&return=<exact configured URL>`
-   for login, consume `#rivet_auth=<ticket>` or explicit safe error fragment
-   codes, and POST `/auth/exchange` with the signed exchange proof; handle
-   denied-role, expired/replayed, offline and retry states.
-3. Store the returned credential and refresh token safely for the session,
-   use `/auth/challenge` + `/auth/refresh` before expiry with the signed proof,
-   and rotate/clear the refresh token correctly (avoid leaking it to URLs or
-   logs). Implement `/auth/revoke` on logout.
-4. Pin the issuer public key (`kid`/`publicKey` from `/auth/keys` at deploy
-   time or operator config), `ISSUER` and town `audience`; verify credential
-   signature/claims and `pub` binding without trusting display names.
-5. Extend `js/net.js` hello/refuse with the credential + fresh peer PoP
-   message above, bound to peer ids; gate state, chat, presence/avatar,
-   football and ledger traffic until verified; revalidate on expiry/refresh
-   and drop expired/revoked peers within the documented ≤5 minute bound; use
-   the `matchmaking` `{ appId, roomId, password }` returned from exchange/
-   refresh for Discord mode and keep it isolated from legacy invite rooms.
-   Handle `membership_pending`, `role_required`, `auth_unavailable` and
-   `reauth_required` errors with understandable retry/denied UI.
-6. Preserve standalone invite mode and all existing gameplay/controls; do not
-   ship secrets in the Pages build.
+1. Branded **Sign in with Discord** gate with explicit opt-in `DISCORD_AUTH`,
+   browser-generated raw Ed25519 keys, OAuth start redirect, fragment ticket
+   handling, secure POST exchange/refresh proofs, returning-resident refresh,
+   renewal before expiry, revoke on sign out, and readable denied-role,
+   pending-membership, expired-session, offline and retry states.
+2. `js/net.js` Discord handshake `hello` → `challenge` → `proof` → `ready`
+   with pinned issuer/town verification, fresh peer-bound PoP, mutual
+   activation and gated gameplay (state, chat, presence/avatar, football,
+   ledger). Early gated packets are buffered only until activation.
+3. Credential renewal (`renew` → challenge → fresh proof) updates peers without
+   dropping them; expiry revalidation disconnects peers within the ≤5-minute
+   bound. Discord matchmaking room material from exchange/refresh is isolated
+   from legacy invite rooms; legacy pass greetings and invite links are
+   rejected in Discord mode.
+4. Standalone invite mode remains the default (`DISCORD_AUTH.ENABLED: false`)
+   and its regression tests pass unchanged.
+
+For Mission 03+ (bot, voice presence, text bridge, profiles, deployment):
+
+- Keep `DISCORD_AUTH` values limited to public issuer/audience/key metadata;
+  never put room passwords, Discord tokens, or signing keys in `config.js`.
+- The resident identity in credentials is the opaque `sub`; bots/services that
+  need the Discord user id must verify it server-side and derive/correlate the
+  same resident id without exposing raw ids to peers.
+- Presence/voice/chat features should build on authenticated browser sessions
+  and server-side role checks; do not trust client-supplied names, ids or P2P
+  content. Keep multi-tab and reconnect behavior consistent with refresh-token
+  rotation and the documented ≤5-minute revocation bound.
+- Mission 07 should document remaining P2P IP exposure, modified-client limits,
+  room-material rotation, operation as a single auth instance, and rollback to
+  standalone invite mode (`DISCORD_AUTH.ENABLED: false`).

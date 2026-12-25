@@ -34,4 +34,18 @@ export default {
 
   // Optional. Your own Nostr relays for matchmaking. Empty uses public ones.
   RELAYS: [],
+
+  // Optional Discord resident mode. Leave ENABLED false to keep the standalone
+  // founder/invite town. When true, admission requires a verified Discord login
+  // from your self-hosted Rivet auth service (see docs/discord-auth.md).
+  // Everything here is public; never put room passwords or signing secrets here.
+  DISCORD_AUTH: {
+    ENABLED: false,
+    AUTH_BASE_URL: "", // e.g. "https://auth.example.com"
+    ISSUER: "", // expected credential issuer, e.g. "https://auth.example.com"
+    AUDIENCE: "", // expected town audience (matches auth TOWN_AUDIENCE)
+    ISSUER_KEY_ID: "", // pinned signing key id
+    ISSUER_PUBLIC_KEY: "", // pinned raw Ed25519 public key (base64url)
+    RETURN_URL: "", // exact public URL of this page, registered with the auth service
+  },
 };
