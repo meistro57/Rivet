@@ -60,7 +60,7 @@ function pick(list, seed, salt) {
   value ^= value >>> 16;
   value = Math.imul(value, 0x7feb352d) >>> 0;
   value ^= value >>> 15;
-  return list[value % list.length];
+  return list[(value >>> 0) % list.length]; // ^ leaves a signed number, and list[-2] is undefined
 }
 
 /** SoulSmith-inspired fictional seven-dimensional seeded encounter metadata. */

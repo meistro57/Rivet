@@ -7,6 +7,7 @@
 import { el } from "./dom.js";
 import { weatherSummary } from "./weather.js";
 import { cellLabel, CONSTRUCTION_PLOT, primitiveBox } from "./plot.js";
+import { SCENARIO_CARTRIDGE } from "./scenario-client.js";
 
 export function describeWorldError(code) {
   return (
@@ -582,3 +583,79 @@ export function createTestPlotView({
   };
 }
 
+export function createCavernView({ worldClient }) {
+  const root = el("div", { className: "kiosk-body works cavern" });
+  const intro = el("p", { className: "note banner" });
+  const status = el("p", { className: "note", role: "status" });
+  const clueList = el("ul", { className: "issue-list" });
+  const errorBox = el("p", { className: "error", role: "alert", hidden: true });
+  let busy = false;
+
+  function render(state = worldClient.state) {
+    const scenario = state?.scenario;
+    root.replaceChildren();
+    intro.textContent = scenario?.discoveryText ?? "The hidden cavern is waiting.";
+    root.append(intro);
+    if (scenario?.dimensions) {
+      status.textContent = `Fictional encounter record (${scenario.dimensions.version}): ${scenario.dimensions.discovery}, ${scenario.dimensions.intensity}, ${scenario.dimensions.turn}.`;
+    } else {
+      status.textContent = "";
+    }
+    root.append(status);
+    if (scenario?.status === "completed" && scenario.completionText) {
+      root.append(el("p", { className: "works-result" }, scenario.completionText));
+    } else if (scenario?.status === "paused") {
+      root.append(el("p", { className: "note" }, "The cavern is quiet while the director has paused this scenario."));
+    }
+    clueList.replaceChildren();
+    for (const clue of scenario?.clues ?? []) {
+      const button = el(
+        "button",
+        { type: "button", className: "btn quiet small", disabled: busy || clue.foundByYou || scenario.status !== "active" },
+        clue.foundByYou ? "Found by you" : "Check clue",
+      );
+      button.addEventListener("click", async () => {
+        if (busy) return;
+        busy = true;
+        errorBox.hidden = true;
+        try {
+          await worldClient.scenarioInteract({ action: "clue", clueId: clue.id });
+        } catch (error) {
+          errorBox.textContent = describeWorldError(error?.code);
+          errorBox.hidden = false;
+        } finally {
+          busy = false;
+          render();
+        }
+      });
+      clueList.append(
+        el(
+          "li",
+          {},
+          el(
+            "div",
+            { className: "issue-main" },
+            el("strong", {}, clue.title),
+            el("small", {}, clue.foundGlobally ? "Found somewhere in the cavern" : "Not yet found"),
+            el("span", {}, clue.text ?? "Find this clue to reveal its text."),
+          ),
+          button,
+        ),
+      );
+    }
+    root.append(
+      el("h3", {}, "Cooperative clues"),
+      el("p", { className: "note" }, "Clues are shared across residents; no hidden monitoring, targeting or AI omniscience is involved."),
+      clueList,
+      errorBox,
+    );
+  }
+
+  render();
+  return {
+    node: root,
+    refresh: render,
+  };
+}
+
+export { SCENARIO_CARTRIDGE };
