@@ -218,6 +218,7 @@ export function loadConfig(env = process.env) {
     throw new ConfigError("WORLD_STATE_ENABLED requires WORLD_STATE_FILE");
   }
   const worldAllowLiveMutations = booleanEnv(env, "WORLD_ALLOW_LIVE_MUTATIONS", false);
+  const worldAllowLiveMining = booleanEnv(env, "WORLD_ALLOW_LIVE_MINING", false);
   const weatherSegmentSeconds = integerEnv(env, "WORLD_WEATHER_SEGMENT_SECONDS", 120, {
     min: 10,
     max: 3600,
@@ -432,6 +433,7 @@ export function loadConfig(env = process.env) {
       enabled: worldEnabled,
       filePath: worldFileRaw ? resolve(worldFileRaw) : null,
       allowLiveMutations: worldAllowLiveMutations,
+      allowLiveMining: worldAllowLiveMining,
       weatherSegmentSeconds,
       feedbackRetentionDays,
       mutationRatePerMinute: worldMutationRatePerMinute,

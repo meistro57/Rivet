@@ -7,6 +7,7 @@
 import { AuthError } from "./errors.js";
 import {
   MINE_DEFAULTS,
+  MINE_GUARD_RETENTION_MS,
   applyMineAction,
   findMineReceipt,
   forgetMiner,
@@ -192,6 +193,7 @@ export class WorldService {
       retention: {
         feedbackDays: this.feedbackRetentionDays,
         journalCategories: JOURNAL_CATEGORIES,
+        mineGuardDays: Math.round(MINE_GUARD_RETENTION_MS / DAY_MS),
       },
     };
   }
@@ -257,7 +259,7 @@ export class WorldService {
         delete draft.profiles[residentId];
         const before = draft.journal.length;
         draft.journal = draft.journal.filter((entry) => entry.residentId !== residentId);
-        const minerDeleted = forgetMiner(draft.mine, residentId);
+        const minerDeleted = forgetMiner(draft.mine, residentId, { now: this.clock() });
         return { ok: true, deleted: true, journalDeleted: before - draft.journal.length, minerDeleted };
       },
     );
@@ -554,8 +556,8 @@ export class WorldService {
   /** Why the mine is shut, or null if it is open for business. */
   #mineClosed() {
     if (!this.mineRules.enabled) return "mining_disabled";
-    if (this.config?.deploymentProfile === "live" && this.config?.world?.allowLiveMutations !== true) {
-      return "live_world_mutations_disabled";
+    if (this.config?.deploymentProfile === "live" && this.config?.world?.allowLiveMining !== true) {
+      return "live_mining_disabled";
     }
     return null;
   }

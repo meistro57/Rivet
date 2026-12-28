@@ -90,7 +90,7 @@ function migrateState(raw, { townId, deploymentProfile, now }) {
   state.construction.objects ??= [];
   state.construction.history ??= [];
   state.scenario ??= createScenarioState();
-  // Added in v0.8.0 without a schema bump: older services carry the key along untouched.
+  // Added in v0.9.0 without a schema bump: older services carry the key along untouched.
   state.mine = { ...createMineState(), ...state.mine };
   return { state, migrationsApplied };
 }

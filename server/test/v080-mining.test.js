@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { completeLogin, createTestContext, makeClientKey } from "./helpers.js";
 import { idKey, worldCall } from "./mission05-helpers.js";
-import { MINE_DEFAULTS, MINE_MATERIALS, MINE_OFFERS, MINE_SEALS, MINE_VEINS, applyMineAction, createMineState, publicMineState, validateMineAction } from "../src/mine.js";
+import { MINE_DEFAULTS, MINE_GUARD_RETENTION_MS, MINE_MATERIALS, MINE_OFFERS, MINE_SEALS, MINE_VEINS, applyMineAction, createMineState, forgetMiner, publicMineState, validateMineAction } from "../src/mine.js";
 import { WorldStore } from "../src/world-store.js";
 import { loadConfig } from "../src/config.js";
 import {
@@ -278,10 +278,11 @@ test("malformed, forged and unauthenticated actions are refused and change nothi
 
 // ---------- Switches ----------
 
-test("mining is off unless asked for, and live needs the live-mutation switch too", async (t) => {
+test("mining is off unless asked for, and live needs its own separate mining switch", async (t) => {
   for (const [env, reason, status] of [
     [{ WORLD_MINING_ENABLED: "false" }, "mining_disabled", 503],
-    [{ DEPLOYMENT_PROFILE: "live" }, "live_world_mutations_disabled", 403],
+    [{ DEPLOYMENT_PROFILE: "live" }, "live_mining_disabled", 403],
+    [{ DEPLOYMENT_PROFILE: "live", WORLD_ALLOW_LIVE_MUTATIONS: "true" }, "live_mining_disabled", 403],
   ]) {
     const { ctx } = await town(t, { env });
     const alice = await resident(ctx, "allowed-code");
@@ -290,10 +291,195 @@ test("mining is off unless asked for, and live needs the live-mutation switch to
     const r = await alice.post({ idempotencyKey: idKey("shut"), seq: 0, act: "strike", veinId: "coal-1", cycle: 1 });
     assert.deepEqual([r.res.status, r.data.error], [status, reason]);
   }
+  // The live mining switch opens mining only; construction and scenarios stay shut.
+  const { ctx: live } = await town(t, {
+    env: { DEPLOYMENT_PROFILE: "live", WORLD_ALLOW_LIVE_MINING: "true", WORLD_ALLOW_LIVE_MUTATIONS: "false" },
+  });
+  const alice = await resident(live, "allowed-code");
+  assert.equal((await alice.state()).mine.available, true);
+  const swing = await alice.act({ act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.equal(swing.res.status, 200, JSON.stringify(swing.data));
+  const place = await worldCall(live, alice.key, alice.login.data, {
+    action: "construction-place",
+    path: "/world/construction/place",
+    payload: { idempotencyKey: idKey("liveplace"), plotId: "test-plot", primitive: "wall", cellX: 0, cellZ: 0, rotation: 0 },
+    issuedAt: world(live).clock(),
+  });
+  assert.deepEqual([place.res.status, place.data.error], [403, "live_world_mutations_disabled"]);
   const { ctx } = await town(t);
   assert.throws(() => loadConfig({ ...ctx.env, WORLD_STATE_ENABLED: "false" }), /WORLD_MINING_ENABLED requires WORLD_STATE_ENABLED/);
+  assert.equal(loadConfig(ctx.env).world.allowLiveMining, false, "independent live mining switch is off by default");
   assert.equal(featureEnabled(liveConfig, "MINING"), false, "live config.js is left alone");
   assert.equal(featureEnabled(testConfig, "MINING"), true);
+});
+
+test("a guard keeps replay protection, cooldown and daily limits after profile deletion", async (t) => {
+  const { ctx, time } = await town(t, { env: { WORLD_MINING_DAILY_STRIKES: "1", WORLD_MINING_STRIKE_COOLDOWN_MS: "5000" } });
+  const alice = await resident(ctx, "allowed-code");
+  const target = { idempotencyKey: idKey("delreplay"), seq: 0, act: "strike", veinId: "coal-1", cycle: 1 };
+  const issuedAt = world(ctx).clock();
+  const first = await worldCall(ctx, alice.key, alice.login.data, {
+    action: "mine-act",
+    path: "/world/mine/act",
+    payload: target,
+    issuedAt,
+  });
+  assert.equal(first.res.status, 200, JSON.stringify(first.data));
+  assert.equal(first.data.outcome.hits, 1);
+  give(ctx, idOf(alice), { bag: { coal: 3 } });
+  assert.ok(JSON.stringify(store(ctx).snapshot().mine).includes(idOf(alice)));
+  const del = await worldCall(ctx, alice.key, alice.login.data, {
+    action: "profile-delete",
+    path: "/world/profile/delete",
+    payload: { idempotencyKey: idKey("delguard") },
+    issuedAt,
+  });
+  assert.equal(del.res.status, 200, JSON.stringify(del.data));
+  assert.equal(del.data.minerDeleted, true);
+
+  const after = store(ctx).snapshot().mine;
+  assert.equal(after.miners[idOf(alice)], undefined);
+  assert.ok(!JSON.stringify(after).includes(idOf(alice)), "raw resident id and private traces are gone");
+  const guards = Object.values(after.guards);
+  assert.equal(guards.length, 1);
+  assert.deepEqual(
+    Object.keys(guards[0]).sort(),
+    ["day", "expiresAt", "lastAt", "nextStrikeAt", "seq", "strikes", "updatedAt"],
+  );
+  assert.ok(!("bag" in guards[0]) && !("drops" in guards[0]) && !("tokens" in guards[0]) && !("receipts" in guards[0]));
+
+  // Replaying the exact accepted request in the same proof window changes nothing.
+  const replay = await worldCall(ctx, alice.key, alice.login.data, {
+    action: "mine-act",
+    path: "/world/mine/act",
+    payload: target,
+    issuedAt,
+  });
+  assert.deepEqual([replay.res.status, replay.data.error], [409, "stale_action"]);
+  assert.equal(store(ctx).snapshot().mine.veins["coal-1"].hits, 1);
+  const state = await alice.state();
+  assert.deepEqual(
+    [state.mine.you.seq, state.mine.you.strikesLeft, state.mine.you.bag.coal, state.mine.you.drops.length],
+    [1, 0, 0, 0],
+    "the deleted bag does not resurrect and limits are retained",
+  );
+  const oldSeq = await alice.post({ idempotencyKey: idKey("oldseqa"), seq: 0, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.deepEqual([oldSeq.res.status, oldSeq.data.error], [409, "stale_action"]);
+  const cool = await alice.post({ idempotencyKey: idKey("coolguard"), seq: 1, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.deepEqual([cool.res.status, cool.data.error], [409, "mine_cooldown"]);
+  time.now += 6000;
+  const done = await alice.post({ idempotencyKey: idKey("dayguard"), seq: 1, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.deepEqual([done.res.status, done.data.error], [409, "mine_day_done"]);
+});
+
+test("capacity eviction keeps the evicted miner's guard and limits", async (t) => {
+  const { ctx, time } = await town(t, { env: { WORLD_MINING_DAILY_STRIKES: "2", WORLD_MINING_STRIKE_COOLDOWN_MS: "5000" } });
+  const alice = await resident(ctx, "allowed-code");
+  const bob = await resident(ctx, "bob-code");
+  const first = await alice.act({ act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.equal(first.res.status, 200, JSON.stringify(first.data));
+  const victim = idOf(alice);
+  const bobId = idOf(bob);
+  store(ctx).update((draft) => {
+    draft.mine.miners[victim].lastAt = NOW - 1000;
+    for (let i = 0; i < 999; i++) {
+      draft.mine.miners[`evict-dummy-${i}`] = {
+        seq: 1,
+        bag: {},
+        tokens: 0,
+        day: new Date(NOW).toISOString().slice(0, 10),
+        strikes: 0,
+        nextStrikeAt: 0,
+        lastAt: NOW + 100,
+        drops: [],
+        receipts: [],
+      };
+    }
+    return true;
+  });
+  const bobSwing = await bob.act({ act: "strike", veinId: "coal-2", cycle: 1 });
+  assert.equal(bobSwing.res.status, 200, JSON.stringify(bobSwing.data));
+  const mine = store(ctx).snapshot().mine;
+  assert.equal(mine.miners[victim], undefined);
+  assert.equal(mine.miners[bobId]?.seq, 1);
+  assert.ok(!JSON.stringify(mine).includes(victim));
+  assert.equal(Object.keys(mine.guards).length, 1);
+  const aliceState = await alice.state();
+  assert.deepEqual(
+    [aliceState.mine.you.seq, aliceState.mine.you.strikesLeft, aliceState.mine.you.bag.coal],
+    [1, 1, 0],
+  );
+  const replay = await alice.post({ idempotencyKey: idKey("evictreplay"), seq: 0, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.deepEqual([replay.res.status, replay.data.error], [409, "stale_action"]);
+  const cool = await alice.post({ idempotencyKey: idKey("evictcool"), seq: 1, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.deepEqual([cool.res.status, cool.data.error], [409, "mine_cooldown"]);
+  time.now += 6000;
+  const second = await alice.post({ idempotencyKey: idKey("evictsecond"), seq: 1, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.equal(second.res.status, 200, JSON.stringify(second.data));
+  time.now += 6000;
+  const done = await alice.post({ idempotencyKey: idKey("evictdone"), seq: 2, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.deepEqual([done.res.status, done.data.error], [409, "mine_day_done"]);
+});
+
+test("reconnect and rollback cannot resurrect a deleted bag or reset replay/limits", async (t) => {
+  const { ctx } = await town(t, { env: { WORLD_MINING_DAILY_STRIKES: "3", WORLD_MINING_STRIKE_COOLDOWN_MS: "5000" } });
+  const account = ctx.mock.state.codes.get("allowed-code");
+  const alice = await resident(ctx, "allowed-code");
+  const first = await alice.act({ act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.equal(first.res.status, 200, JSON.stringify(first.data));
+  give(ctx, idOf(alice), { bag: { coal: 7 }, tokens: 2 });
+  // Stage the old bag in rollback history, then delete the profile.
+  world(ctx).adminMineReset({ wipeBags: true });
+  assert.ok(JSON.stringify(store(ctx).snapshot().mine.history).includes(idOf(alice)));
+  const del = await worldCall(ctx, alice.key, alice.login.data, {
+    action: "profile-delete",
+    path: "/world/profile/delete",
+    payload: { idempotencyKey: idKey("delroll") },
+  });
+  assert.equal(del.res.status, 200, JSON.stringify(del.data));
+  assert.ok(!JSON.stringify(store(ctx).snapshot().mine.history).includes(idOf(alice)), "history snapshots are scrubbed");
+  world(ctx).adminMineRollback();
+  assert.equal(store(ctx).snapshot().mine.miners[idOf(alice)], undefined);
+  assert.equal(store(ctx).snapshot().mine.history.length, 0);
+
+  // Reconnect as the same resident with a fresh player key and session.
+  ctx.mock.registerUser({ code: "allowed-code", ...account });
+  const alice2 = await resident(ctx, "allowed-code");
+  assert.equal(idOf(alice2), idOf(alice));
+  const re = await alice2.state();
+  assert.deepEqual([re.mine.you.bag.coal, re.mine.you.tokens, re.mine.you.drops.length], [0, 0, 0]);
+  assert.ok(re.mine.you.seq >= 2, "sequence advanced through the reset and delete guard");
+  const replayOld = await worldCall(ctx, alice.key, alice.login.data, {
+    action: "mine-act",
+    path: "/world/mine/act",
+    payload: { idempotencyKey: idKey("reconnectre"), seq: 0, act: "strike", veinId: "coal-1", cycle: 1 },
+    issuedAt: world(ctx).clock(),
+  });
+  assert.deepEqual([replayOld.res.status, replayOld.data.error], [409, "stale_action"]);
+  const staleNew = await alice2.post({ idempotencyKey: idKey("reconnectnew"), seq: 0, act: "strike", veinId: "coal-1", cycle: 1 });
+  assert.deepEqual([staleNew.res.status, staleNew.data.error], [409, "stale_action"]);
+  const cycle = re.mine.veins.find((v) => v.id === "coal-1").cycle;
+  const cool = await alice2.post({ idempotencyKey: idKey("reconnectcool"), seq: re.mine.you.seq, act: "strike", veinId: "coal-1", cycle });
+  assert.deepEqual([cool.res.status, cool.data.error], [409, "mine_cooldown"]);
+});
+
+test("mining guards are pseudonymous, bounded and expire after their retention period", () => {
+  const mine = createMineState();
+  const residentId = "resident-private-123";
+  const rules = { ...MINE_DEFAULTS, dailyStrikes: 5, strikeCooldownMs: 5000 };
+  const action = validateMineAction({ idempotencyKey: idKey("guardunit"), seq: 0, act: "strike", veinId: "coal-1", cycle: 1 });
+  applyMineAction(mine, residentId, action, "fp", NOW, rules);
+  forgetMiner(mine, residentId, { now: NOW });
+  assert.equal(Object.keys(mine.guards).length, 1);
+  const guard = Object.values(mine.guards)[0];
+  assert.equal(JSON.stringify(guard).includes(residentId), false);
+  assert.equal(guard.expiresAt, NOW + MINE_GUARD_RETENTION_MS);
+  const later = NOW + MINE_GUARD_RETENTION_MS + 1;
+  const view = publicMineState(mine, residentId, later, rules);
+  assert.deepEqual([view.you.seq, view.you.strikesLeft, view.you.bag.coal], [0, 5, 0]);
+  const other = validateMineAction({ idempotencyKey: idKey("guardprune"), seq: 0, act: "strike", veinId: "coal-2", cycle: 1 });
+  applyMineAction(mine, "someone-else", other, "fp2", later, rules);
+  assert.equal(Object.keys(mine.guards).length, 0, "expired guard is pruned on the next action");
 });
 
 test("the client and the service carry the same version", () => {

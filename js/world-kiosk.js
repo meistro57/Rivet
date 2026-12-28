@@ -14,6 +14,7 @@ export function describeWorldError(code) {
     {
       world_disabled: "Durable town memory is disabled on this deployment.",
       live_world_mutations_disabled: "Construction and surprise scenarios are disabled on the live profile.",
+      live_mining_disabled: "Mining is disabled on the live profile until the owner commissions it.",
       service_offline: "Can't reach the town service. Nothing was changed.",
       invalid_session: "Your resident session needs renewal. Sign in again.",
       credential_expired: "Your resident credential expired. Sign in again.",
@@ -278,7 +279,7 @@ export function createTownHallView({
     profileError.hidden = true;
     try {
       await worldClient.deleteProfile();
-      profileStatus.textContent = "Profile, private feedback entries and mining bag deleted from the durable store.";
+      profileStatus.textContent = "Profile, private feedback entries and mining bag deleted from the durable store. A small pseudonymous guard keeps cooldowns, daily limits and replay protection for a bounded period.";
       exportOutput.hidden = true;
     } catch (error) {
       profileError.textContent = `${describeWorldError(error?.code)} Nothing was deleted.`;
@@ -298,6 +299,7 @@ export function createTownHallView({
 
   panes.get("profile").append(
     el("p", { className: "note" }, "Profiles are private by default and only readable by you. Syncing is opt-in; the server stores your opaque resident id, look, collectible ids, explicit privacy choices and timestamps, never raw Discord ids."),
+    el("p", { className: "note" }, "Deleting also removes your mining bag and private feedback. Mining keeps a small pseudonymous guard (cooldown, daily count, sequence and timestamps; no bag, name or raw id) for a bounded retention period so delete and recreate cannot reset limits or replay old actions."),
     el(
       "label",
       { className: "inline-check" },

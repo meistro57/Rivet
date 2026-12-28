@@ -13,6 +13,7 @@
 // shared idempotency records: a few busy miners would push everyone else's out.
 
 import { AuthError } from "./errors.js";
+import { sha256B64url } from "./util.js";
 
 export const MINE_MATERIALS = Object.freeze(["coal", "copper", "iron", "gold", "crystal"]);
 
@@ -57,6 +58,11 @@ export const MINE_DEFAULTS = Object.freeze({
 const RECEIPTS = 8;
 const HISTORY = 5;
 const MINERS_MAX = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Deleted and evicted miners leave only a small pseudonymous enforcement
+// record: no bag, loot, tokens, receipts, display name or raw resident id.
+export const MINE_GUARD_RETENTION_MS = 30 * DAY_MS;
+export const MINE_GUARDS_MAX = 5000;
 
 const VEIN = new Map(MINE_VEINS.map((v) => [v.id, v]));
 const SEAL = new Map(MINE_SEALS.map((s) => [s.id, s]));
@@ -70,7 +76,30 @@ const refuse = (code, status = 409) => {
 };
 
 export function createMineState() {
-  return { revision: 0, veins: {}, seals: {}, miners: {}, history: [] };
+  return { revision: 0, veins: {}, seals: {}, miners: {}, guards: {}, history: [] };
+}
+
+const guardsOf = (mine) => (mine.guards ??= {});
+const guardKey = (residentId) => sha256B64url(`rivet-mine-guard-v1|${residentId}`).slice(0, 24);
+
+function guardNow(mine, residentId, now) {
+  const key = guardKey(residentId);
+  const guard = mine.guards?.[key];
+  if (!guard || !Number.isFinite(guard.expiresAt) || guard.expiresAt <= now) return { key, guard: null };
+  return { key, guard };
+}
+
+function pruneGuards(mine, now) {
+  const guards = guardsOf(mine);
+  for (const [key, guard] of Object.entries(guards)) {
+    if (!guard || typeof guard !== "object" || !Number.isFinite(guard.expiresAt) || guard.expiresAt <= now) {
+      delete guards[key];
+    }
+  }
+  const keys = Object.keys(guards);
+  if (keys.length <= MINE_GUARDS_MAX) return;
+  keys.sort((a, b) => (guards[a].updatedAt ?? 0) - (guards[b].updatedAt ?? 0));
+  for (const key of keys.slice(0, keys.length - MINE_GUARDS_MAX)) delete guards[key];
 }
 
 // ---------- Reading the state as of now ----------
@@ -88,15 +117,33 @@ function sealNow(mine, id, now) {
 }
 
 function minerNow(mine, residentId, now) {
-  const m = Object.hasOwn(mine.miners, residentId)
-    ? mine.miners[residentId]
-    : { seq: 0, bag: emptyBag(), tokens: 0, day: dayOf(now), strikes: 0, nextStrikeAt: 0, lastAt: now, drops: [], receipts: [] };
+  const { guard } = guardNow(mine, residentId, now);
+  const stored = Object.hasOwn(mine.miners, residentId) ? mine.miners[residentId] : null;
   const today = dayOf(now);
+  const base = stored ?? {
+    seq: 0,
+    bag: emptyBag(),
+    tokens: 0,
+    day: guard?.day ?? today,
+    strikes: guard?.strikes ?? 0,
+    nextStrikeAt: guard?.nextStrikeAt ?? 0,
+    lastAt: guard?.lastAt ?? now,
+    drops: [],
+    receipts: [],
+  };
+  const latestDay = [base.day, guard?.day].filter((day) => typeof day === "string").sort().at(-1) ?? today;
+  const strikes = Math.max(
+    base.day === latestDay ? base.strikes ?? 0 : 0,
+    guard?.day === latestDay ? guard.strikes ?? 0 : 0,
+  );
   return {
-    ...m,
-    strikes: m.day === today ? m.strikes : 0,
+    ...base,
+    seq: Math.max(base.seq ?? 0, guard?.seq ?? 0),
+    strikes: latestDay === today ? strikes : 0,
     day: today,
-    drops: m.drops.filter((d) => d.expiresAt > now),
+    nextStrikeAt: Math.max(base.nextStrikeAt ?? 0, guard?.nextStrikeAt ?? 0),
+    lastAt: Math.max(base.lastAt ?? 0, guard?.lastAt ?? 0),
+    drops: (base.drops ?? []).filter((d) => d.expiresAt > now),
   };
 }
 
@@ -205,6 +252,7 @@ function blast(mine, miner, { sealId, cycle }, now, rules) {
 
 /** Carries out one action on a draft of the state. Throws without touching the store if it isn't allowed. */
 export function applyMineAction(mine, residentId, action, fingerprint, now, rules) {
+  pruneGuards(mine, now);
   const miner = copy(minerNow(mine, residentId, now));
   if (action.seq !== miner.seq) refuse("stale_action");
   const outcome =
@@ -216,18 +264,34 @@ export function applyMineAction(mine, residentId, action, fingerprint, now, rule
   miner.lastAt = now;
   miner.receipts = [...miner.receipts, { key: action.key, fingerprint, outcome }].slice(-RECEIPTS);
   mine.miners[residentId] = miner;
+  if (mine.guards) delete mine.guards[guardKey(residentId)];
   mine.revision += 1;
   const ids = Object.keys(mine.miners);
   if (ids.length > MINERS_MAX) {
     ids.sort((a, b) => mine.miners[a].lastAt - mine.miners[b].lastAt);
-    for (const id of ids.slice(0, ids.length - MINERS_MAX)) forgetMiner(mine, id);
+    for (const id of ids.slice(0, ids.length - MINERS_MAX)) forgetMiner(mine, id, { now });
   }
   return outcome;
 }
 
-/** Removes everything the mine knows about one resident. */
-export function forgetMiner(mine, residentId) {
+/** Removes the resident's bag and activity traces, keeping only a small pseudonymous guard. */
+export function forgetMiner(mine, residentId, { now = Date.now(), retainGuard = true } = {}) {
   const known = Object.hasOwn(mine.miners, residentId);
+  if (known && retainGuard) {
+    const { guard } = guardNow(mine, residentId, now);
+    const m = minerNow(mine, residentId, now);
+    const guards = guardsOf(mine);
+    guards[guardKey(residentId)] = {
+      seq: Math.max(m.seq, guard?.seq ?? 0),
+      day: m.day,
+      strikes: guard?.day === m.day ? Math.max(m.strikes, guard.strikes ?? 0) : m.strikes,
+      nextStrikeAt: Math.max(m.nextStrikeAt, guard?.nextStrikeAt ?? 0),
+      lastAt: Math.max(m.lastAt, guard?.lastAt ?? 0),
+      updatedAt: now,
+      expiresAt: now + MINE_GUARD_RETENTION_MS,
+    };
+    pruneGuards(mine, now);
+  }
   delete mine.miners[residentId];
   for (const v of Object.values(mine.veins)) delete v.by[residentId];
   for (const h of mine.history) {
@@ -301,5 +365,6 @@ export function mineSummary(mine, now) {
     seals: Object.fromEntries(MINE_SEALS.map(({ id }) => [id, sealNow(mine, id, now).status])),
     resting: MINE_VEINS.filter(({ id }) => veinNow(mine, id, now).readyAt).map(({ id }) => id),
     snapshots: mine.history.length,
+    guards: Object.keys(mine.guards ?? {}).length,
   };
 }

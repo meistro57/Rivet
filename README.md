@@ -221,6 +221,23 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### Mission 07 — The Diggings (v0.9.0 / issue #49)
+
+Version 0.9.0 integrates the cooperative Hidden Cavern mine with the v0.8.0
+Grommet's First Walk release and the v0.8.1 auth uptime hotfix. Two humans can
+work shared veins, trade ore for cartoon dynamite, open rock seals and keep
+their bag across devices while a verified Grommet remains connected and walks
+around town. Mining is human-only: agent credentials cannot call
+`/world/mine/act` or read `/world/state`, and peers reject its cave traffic.
+Mining is off by default on both client and service; live commissioning uses a
+separate `WORLD_ALLOW_LIVE_MINING` switch that does not enable unrelated
+construction/scenario mutations. Profile deletion still removes the bag and
+private journal, while a small pseudonymous, bounded, 30-day mining guard keeps
+replay protection, cooldowns and daily limits across delete/recreate,
+reconnects, capacity eviction and rollback. Setup, limits and evidence are in
+[`docs/cavern-mining.md`](docs/cavern-mining.md) and
+[`docs/evidence/v0.9.0`](docs/evidence/v0.9.0).
+
 ### Waypoint navigation and expandable map
 
 The v0.6.0 candidate includes a prominent camera-relative honey-gold waypoint

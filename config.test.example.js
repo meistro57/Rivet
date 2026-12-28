@@ -60,6 +60,8 @@ export default {
 
   // Opt-in features. Off unless enabled (the test town enables them). MINING also
   // needs CAVERN, WORLD above, and WORLD_MINING_ENABLED=true on the service.
+  // Live promotion additionally needs the separate WORLD_ALLOW_LIVE_MINING=true
+  // service switch (off by default, does not enable construction/scenarios).
   FEATURES: {
     CAVERN: true,
     MINING: true,
