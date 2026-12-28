@@ -119,6 +119,11 @@ try {
     } else {
       throw new Error("plot action must be rollback");
     }
+  } else if (command === "mine") {
+    const action = args[1];
+    if (!["reset", "rollback"].includes(action)) throw new Error("mine action must be reset or rollback");
+    if (!flag("confirm")) throw new Error(`mine ${action} requires --confirm`);
+    output(action === "reset" ? world.adminMineReset({ wipeBags: flag("wipe-bags") }) : world.adminMineRollback());
   } else if (command === "export-feedback") {
     const dest = option("out");
     if (!dest) throw new Error("export-feedback requires --out <path>");

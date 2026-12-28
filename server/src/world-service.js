@@ -5,6 +5,17 @@
 // the caller's current resident credential before it reaches this service.
 
 import { AuthError } from "./errors.js";
+import {
+  MINE_DEFAULTS,
+  applyMineAction,
+  findMineReceipt,
+  forgetMiner,
+  mineSummary,
+  publicMineState,
+  resetMine,
+  rollbackMine,
+  validateMineAction,
+} from "./mine.js";
 import { RateLimiter } from "./rate-limit.js";
 import {
   SCENARIO_CARTRIDGE,
@@ -89,6 +100,7 @@ export class WorldService {
     this.weatherSegmentSeconds =
       config?.world?.weatherSegmentSeconds ?? config?.world?.weatherSegmentSeconds ?? 120;
     this.feedbackRetentionDays = config?.world?.feedbackRetentionDays ?? 180;
+    this.mineRules = { ...MINE_DEFAULTS, ...config?.world?.mining };
     this.mutationLimiter = new RateLimiter({
       max: config?.world?.mutationRatePerMinute ?? 60,
       windowMs: 60_000,
@@ -171,6 +183,7 @@ export class WorldService {
       noticeboard: [...state.notices].reverse().slice(0, 20),
       construction: publicConstructionState(state.construction, residentId),
       scenario: scenarioPublicView(state.scenario, residentId, weather.type),
+      mine: this.#mineView(state.mine, residentId, now),
       myProfile: ownProfile(state.profiles[residentId]),
       myJournal: state.journal
         .filter((entry) => entry.residentId === residentId)
@@ -244,7 +257,8 @@ export class WorldService {
         delete draft.profiles[residentId];
         const before = draft.journal.length;
         draft.journal = draft.journal.filter((entry) => entry.residentId !== residentId);
-        return { ok: true, deleted: true, journalDeleted: before - draft.journal.length };
+        const minerDeleted = forgetMiner(draft.mine, residentId);
+        return { ok: true, deleted: true, journalDeleted: before - draft.journal.length, minerDeleted };
       },
     );
     this.logger?.info?.("world_profile_deleted");
@@ -535,6 +549,78 @@ export class WorldService {
     return { ...result.result, duplicate: result.duplicate };
   }
 
+  // ---------- The cavern mine (issue #49) ----------
+
+  /** Why the mine is shut, or null if it is open for business. */
+  #mineClosed() {
+    if (!this.mineRules.enabled) return "mining_disabled";
+    if (this.config?.deploymentProfile === "live" && this.config?.world?.allowLiveMutations !== true) {
+      return "live_world_mutations_disabled";
+    }
+    return null;
+  }
+
+  #mineView(mine, residentId, now) {
+    const reason = this.#mineClosed();
+    return reason ? { available: false, at: now, reason } : publicMineState(mine, residentId, now, this.mineRules);
+  }
+
+  mineAct(residentId, payload = {}) {
+    const store = this.#requireStore();
+    const closed = this.#mineClosed();
+    if (closed) throw new AuthError(closed, closed === "mining_disabled" ? 503 : 403);
+    this.#limit(this.mutationLimiter, residentId, "mine");
+    const action = validateMineAction(payload);
+    const fingerprint = worldDigest(payload);
+    const now = this.clock();
+    const before = store.snapshot().mine;
+    const earlier = findMineReceipt(before, residentId, action.key, fingerprint);
+    if (earlier) {
+      return { ok: true, duplicate: true, outcome: earlier, mine: this.#mineView(before, residentId, now) };
+    }
+    // Only openings are audited: every swing would push the operator's own entries out of the list.
+    const audit = action.act === "blast" ? { action: "mine_blast", actorRef: actorRef(residentId), sealId: action.sealId } : null;
+    const result = store.update(
+      (draft) => {
+        const outcome = applyMineAction(draft.mine, residentId, action, fingerprint, now, this.mineRules);
+        return { ok: true, duplicate: false, outcome, mine: this.#mineView(draft.mine, residentId, now) };
+      },
+      { audit },
+    );
+    if (audit) this.logger?.info?.("world_mine_seal_opened");
+    return result;
+  }
+
+  adminMineReset({ wipeBags = false } = {}) {
+    const store = this.#requireStore();
+    this.#requireTestMutation();
+    const now = this.clock();
+    const mine = store.update(
+      (draft) => {
+        resetMine(draft.mine, now, { wipeBags });
+        return mineSummary(draft.mine, now);
+      },
+      { audit: { action: wipeBags ? "mine_reset_with_bags" : "mine_reset", actorRef: "operator" } },
+    );
+    this.logger?.info?.("world_mine_reset");
+    return { ok: true, mine };
+  }
+
+  adminMineRollback() {
+    const store = this.#requireStore();
+    this.#requireTestMutation();
+    const now = this.clock();
+    const mine = store.update(
+      (draft) => {
+        rollbackMine(draft.mine);
+        return mineSummary(draft.mine, now);
+      },
+      { audit: { action: "mine_rollback", actorRef: "operator" } },
+    );
+    this.logger?.info?.("world_mine_rolled_back");
+    return { ok: true, mine };
+  }
+
   prune(now = this.clock()) {
     const store = this.#requireStore();
     return store.pruneJournal(this.feedbackRetentionDays * DAY_MS, now);
@@ -564,6 +650,7 @@ export class WorldService {
         discoveredCount: Object.keys(state.scenario.discovered ?? {}).length,
         globalClues: state.scenario.globalClues ?? [],
       },
+      mine: { closed: this.#mineClosed(), ...mineSummary(state.mine, this.clock()) },
     };
   }
 

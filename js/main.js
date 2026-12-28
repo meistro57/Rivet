@@ -49,9 +49,13 @@ import {
   isUnderground,
   muralText,
   plausibleCavernAct,
+  toLocal,
   toWorld,
 } from "./cavern-core.js";
 import { CavernView } from "./cavern.js";
+import { BLAST_RADIUS, CAVERN_WITH_MINE, MATERIALS, SEALS, fuseText, mineInteraction, minePrompt, sealBarriers, sealStatus } from "./mine-core.js";
+import { MINE_LAMPS, MineView, mineDecor } from "./mine.js";
+import { bagLine, createMineView } from "./mine-kiosk.js";
 import {
   COURSES,
   GROUP_START_RADIUS,
@@ -68,7 +72,7 @@ import { RaceView } from "./race.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
-import { Avatar, COATS, SKINS, HATS, LAMP_HAT, EMOTES, cleanLook } from "./avatar.js";
+import { Avatar, COATS, SKINS, HATS, LAMP_HAT, EMOTES, SWING, cleanLook } from "./avatar.js";
 import { Net } from "./net.js";
 import {
   TOKEN_CLEAR_CODES,
@@ -229,8 +233,13 @@ raceView.group.visible = featureEnabled(config, "RACES");
 world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
-world.physics.under = cavernPhysics(() => puzzle.open);
-const cavern = new CavernView(scene, world.physics);
+const mining = featureEnabled(config, "CAVERN") && featureEnabled(config, "MINING");
+world.physics.under = cavernPhysics(
+  () => puzzle.open,
+  mining ? { shapes: CAVERN_WITH_MINE, barriers: sealBarriers((id) => sealStatus(mineState(), id, serviceNow()) === "open") } : {},
+);
+const cavern = new CavernView(scene, world.physics, mining ? { shapes: CAVERN_WITH_MINE, lamps: MINE_LAMPS, decorate: mineDecor } : {});
+const mineView = mining ? new MineView(cavern.group, { onBoom: (seal) => mineBoom(seal) }) : null;
 const RIVETS = world.rivets.length;
 save.rivets = save.rivets.filter((id) => Number.isInteger(id) && id >= 0 && id < RIVETS);
 
@@ -370,12 +379,14 @@ let activeWorldView = null;
 let activeKioskKind = null;
 let profileApplied = false;
 
+/** Reduced flashes, chosen under You or asked for by the device. */
+const calmEffects = () =>
+  save.reducedFlash === true || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+
 const weatherView = new WeatherView({
   canvas: $("weather"),
   flash: $("lightning"),
-  getReducedFlash: () =>
-    save.reducedFlash === true ||
-    (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches),
+  getReducedFlash: () => calmEffects(),
   getQuality: () => qualityPreset,
   getTouch: () => touch,
   isMuted: () => sound.muted,
@@ -1180,7 +1191,7 @@ async function enter() {
       const target = { x: lim(d[0], 200), y: lim(d[1], 80), z: lim(d[2], 200), yaw: d[3], speed: lim(d[4], 12), air: !!d[5], car };
       if (d[6] !== o.emote) {
         o.emote = d[6];
-        o.avatar.play(d[6] >= 1 && d[6] <= EMOTES.length ? d[6] : 0);
+        o.avatar.play((d[6] >= 1 && d[6] <= EMOTES.length) || d[6] === SWING ? d[6] : 0);
       }
       // Stepping on or off the train changes what the numbers are relative to.
       if (o.target?.car !== car) o.snap = true;
@@ -1339,7 +1350,8 @@ const input = new Input(canvas, {
     } else if (e.code === "KeyV") {
       if (voice.on) voice.setTalking(true);
       else if (featureEnabled(config, "VOICE")) toast("Join voice under You to talk to people nearby.", false, 4000);
-    } else if (e.code === "KeyX") stopRace();
+    } else if (e.code === "KeyB" && !openPanel) openBag(false);
+    else if (e.code === "KeyX") stopRace();
     else if (e.code === "Escape") closePanel();
   },
   onKeyUp: (e) => e.code === "KeyV" && voice.setTalking(false),
@@ -1726,7 +1738,7 @@ const PANELS = {
               showPanel("you");
             },
           }, label))),
-      el("p", { className: "note" }, "Reduced caps lightning brightness; the system reduced-motion preference is always respected. Sound Off also mutes thunder."));
+      el("p", { className: "note" }, "Reduced caps lightning brightness and takes the flash and shake out of mine blasts; the system reduced-motion preference is always respected. Sound Off also mutes thunder."));
     if (discordEnabled()) {
       return [
         ...lookPicker(change),
@@ -1990,6 +2002,8 @@ function applySyncedProfile(synced) {
 
 function handleWorldState(state) {
   worldState = state;
+  const told = Math.max(state.serverTime ?? 0, state.mine?.at ?? 0);
+  if (told > 0) serviceAhead = told - Date.now();
   weatherView?.setWeather(state.weather);
   world.setConstructionObjects(state.construction?.objects ?? []);
   world.setHatchVisible(hatchAvailable());
@@ -2092,7 +2106,7 @@ function cavernSolved(who) {
 
 function useCavern() {
   const spot = cavernInteraction(player.pos, { open: puzzle.open, taken: heartTaken(), ledger: hasLedger() });
-  if (!spot) return;
+  if (!spot) return void useMine();
   if (spot.kind === "ladder") return leaveCavern();
   if (spot.kind === "ledger") return openLedger();
   if (spot.kind === "mural") {
@@ -2133,6 +2147,7 @@ function receiveCave(id, d) {
   if (!o) return;
   if (!featureEnabled(config, "CAVERN") || !d || !allowed(o, "cave", 4, 8)) return;
   if ((d.k === "strike" || d.k === "heart") && !plausibleCavernAct(d, o.seenAt)) return;
+  if (d.k === "mine") return hearMine(o, d);
   if (d.k === "sync") {
     if (o.synced) return; // one snapshot each, when they arrive
     o.synced = true;
@@ -2154,6 +2169,148 @@ function receiveCave(id, d) {
     if (d.k === "strike") cavernSolved(o.name);
     else saveCavern();
   }
+}
+
+// ---------- The Diggings (mining) ----------
+// The world service decides everything: this only asks, and shows the answer.
+// With the service off or unreachable the mine can be walked, but not worked.
+
+let serviceAhead = 0; // the service's clock minus ours, in ms
+let swingReadyAt = 0;
+let mineBusy = false;
+let shake = 0;
+let fuseSecond = "";
+// Function declarations, because the cavern's walls ask these while the page is still loading.
+function mineState() {
+  return inTown ? (worldState?.mine ?? null) : null;
+}
+function serviceNow() {
+  return Date.now() + serviceAhead;
+}
+const mineOpen = () => mineState()?.available === true;
+const mineClosedReason = () => mineState()?.reason ?? (config.WORLD?.ENABLED !== true ? "mining_disabled" : "service_offline");
+
+/** Sends one action. Tells the people below to look again, so they see it too. */
+async function actMine(action, news = "hit") {
+  if (mineBusy) return null;
+  mineBusy = true;
+  try {
+    const outcome = await worldClient.mineAct(action);
+    net?.broadcast(net.cave, { k: "mine", news: outcome.broke ? "event" : news });
+    return outcome;
+  } finally {
+    mineBusy = false;
+  }
+}
+
+async function useMine() {
+  if (!mining) return;
+  const view = mineState();
+  const spot = mineInteraction(player.pos, view, serviceNow());
+  if (!spot || mineBusy) return;
+  if (!mineOpen()) return toast(describeWorldError(mineClosedReason()), false, 5000);
+  if (spot.kind === "stall") return openBag(true);
+  try {
+    if (spot.kind === "drop") {
+      const got = await actMine({ act: "collect", dropId: spot.drop.id });
+      if (!got) return;
+      sound.play("ore");
+      toast(`+${got.amount} ${MATERIALS[got.material].name.toLowerCase()}`, false, 2500);
+    } else if (spot.kind === "seal") {
+      if (spot.status === "lit") return;
+      if (view.you.tokens < 1) return toast("The rock is cracked right through. A stick of dynamite from the supply stall would do it.", false, 6000);
+      const { cycle } = view.seals.find((s) => s.id === spot.seal.id);
+      if (!(await actMine({ act: "blast", sealId: spot.seal.id, cycle }, "event"))) return;
+      sound.play("fuse");
+      line(null, `You lit the dynamite at the ${spot.seal.name}`);
+    } else {
+      if (spot.resting) return toast(describeWorldError("vein_resting"), false, 3000);
+      if (performance.now() < swingReadyAt) return;
+      swingReadyAt = performance.now() + view.rules.strikeCooldownMs + 60;
+      player.yaw = Math.atan2(spot.vein.x - toLocal(player.pos).x, spot.vein.z - toLocal(player.pos).z);
+      avatar.play(SWING);
+      sendState(true);
+      const [hit] = await Promise.all([actMine({ act: "strike", veinId: spot.vein.id, cycle: spot.cycle }), new Promise((r) => setTimeout(r, 480))]);
+      // The service's rest runs from when it heard us, so ours can't end any sooner.
+      swingReadyAt = Math.max(swingReadyAt, performance.now() + view.rules.strikeCooldownMs - 480);
+      if (!hit) return;
+      mineView.hit(hit.veinId, hit.broke);
+      sound.play(hit.broke ? "crumble" : "pick");
+    }
+  } catch (error) {
+    toast(describeWorldError(error?.code), true, 4500);
+  }
+  updatePoiHud();
+}
+
+/** The bag from anywhere below ground, or the stall with its trades. */
+function openBag(shop) {
+  if (!mining || !isBelow() || kioskModal.isOpen || mapModal.isOpen || (!shop && !mineOpen())) return;
+  if (openPanel) closePanel();
+  const view = createMineView({
+    shop,
+    trade: async (offerId) => {
+      if (!(await actMine({ act: "trade", offerId }))) throw Object.assign(new Error("busy"), { code: "mine_cooldown" });
+      sound.play("ore");
+    },
+  });
+  document.exitPointerLock?.();
+  input.enabled = false;
+  activeWorldView = view;
+  activeKioskKind = "mine";
+  kioskModal.open({ title: shop ? "Mining Supply" : "Your bag", content: view.node, onClose: () => closeKiosk() });
+  view.refresh(worldState);
+}
+$("mine-bag").addEventListener("click", () => openBag(false));
+
+// A peer can only ever make us ask the service again, and not often. What they claim is never read.
+let mineLookAt = 0;
+let mineLookTimer = null;
+function hearMine(o, d) {
+  if (!mining || !mineOpen() || !isBelow() || !o.seenAt || !isUnderground(o.seenAt.y)) return;
+  const event = d.news === "event" && allowed(o, "mine", 0.2, 3);
+  const wait = Math.max(0, mineLookAt + (event ? 1500 : 4000) - performance.now());
+  if (mineLookTimer && !event) return;
+  clearTimeout(mineLookTimer);
+  mineLookTimer = setTimeout(() => {
+    mineLookTimer = null;
+    mineLookAt = performance.now();
+    if (inTown) void worldClient.refreshState();
+  }, wait);
+}
+
+function mineBoom(seal) {
+  sound.play("boom");
+  const p = toLocal(player.pos);
+  const near = Math.hypot(p.x - seal.x, p.z - seal.z);
+  if (near < 14 && !calmEffects()) shake = 1 - near / 14;
+  if (near < BLAST_RADIUS + 1.5) toast("Not a scratch on you. The eyebrows will grow back.", false, 5000);
+  toast(`The ${seal.name} is open. Mind the dust.`, false, 6000);
+}
+
+/** The bag button and the countdown. Runs with the rest of the HUD. */
+function updateMineHud() {
+  const show = mining && isBelow() && mineOpen();
+  const button = $("mine-bag");
+  if (button.hidden === show) button.hidden = !show;
+  if (show) {
+    const text = bagLine(mineState());
+    if (button.firstElementChild.textContent !== text) button.firstElementChild.textContent = text;
+  }
+  const now = serviceNow();
+  // Only people down in the Diggings get the countdown. Everyone else carries on.
+  const lit = show && toLocal(player.pos).x > 5 ? SEALS.find((s) => sealStatus(mineState(), s.id, now) === "lit") : null;
+  const fuse = lit ? fuseText(mineState().seals.find((s) => s.id === lit.id).opensAt, now) : null;
+  const key = fuse ? `${lit.id}${fuse.left}` : "";
+  if (key === fuseSecond) return;
+  if (fuse) {
+    if (!fuseSecond) $("fuse-warning").textContent = `Dynamite lit at the ${lit.name}. Stand clear of the ring.`;
+    $("fuse-count").textContent = String(fuse.left);
+    $("fuse-quip").textContent = fuse.quip;
+    sound.play("fuse");
+  } else $("fuse-warning").textContent = "";
+  $("fuse").hidden = !fuse;
+  fuseSecond = key;
 }
 
 // ---------- Races ----------
@@ -2349,7 +2506,7 @@ function nearbyPrompt() {
   if (kioskModal.isOpen || mapModal.isOpen || travelling) return null;
   if (isBelow()) {
     const spot = cavernInteraction(player.pos, { open: puzzle.open, taken: heartTaken(), ledger: hasLedger() });
-    if (!spot) return null;
+    if (!spot) return mining ? minePrompt(mineInteraction(player.pos, mineState(), serviceNow()), mineState(), serviceNow()) : null;
     return { ladder: "climb back up", ledger: "read the town record", heart: "take the Heart Rivet", mural: `read the ${spot.mural?.name.toLowerCase()}`, chime: `strike the ${CHIMES[spot.index]?.name} crystal` }[spot.kind];
   }
   if (nearHatch()) return "climb down the strange hatch";
@@ -2361,6 +2518,7 @@ function nearbyPrompt() {
 }
 
 function updatePoiHud() {
+  updateMineHud();
   const prompt = $("prompt");
   if (!inTown) {
     prompt.hidden = true;
@@ -2531,7 +2689,7 @@ function checkRivets() {
 const map = $("map").getContext("2d");
 function drawMap() {
   refreshMapOtherDots();
-  if (isBelow()) return cavern.drawMap(map, { size: 240, player, others: mapOtherDots, open: puzzle.open });
+  if (isBelow()) return cavern.drawMap(map, { size: 240, player, others: mapOtherDots, open: puzzle.open, marks: mineView?.marks(mineState(), serviceNow()) });
   drawCompactMap(map, {
     size: 240,
     scale: 1.75,
@@ -2640,6 +2798,10 @@ function tick(dt) {
     avatar.animate(dt, player.speed, !player.grounded);
     tickRace();
     player.placeCamera(camera, dt);
+    if (shake > 0) {
+      shake = Math.max(0, shake - dt * 1.6);
+      camera.position.y += Math.sin(performance.now() / 28) * 0.07 * shake;
+    }
     camera.getWorldDirection(listenForward);
     music.tick({
       listener: {
@@ -2678,6 +2840,7 @@ function tick(dt) {
     if (puzzle.rollover()) saveCavern();
     cavern.update(now, dt, puzzle, puzzle.open && heartTaken());
     cavern.ledger.visible = hasLedger();
+    mineView?.update(serviceNow(), dt, mineState(), player.pos, calmEffects());
     if ((dripTimer -= dt) < 0) {
       dripTimer = 1.5 + Math.random() * 5;
       sound.play("drip");

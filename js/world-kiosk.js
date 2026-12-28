@@ -34,6 +34,21 @@ export function describeWorldError(code) {
       not_configured: "Town memory is not configured for this deployment.",
       invalid_look: "Your look could not be saved.",
       invalid_rivets: "Your collectible progress could not be saved.",
+      mining_disabled: "The mine is shut: the town service hasn't switched mining on.",
+      mine_cooldown: "Catch your breath between swings.",
+      mine_day_done: "That's your digging done for today. Fresh arms at midnight UTC.",
+      vein_changed: "Someone finished that vein first.",
+      vein_resting: "That vein is worked out for now. It will grow back.",
+      seal_closed: "The rock seal has closed again, so nothing in here will budge.",
+      seal_busy: "Someone else lit that one first. You keep your dynamite.",
+      seal_changed: "That seal has changed. Have another look.",
+      no_dynamite: "You need a stick of dynamite from the supply stall.",
+      bag_full: "Your bag is too full for that. Trade something at the supply stall.",
+      drop_gone: "That pile is gone.",
+      drop_not_ready: "Let the dust settle first.",
+      token_limit: "You can't carry any more dynamite. Sensible, really.",
+      cannot_afford: "You don't have enough for that trade yet.",
+      stale_action: "Your bag changed in another tab. Try that again.",
       invalid_idempotency_key: "That action could not be prepared; try again.",
     }[code] ?? `World action failed (${code || "unknown error"}).`
   );
@@ -238,6 +253,7 @@ export function createTownHallView({
       exportedAt: new Date().toISOString(),
       profile: state.myProfile ?? null,
       journal: state.myJournal ?? [],
+      mining: state.mine?.you ?? null,
       retention: state.retention ?? null,
       note: "Client-reported collectible progress is not server-validated competitive scoring.",
     });
@@ -247,7 +263,7 @@ export function createTownHallView({
   deleteButton.addEventListener("click", async () => {
     if (!deleteArmed) {
       deleteArmed = true;
-      deleteButton.textContent = "Press again to confirm delete";
+      deleteButton.textContent = "Press again to delete, mining bag included";
       clearTimeout(deleteTimer);
       deleteTimer = setTimeout(() => {
         deleteArmed = false;
@@ -262,7 +278,7 @@ export function createTownHallView({
     profileError.hidden = true;
     try {
       await worldClient.deleteProfile();
-      profileStatus.textContent = "Profile and private feedback entries deleted from the durable store.";
+      profileStatus.textContent = "Profile, private feedback entries and mining bag deleted from the durable store.";
       exportOutput.hidden = true;
     } catch (error) {
       profileError.textContent = `${describeWorldError(error?.code)} Nothing was deleted.`;

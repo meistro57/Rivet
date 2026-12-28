@@ -58,9 +58,11 @@ export default {
     ENABLED: true,
   },
 
-  // v0.7.0 opt-in peer-to-peer features. Off unless enabled (the test town enables them).
+  // Opt-in features. Off unless enabled (the test town enables them). MINING also
+  // needs CAVERN, WORLD above, and WORLD_MINING_ENABLED=true on the service.
   FEATURES: {
     CAVERN: true,
+    MINING: true,
     RACES: true,
     VOICE: true,
   },

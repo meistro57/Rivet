@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { AuthError } from "./errors.js";
+import { createMineState } from "./mine.js";
 import { createScenarioState } from "./scenario.js";
 import { weatherSeedForTown } from "./weather.js";
 import {
@@ -54,6 +55,7 @@ function freshState({ townId, deploymentProfile, now }) {
       history: [],
     },
     scenario: createScenarioState(),
+    mine: createMineState(),
     audit: [],
     idempotency: {},
   };
@@ -88,6 +90,8 @@ function migrateState(raw, { townId, deploymentProfile, now }) {
   state.construction.objects ??= [];
   state.construction.history ??= [];
   state.scenario ??= createScenarioState();
+  // Added in v0.8.0 without a schema bump: older services carry the key along untouched.
+  state.mine = { ...createMineState(), ...state.mine };
   return { state, migrationsApplied };
 }
 

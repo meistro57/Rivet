@@ -34,6 +34,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Creek, steel truss bridge and distant hills | Collect 28 golden rivets for a golden hard hat |
 | Shared 20-minute day/night cycle | Desktop and mobile controls |
 | The Hidden Cavern: a daily chime puzzle and a vault under the test plot | Three races with shared best times, and push-to-talk voice nearby |
+| The Diggings: cavern mining with ore, a supply stall and rock seals (optional, off by default) | Work a vein together and everyone gets a share |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 | Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
@@ -248,6 +249,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/shared-playback.js`](js/shared-playback.js) / [`js/environment.js`](js/environment.js) | Metadata-only shop playback state and deployment profile helpers |
 | [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |
 | [`js/world-kiosk.js`](js/world-kiosk.js) / [`js/scenario-client.js`](js/scenario-client.js) | Town Hall, Test Plot and hidden-cavern UI views |
+| [`js/mine-core.js`](js/mine-core.js) / [`js/mine.js`](js/mine.js) / [`js/mine-kiosk.js`](js/mine-kiosk.js) + [`docs/cavern-mining.md`](docs/cavern-mining.md) | The Diggings: layout, drawing, bag and stall. The rules are in `server/src/mine.js` |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |

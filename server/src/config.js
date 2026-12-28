@@ -235,6 +235,20 @@ export function loadConfig(env = process.env) {
     max: 1000,
   });
 
+  // Cavern mining (issue #49). Needs the world store, and is off until asked for.
+  const miningEnabled = booleanEnv(env, "WORLD_MINING_ENABLED", false);
+  if (miningEnabled && !worldEnabled) {
+    throw new ConfigError("WORLD_MINING_ENABLED requires WORLD_STATE_ENABLED");
+  }
+  const mining = {
+    enabled: miningEnabled,
+    strikeCooldownMs: integerEnv(env, "WORLD_MINING_STRIKE_COOLDOWN_MS", 1500, { min: 500, max: 60_000 }),
+    dailyStrikes: integerEnv(env, "WORLD_MINING_DAILY_STRIKES", 240, { min: 1, max: 10_000 }),
+    respawnMs: integerEnv(env, "WORLD_MINING_RESPAWN_MINUTES", 15, { min: 1, max: 1440 }) * 60_000,
+    sealOpenMs: integerEnv(env, "WORLD_MINING_SEAL_OPEN_MINUTES", 720, { min: 1, max: 10_080 }) * 60_000,
+    bagLimit: integerEnv(env, "WORLD_MINING_BAG_LIMIT", 60, { min: 20, max: 1000 }),
+  };
+
   const https = publicUrl.protocol === "https:";
   const secureCookies = booleanEnv(env, "COOKIE_SECURE", https);
   if (https && !secureCookies) {
@@ -411,6 +425,7 @@ export function loadConfig(env = process.env) {
       feedbackRetentionDays,
       mutationRatePerMinute: worldMutationRatePerMinute,
       journalRatePerTenMinutes: worldJournalRatePerTenMinutes,
+      mining,
     },
   };
 }
