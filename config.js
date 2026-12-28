@@ -41,8 +41,8 @@ export default {
   // Everything here is public; never put room passwords or signing secrets here.
   DISCORD_AUTH: {
     ENABLED: true, // Temporary Discord-only live test; disable to roll back.
-    AUTH_BASE_URL: "https://area-eval-immunology-limitations.trycloudflare.com", // e.g. "https://auth.example.com"
-    ISSUER: "https://area-eval-immunology-limitations.trycloudflare.com", // expected credential issuer, e.g. "https://auth.example.com"
+    AUTH_BASE_URL: "https://holiday-artificial-meters-quantum.trycloudflare.com", // e.g. "https://auth.example.com"
+    ISSUER: "https://holiday-artificial-meters-quantum.trycloudflare.com", // expected credential issuer, e.g. "https://auth.example.com"
     AUDIENCE: "rivet-town-meistro57", // expected town audience (matches auth TOWN_AUDIENCE)
     ISSUER_KEY_ID: "rivet-2026-01", // pinned signing key id
     ISSUER_PUBLIC_KEY: "_-LtdIKdIE26jWrqVl5t5T9_ndDQ_3jAL0-MoGNCq7s", // pinned raw Ed25519 public key (base64url)
