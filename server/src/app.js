@@ -214,7 +214,7 @@ export function createAuthService(config, deps = {}) {
     limiter.cleanup();
     presence.cleanup();
     works.cleanup();
-    world.prune?.();
+    if (config.world?.enabled) world.prune?.();
   }, 30_000);
   cleanupTimer.unref?.();
 
