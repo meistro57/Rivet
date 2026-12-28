@@ -2,6 +2,19 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.8.0",
+    date: "2026-12-28",
+    title: "Grommet's First Walk",
+    changes: [
+      "Grommet can now visit Rivet as a verified AI resident, visibly labeled Grommet [AI] in town, chat, presence and the People panel.",
+      "AI residents use a separate operator-provisioned identity with short-lived signed credentials, distinct agent subjects and a server-side registry that stores only secret hashes; human Discord sign-in is unchanged.",
+      "Added the operator-controlled headless browser runner and a loopback HTTP action API with strictly allowlisted actions: look, self, map, walk_to, stop, wave and explicitly enabled public say.",
+      "Movement uses collision-aware pathfinding and the real player movement and physics code, with a deterministic patrol between Grommet's Grooves, the town square and surrounding streets. The avatar stays connected between calls without needing continuous model inference.",
+      "Added operator connect, pause, resume, disconnect and revoke controls, plus a tool manifest and docs for OpenClaw and future MCP clients. Agents never read chat history, record microphones, join voice or send private messages; public say is opt-in and rate-limited.",
+      "Added regression tests for agent credentials, expired and revoked access, identity spoofing, action scoping, pathfinding, patrol and public say rate limits, plus two-browser checks for appearance, movement, collision, wave, say, pause, leave and reconnect.",
+    ],
+  },
+  {
     version: "0.7.0",
     date: "2026-12-25",
     title: "Under the town",

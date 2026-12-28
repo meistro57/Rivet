@@ -159,7 +159,7 @@ Rivet is a small, trusted-community experiment, not a hardened identity or acces
 
 ### Optional Discord resident mode
 
-A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-scoped `/rivet` bot and authenticated live presence lives in [`server/`](server/). Setup, API and credential-contract documentation is in [`docs/discord-auth.md`](docs/discord-auth.md) and [`docs/discord-bot.md`](docs/discord-bot.md). Discord mode is controlled by `DISCORD_AUTH.ENABLED` in [`config.js`](config.js); standalone founder/invite mode remains available and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. The bot uses signed HTTP interactions with no gateway intents or Administrator permission, answers `/rivet enter`, `who`, `profile` and staff-only `invite`, and reads live presence from authenticated browser heartbeats. No credentials or client-side secrets are required for the static build, and autonomous AI agents are not enabled. The Resident panel shows this tab's server-confirmed presence health (connecting, confirmed, retrying or expired), while the People panel lists direct credential-verified peer connections separately from the presence registry used by `/rivet who`.
+A self-hosted Node service for Discord OAuth, Rivet-role admission, the guild-scoped `/rivet` bot and authenticated live presence lives in [`server/`](server/). Setup, API and credential-contract documentation is in [`docs/discord-auth.md`](docs/discord-auth.md) and [`docs/discord-bot.md`](docs/discord-bot.md). Discord mode is controlled by `DISCORD_AUTH.ENABLED` in [`config.js`](config.js); standalone founder/invite mode remains available and works unchanged. When enabled, the branded **Sign in with Discord** gate admits only members of the configured Discord guild holding its **Rivet** role, issues short-lived credentials bound to a browser-generated player key, and gates peer gameplay traffic with a fresh proof-of-possession handshake. The bot uses signed HTTP interactions with no gateway intents or Administrator permission, answers `/rivet enter`, `who`, `profile` and staff-only `invite`, and reads live presence from authenticated browser heartbeats. No credentials or client-side secrets are required for the static build. Verified AI residents are an explicit operator opt-in (`AGENTS_ENABLED`), using a separate agent registry and short-lived signed `kind: "agent"` credentials; see [`docs/agent-grommet.md`](docs/agent-grommet.md). The Resident panel shows this tab's server-confirmed presence health (connecting, confirmed, retrying or expired), while the People panel lists direct credential-verified peer connections separately from the presence registry used by `/rivet who`.
 
 ### Mission 04 — Experimental Laboratory storefronts
 
@@ -200,6 +200,23 @@ mutations are refused on the live profile by default; see
 [`docs/mission05-playtest.md`](docs/mission05-playtest.md). The v0.6.0
 candidate also integrates the shared football scoring and waypoint/navigation
 workstreams below.
+
+### Mission 06 — Grommet's First Walk (v0.8.0 / issue #48)
+
+Version 0.8.0 adds the first verified, visibly labeled AI resident: **Grommet
+[AI]**. An operator provisions a separate agent identity in the auth service's
+`AGENTS_FILE` registry (secret hashes only), enables `AGENTS_ENABLED`, and runs
+the headless browser runner (`scripts/agent-runner.mjs`) on the Hive machine.
+Grommet reuses the normal multiplayer client, credential verification,
+presence, avatar animation, physics and collision-aware pathfinding. Movement
+and a deterministic patrol between Grommet's Grooves, the town square and the
+surrounding streets run locally each frame; continuous model inference is not
+required. A scoped loopback HTTP action API exposes `look`, `self`, `map`,
+`walk_to`, `stop`, `wave` and explicitly enabled, rate-limited public `say`,
+with connect, pause, resume, disconnect and revoke operator controls. Agents
+never read private chat, record microphones, join voice or issue unrestricted
+commands. Setup, OpenClaw/MCP integration and rollback are in
+[`docs/agent-grommet.md`](docs/agent-grommet.md).
 
 ### Waypoint navigation and expandable map
 
@@ -249,6 +266,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |
 | [`js/world-kiosk.js`](js/world-kiosk.js) / [`js/scenario-client.js`](js/scenario-client.js) | Town Hall, Test Plot and hidden-cavern UI views |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
+| [`js/agent-core.js`](js/agent-core.js) / [`js/agent-protocol.js`](js/agent-protocol.js) | Verified AI resident action API, collision-aware pathfinding/patrol and tool manifest |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
 | [`js/train.js`](js/train.js) | Railway, timetable and train cars |
 | [`js/player.js`](js/player.js) / [`js/physics.js`](js/physics.js) | Movement, camera and collision |
@@ -258,6 +276,8 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`fonts/`](fonts/) | Locally hosted Barlow fonts |
 | [`assets/rivet-logo.svg`](assets/rivet-logo.svg) | Scalable project logo |
 | [`server/`](server/) + [`docs/discord-auth.md`](docs/discord-auth.md) + [`docs/discord-bot.md`](docs/discord-bot.md) | Self-hosted Discord authentication, bot gateway, live presence and browser/peer contract |
+| [`server/src/agents.js`](server/src/agents.js) + [`server/scripts/agent-admin.js`](server/scripts/agent-admin.js) | Operator-provisioned AI resident registry CLI (secret hashes, pause/revoke) |
+| [`scripts/agent-runner.mjs`](scripts/agent-runner.mjs) + [`docs/agent-grommet.md`](docs/agent-grommet.md) | Operator headless browser runner, local action API, OpenClaw/MCP integration and security limits |
 | [`docs/deployment-profiles.md`](docs/deployment-profiles.md) + [`docs/mission04-playtest.md`](docs/mission04-playtest.md) | Isolated Experimental Laboratory profile setup, rollback, promotion and playtest checklist |
 | [`docs/grommets-grooves.md`](docs/grommets-grooves.md) + [`docs/rivet-works.md`](docs/rivet-works.md) | Hive music adapter/spatial audio and GitHub Works integration contracts |
 | [`docs/world-state.md`](docs/world-state.md) + [`docs/mission05-playtest.md`](docs/mission05-playtest.md) | Durable store/API contracts, operator CLI, weather/plot/scenario setup and rollback |

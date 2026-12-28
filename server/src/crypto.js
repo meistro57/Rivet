@@ -119,6 +119,8 @@ export function issueCredential({
   ttlSeconds,
   now = Date.now(),
   credentialId = randomToken(16),
+  kind = "human",
+  agentId = null,
 }) {
   const iat = Math.floor(now / 1000);
   const exp = iat + ttlSeconds;
@@ -134,6 +136,15 @@ export function issueCredential({
     jti: credentialId,
     kid: signingKeyId,
   };
+  if (kind === "agent") {
+    if (typeof agentId !== "string" || !/^[a-z][a-z0-9._-]{1,31}$/.test(agentId)) {
+      throw new Error("agentId is required for agent credentials");
+    }
+    payload.kind = "agent";
+    payload.agentId = agentId;
+  } else if (kind !== "human") {
+    throw new Error("unsupported credential kind");
+  }
   const encodedPayload = b64urlEncode(JSON.stringify(payload));
   const signingInput = `${CREDENTIAL_PREFIX}.${encodedPayload}`;
   const credential = `${signingInput}.${signEd25519(signingKey.privateKey, signingInput)}`;
@@ -182,6 +193,17 @@ export function verifyCredential(
   if (payload.aud !== audience) reject("wrong_audience");
   if (typeof payload.sub !== "string" || !payload.sub) reject("invalid_subject");
   if (typeof payload.name !== "string" || payload.name.length > 64) reject("invalid_name");
+  if (payload.kind !== undefined && payload.kind !== "human" && payload.kind !== "agent") {
+    reject("invalid_credential_kind");
+  }
+  if (payload.kind === "agent") {
+    if (typeof payload.agentId !== "string" || !/^[a-z][a-z0-9._-]{1,31}$/.test(payload.agentId)) {
+      reject("invalid_agent_id");
+    }
+    if (payload.sub !== `agent:${payload.agentId}`) reject("invalid_subject");
+  } else if (payload.agentId !== undefined) {
+    reject("invalid_credential_kind");
+  }
   if (typeof payload.jti !== "string" || !payload.jti || payload.jti.length > 128) {
     reject("invalid_credential_id");
   }

@@ -6,10 +6,12 @@ interface reserved for future AI/MCP residents (epic #14). It builds on the
 authentication service and credential contract in
 [`discord-auth.md`](discord-auth.md).
 
-> **Status:** autonomous AI/agent access is **not enabled**. Presence records
-> carry future agent fields, but this release only accepts human browser
-> credentials and refuses agent presence until a later, explicitly authorized
-> release.
+> **Status:** agent presence is **opt-in and disabled by default**
+> (`AGENTS_ENABLED=false`). When an operator enables the agent registry and
+> provisions a separately revoked identity, the v0.8.0 verified-resident
+> gateway accepts `kind: "agent"` credentials with explicit `source` and
+> capability lists; see [`agent-grommet.md`](agent-grommet.md). Human browser
+> credentials and existing `/rivet` commands are unchanged.
 
 ## Architecture and least privilege
 

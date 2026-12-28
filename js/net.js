@@ -476,6 +476,8 @@ export class Net {
       player.credential = renewal.credential;
       player.credentialPayload = renewal.payload;
       player.expiresAt = renewal.payload.exp * 1000;
+      player.kind = renewal.payload.kind === "agent" ? "agent" : "human";
+      player.agentId = renewal.payload.agentId ?? null;
       player.pass.name = renewal.payload.name;
       player.name = renewal.payload.name;
       return;
@@ -534,6 +536,8 @@ export class Net {
       credentialPayload: pending.payload,
       expiresAt: pending.payload.exp * 1000,
       name: pending.payload.name,
+      kind: pending.payload.kind === "agent" ? "agent" : "human",
+      agentId: pending.payload.agentId ?? null,
       residentId: pending.payload.sub,
       pass: {
         name: pending.payload.name,
@@ -572,6 +576,8 @@ export class Net {
     if (
       payload.sub !== player.credentialPayload.sub ||
       payload.pub !== player.credentialPayload.pub ||
+      (payload.kind === "agent") !== (player.credentialPayload.kind === "agent") ||
+      (payload.agentId ?? null) !== (player.credentialPayload.agentId ?? null) ||
       !this.players.has(id)
     ) {
       this.send(this.refuse, "invalid", id);
@@ -592,7 +598,12 @@ export class Net {
   async updateCredential(credential) {
     if (this.mode !== "discord") return;
     const payload = await this.verifyPinnedCredential(credential, this.discord.publicKey);
-    if (payload.sub !== this.discord.payload.sub || payload.pub !== this.discord.payload.pub) {
+    if (
+      payload.sub !== this.discord.payload.sub ||
+      payload.pub !== this.discord.payload.pub ||
+      (payload.kind === "agent") !== (this.discord.payload.kind === "agent") ||
+      (payload.agentId ?? null) !== (this.discord.payload.agentId ?? null)
+    ) {
       throw new Error("Credential identity changed");
     }
     this.discord.credential = credential;

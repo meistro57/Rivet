@@ -110,6 +110,17 @@ export class MemoryStore {
     return true;
   }
 
+  revokeSessionsForAgent(agentId) {
+    let removed = 0;
+    for (const [hash, session] of this.sessions) {
+      if (session.agentId === agentId) {
+        this.sessions.delete(hash);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   hasActiveCredential({ credentialId, residentId, playerPublicKey }) {
     if (typeof credentialId !== "string" || !credentialId) return false;
     const now = this.clock();

@@ -93,3 +93,19 @@ export function worldMessage(audience, credentialId, issuedAt, action, payloadDi
     payloadDigest,
   ].join("|");
 }
+
+/**
+ * Operator-provisioned AI resident exchange proof. The agent secret
+ * authenticates the resident; the Ed25519 player key proof binds the issued
+ * credential to the runner's fresh browser key.
+ */
+export function agentExchangeMessage(audience, agentId, playerPublicKey, issuedAt) {
+  return [
+    PROOF_PREFIX,
+    "agent-exchange",
+    audience,
+    agentId,
+    playerPublicKey,
+    issuedAt,
+  ].join("|");
+}

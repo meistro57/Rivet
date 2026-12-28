@@ -4,6 +4,7 @@
 import { cloudflareVisitor } from "./proxy.js";
 import {
   OAUTH_COOKIE_NAME,
+  agentExchangeMessage,
   exchangeMessage,
   hiveCatalogMessage,
   presenceDisconnectMessage,
@@ -14,6 +15,7 @@ import {
   worldMessage,
   worksSubmitMessage,
 } from "./contract.js";
+import { AgentRegistry } from "./agents.js";
 import {
   isEd25519Signature,
   isRawEd25519PublicKey,
@@ -59,6 +61,8 @@ const API_ROUTES = new Set([
   "/auth/challenge",
   "/auth/refresh",
   "/auth/revoke",
+  "/agent/exchange",
+  "/agent/revoke",
   "/presence/heartbeat",
   "/presence/disconnect",
   "/presence/list",
@@ -131,12 +135,17 @@ export function createAuthService(config, deps = {}) {
       fetchImpl: deps.fetch,
       clock,
     });
+  const agents =
+    deps.agents ??
+    (config.agents?.enabled
+      ? new AgentRegistry({ filePath: config.agents.filePath, clock })
+      : null);
   const presence =
     deps.presence ??
     new PresenceRegistry({
       ttlMs: (config.presenceTtlSeconds ?? 45) * 1000,
       clock,
-      allowAgents: false,
+      allowAgents: agents !== null,
     });
   const bot =
     deps.bot ??
@@ -356,11 +365,13 @@ export function createAuthService(config, deps = {}) {
       playerPublicKey: session.playerPublicKey,
       ttlSeconds: config.credentialTtlSeconds,
       now: clock(),
+      kind: session.kind === "agent" ? "agent" : "human",
+      agentId: session.agentId ?? null,
     });
   }
 
   function sessionResponse(session, issued, refreshToken) {
-    return {
+    const response = {
       credential: issued.credential,
       credentialId: issued.credentialId,
       credentialExpiresAt: issued.expiresAt,
@@ -375,6 +386,15 @@ export function createAuthService(config, deps = {}) {
       issuer: config.issuer,
       audience: config.audience,
     };
+    if (session.kind === "agent") {
+      response.kind = "agent";
+      response.agent = {
+        id: session.agentId,
+        displayName: session.displayName,
+        capabilities: [...(session.capabilities ?? [])],
+      };
+    }
+    return response;
   }
 
   async function verifyMembership({ discordTokens: initialTokens, discordUserId, revoke }) {
@@ -639,7 +659,21 @@ export function createAuthService(config, deps = {}) {
       throw new AuthError("invalid_proof", 401);
     }
 
-    const discordTokens = await revalidateSession(session, refreshToken);
+    let discordTokens = session.discord;
+    if (session.kind === "agent") {
+      if (!agents) {
+        store.revokeSession(refreshToken, session.playerPublicKey);
+        throw new AuthError("agent_access_disabled", 403);
+      }
+      try {
+        agents.requireActive(session.agentId);
+      } catch (error) {
+        store.revokeSession(refreshToken, session.playerPublicKey);
+        throw error;
+      }
+    } else {
+      discordTokens = await revalidateSession(session, refreshToken);
+    }
     const nextRefreshToken = randomToken(32);
     const issued = issueForSession(session);
     const updated = store.rotateSession(refreshToken, nextRefreshToken, {
@@ -681,6 +715,98 @@ export function createAuthService(config, deps = {}) {
       store.revokeSession(refreshToken, challenge.playerPublicKey);
     }
     sendJson(res, 200, { ok: true });
+  }
+
+  function requireAgentAccess(payload) {
+    if (payload.kind !== "agent") return null;
+    if (!agents) throw new AuthError("agent_access_disabled", 403);
+    return agents.requireActive(payload.agentId);
+  }
+
+  async function handleAgentExchange(req, res) {
+    enforceRateLimit(req, "agent-exchange");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    if (!agents) throw new AuthError("agent_access_disabled", 403);
+    const body = await readJson(req);
+    const agentId = requireString(body.agentId, "invalid_agent_id", {
+      max: 64,
+      pattern: /^[a-z][a-z0-9._-]{1,31}$/,
+    });
+    const agentSecret = requireString(body.agentSecret, "invalid_agent_credentials", {
+      max: 256,
+      pattern: /^[A-Za-z0-9_-]{20,256}$/,
+    });
+    const playerPublicKey = requireString(body.playerPublicKey, "invalid_player_key", {
+      max: 128,
+      pattern: /^[A-Za-z0-9_-]+$/,
+    });
+    if (!isRawEd25519PublicKey(playerPublicKey)) throw new AuthError("invalid_player_key", 400);
+    if (!Number.isSafeInteger(body.issuedAt) || body.issuedAt <= 0) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const signature = requireString(body.signature, "invalid_proof", { max: 256 });
+    if (!isEd25519Signature(signature)) throw new AuthError("invalid_proof", 401);
+    const now = clock();
+    if (Math.abs(now - body.issuedAt) > PRESENCE_PROOF_WINDOW_MS) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const agent = agents.verify(agentId, agentSecret);
+    if (!agent) throw new AuthError("invalid_agent_credentials", 401);
+    if (agent.revoked) throw new AuthError("agent_revoked", 403);
+    if (agent.paused) throw new AuthError("agent_paused", 403);
+    const message = agentExchangeMessage(
+      config.audience,
+      agentId,
+      playerPublicKey,
+      body.issuedAt,
+    );
+    if (!verifyEd25519(playerPublicKey, message, signature)) {
+      throw new AuthError("invalid_proof", 401);
+    }
+    const refreshToken = randomToken(32);
+    const session = {
+      id: randomToken(16),
+      kind: "agent",
+      agentId,
+      capabilities: [...agent.capabilities],
+      playerPublicKey,
+      residentId: `agent:${agentId}`,
+      discordUserId: null,
+      displayName: agent.displayName,
+      guildId: null,
+      roleId: null,
+      discord: null,
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: now + config.sessionTtlSeconds * 1000,
+      currentCredentialId: null,
+    };
+    const issued = issueForSession(session);
+    session.currentCredentialId = issued.credentialId;
+    // A new agent connection replaces older sessions for the same identity.
+    store.revokeSessionsForAgent(agentId);
+    store.createSession(refreshToken, session);
+    sendJson(res, 200, sessionResponse(session, issued, refreshToken));
+  }
+
+  async function handleAgentRevoke(req, res) {
+    enforceRateLimit(req, "agent-revoke");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    if (!agents) throw new AuthError("agent_access_disabled", 403);
+    const body = await readJson(req);
+    const agentId = requireString(body.agentId, "invalid_agent_id", {
+      max: 64,
+      pattern: /^[a-z][a-z0-9._-]{1,31}$/,
+    });
+    const agentSecret = requireString(body.agentSecret, "invalid_agent_credentials", {
+      max: 256,
+      pattern: /^[A-Za-z0-9_-]{20,256}$/,
+    });
+    const agent = agents.verify(agentId, agentSecret);
+    if (!agent) throw new AuthError("invalid_agent_credentials", 401);
+    agents.revoke(agentId);
+    store.revokeSessionsForAgent(agentId);
+    sendJson(res, 200, { ok: true, revoked: true, agentId });
   }
 
   function verifyPresenceAuth(body, purpose) {
@@ -726,6 +852,7 @@ export function createAuthService(config, deps = {}) {
     if (!verifyEd25519(payload.pub, message, signature)) {
       throw new AuthError("invalid_proof", 401);
     }
+    requireAgentAccess(payload);
     // Heartbeats and detailed reads must belong to the active current session:
     // rotated-out or revoked credentials cannot re-register or inspect presence.
     // Disconnect stays cleanup-only with an unexpired credential so a tab can
@@ -772,6 +899,7 @@ export function createAuthService(config, deps = {}) {
     if (!verifyEd25519(payload.pub, message, signature)) {
       throw new AuthError("invalid_proof", 401);
     }
+    requireAgentAccess(payload);
     if (
       !store.hasActiveCredential({
         credentialId: payload.jti,
@@ -887,6 +1015,7 @@ export function createAuthService(config, deps = {}) {
     if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
     const body = await readJson(req);
     const { payload, presenceId, issuedAt } = verifyPresenceAuth(body, "heartbeat");
+    const agent = payload.kind === "agent" ? agents?.requireActive(payload.agentId) : null;
     const record = presence.heartbeat({
       residentId: payload.sub,
       displayName: payload.name,
@@ -894,8 +1023,10 @@ export function createAuthService(config, deps = {}) {
       credentialExpiresAt: payload.exp * 1000,
       presenceId,
       issuedAt,
-      kind: "human",
-      source: "browser",
+      kind: agent ? "agent" : "human",
+      source: agent ? "hive" : "browser",
+      capabilities: agent?.capabilities ?? [],
+      label: agent ? "AI resident" : "",
     });
     sendJson(res, 200, {
       ok: true,
@@ -1038,6 +1169,8 @@ export function createAuthService(config, deps = {}) {
         else if (path === "/auth/challenge") await handleChallenge(req, res);
         else if (path === "/auth/refresh") await handleRefresh(req, res);
         else if (path === "/auth/revoke") await handleRevoke(req, res);
+        else if (path === "/agent/exchange") await handleAgentExchange(req, res);
+        else if (path === "/agent/revoke") await handleAgentRevoke(req, res);
         else if (path === "/presence/heartbeat") await handlePresenceHeartbeat(req, res);
         else if (path === "/presence/disconnect") await handlePresenceDisconnect(req, res);
         else if (path === "/presence/list") await handlePresenceList(req, res);
@@ -1102,6 +1235,7 @@ export function createAuthService(config, deps = {}) {
     discord,
     bot,
     presence,
+    agents,
     hive,
     works,
     world,

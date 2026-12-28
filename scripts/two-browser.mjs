@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTestContext } from "../server/test/helpers.js";
-import { generatePlayerKey } from "../js/discord-auth.js";
+import { createAgentSession, generatePlayerKey } from "../js/discord-auth.js";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -78,7 +78,7 @@ relay.on("connection", (socket) => {
 let clockOffset = 0;
 const dir = mkdtempSync(join(tmpdir(), "rivet-e2e-"));
 const ctx = await createTestContext(
-  { ALLOWED_RETURN_URLS: `${ORIGIN}/`, DEPLOYMENT_PROFILE: "test", WORLD_STATE_ENABLED: "true", WORLD_STATE_FILE: join(dir, "world.json"), RATE_LIMIT_MAX: "1000" },
+  { ALLOWED_RETURN_URLS: `${ORIGIN}/`, DEPLOYMENT_PROFILE: "test", WORLD_STATE_ENABLED: "true", WORLD_STATE_FILE: join(dir, "world.json"), AGENTS_ENABLED: "true", AGENTS_FILE: join(dir, "agents.json"), RATE_LIMIT_MAX: "1000" },
   { clock: () => Date.now() + clockOffset },
 );
 
@@ -93,6 +93,38 @@ async function login(code) {
 }
 
 const issuerKey = JSON.stringify(await (await ctx.authFetch("/auth/keys")).json()).match(/"([\w-]{43})"/)[1];
+const agentAuth = {
+  AUTH_BASE_URL: ctx.authServer.url,
+  ISSUER: ctx.config.issuer,
+  AUDIENCE: ctx.config.audience,
+  ISSUER_KEY_ID: ctx.config.signingKeyId,
+  ISSUER_PUBLIC_KEY: issuerKey,
+  RETURN_URL: `${ORIGIN}/`,
+};
+const agentSecret = ctx.service.agents.create({
+  id: "grommet",
+  displayName: "Grommet",
+  capabilities: ["look", "self", "map", "walk_to", "stop", "wave", "say"],
+}).secret;
+
+async function agentLogin() {
+  const key = await generatePlayerKey();
+  const session = await createAgentSession({
+    auth: agentAuth,
+    agentId: "grommet",
+    agentSecret,
+    secret: key.secret,
+    publicKey: key.publicKey,
+  });
+  return {
+    discord: {
+      secret: key.secret,
+      publicKey: key.publicKey,
+      refreshToken: session.refreshToken,
+      resident: session.resident,
+    },
+  };
+}
 const testConfig = `export default ${JSON.stringify({
   ENVIRONMENT: "test", TOWN_NAME: "Rivet E2E", FOUNDER: "", APP_ID: "rivet-e2e", MAX_GENERATIONS: 6, INVITE_DAYS: 14, MAX_PLAYERS: 16, TURN_SERVERS: [],
   RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
@@ -100,7 +132,7 @@ const testConfig = `export default ${JSON.stringify({
 })};`;
 const hook = `
 window.E2E = { player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
-  get net() { return net; }, get worldState() { return worldState; }, worldClient, leaveCavern, finishRace };`;
+  get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace };`;
 
 const errors = [];
 async function open(name, saved, { phone = false, clock = false } = {}) {
@@ -162,7 +194,7 @@ const packetsSent = (p, ms = 2000) => p.page.evaluate(async (ms) => {
   return (await count()) - before;
 }, ms);
 
-let a, b, sleeper;
+let a, b, sleeper, agentBrowser;
 try {
   // ---------- Together in town ----------
   [a, b] = [await open("Alice", await login("allowed-code")), await open("Bob", await login("bob-code"), { phone: true })];
@@ -318,6 +350,84 @@ try {
   check("A real run is confirmed by the other browser, which watched it", row?.seen === true, `${row?.name} ${row?.ms} ms`);
   check("The runner's best is saved", (await a.page.evaluate(() => E2E.save.races["square-dash"])) === row?.ms);
 
+
+  // ---------- Grommet's First Walk (verified AI resident) ----------
+  check("Human browsers have no agent action API", await a.page.evaluate(() => typeof window.rivetAgent === "undefined"));
+  agentBrowser = await open("Grommet", await agentLogin());
+  check("Grommet appears to a human browser with an [AI] label", await until(async () => {
+    const seen = await a.page.evaluate(() => [...E2E.others.values()].map((o) => ({ name: o.name, kind: o.kind })));
+    const self = await agentBrowser.page.evaluate(() => window.rivetAgent?.status());
+    return self?.label === "Grommet [AI]" && seen.some((o) => o.kind === "agent" && o.name === "Grommet [AI]");
+  }, 60_000));
+  check("Grommet's server presence is kind agent from the hive source", await until(async () =>
+    ctx.service.presence.list().some((resident) => resident.kind === "agent" && resident.displayName === "Grommet" && resident.source === "hive"),
+  20_000));
+
+  await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "stop" }));
+  const beforeWalk = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "self" }).self.position);
+  const walk = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "walk_to", landmark: "town-square" }));
+  let moved = 0;
+  const movedEnough = await until(async () => {
+    const self = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "self" }).self);
+    moved = Math.max(moved, Math.hypot(self.position.x - beforeWalk.x, self.position.z - beforeWalk.z));
+    return moved > 0.2;
+  }, 15_000);
+  const arrived = await until(async () => {
+    const self = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "self" }).self);
+    return self.goal === null && Math.hypot(self.position.x, self.position.z - 20) <= 1.5;
+  }, 60_000);
+  check("Grommet walks to the town square via real player movement", walk.ok && movedEnough && arrived, `walk=${walk.ok} moved=${moved.toFixed(2)} arrived=${arrived}`);
+
+  const collision = await agentBrowser.page.evaluate(() => {
+    const result = E2E.agent.execute({ action: "walk_to", landmark: "north-street" });
+    const pts = E2E.agent.path ?? [];
+    const throughFountain = pts.some((point) => Math.abs(point.x) < 4.2 && Math.abs(point.z) < 4.2);
+    const safe = pts.every((point) => {
+      const y = E2E.world.physics.ground(point.x, point.z, 0.25);
+      const probe = { x: point.x, y, z: point.z };
+      return Number.isFinite(y) && !E2E.world.physics.collide(probe, 0.3, 1.7);
+    });
+    E2E.agent.execute({ action: "stop" });
+    return { ok: result.ok, points: pts.length, throughFountain, safe };
+  });
+  check("Grommet's collision-aware path avoids the fountain and solid geometry", collision.ok && collision.points >= 2 && !collision.throughFountain && collision.safe, JSON.stringify(collision));
+
+  await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "wave" }));
+  check("Grommet's wave is visible to the human browser", await until(async () =>
+    (await a.page.evaluate(() => [...E2E.others.values()].find((o) => o.kind === "agent")?.emote)) === 1,
+  6000));
+
+  const disabledSay = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "say", text: "Hello" }));
+  check("Grommet's say is disabled until explicitly enabled", disabledSay.error === "say_disabled");
+  await agentBrowser.page.evaluate(() => window.rivetAgent.setSayEnabled(true));
+  const said = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "say", text: "Hello from Grommet" }));
+  check("Grommet's enabled public say reaches the human browser", said.ok && await until(async () =>
+    a.page.evaluate(() => [...document.querySelectorAll("#log li")].some((node) => node.textContent.includes("Grommet [AI]") && node.textContent.includes("Hello from Grommet"))),
+  10_000));
+  const fastSay = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "say", text: "Too fast" }));
+  check("Grommet's repeated say is rate-limited", fastSay.error === "rate_limited");
+
+  await agentBrowser.page.evaluate(() => window.rivetAgent.pause(true));
+  const pausedAction = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "walk_to", landmark: "grommet-grooves" }));
+  check("A paused operator agent refuses movement actions", pausedAction.error === "agent_paused");
+  await agentBrowser.page.evaluate(() => window.rivetAgent.pause(false));
+
+  await agentBrowser.page.evaluate(() => { window.rivetAgent.disconnect().catch(() => {}); }).catch(() => {});
+  check("Grommet leaves the town cleanly on disconnect", await until(async () => {
+    const hasAgent = await a.page.evaluate(() => [...E2E.others.values()].some((o) => o.kind === "agent"));
+    const left = await a.page.evaluate(() => [...document.querySelectorAll("#log li")].some((node) => node.textContent.includes("Grommet [AI] left town")));
+    return !hasAgent && left;
+  }, 15_000));
+  await agentBrowser.browser.close();
+  agentBrowser = null;
+
+  agentBrowser = await open("Grommet", await agentLogin());
+  check("Grommet reconnects with a fresh credential and appears again", await until(async () =>
+    a.page.evaluate(() => [...E2E.others.values()].some((o) => o.kind === "agent" && o.name === "Grommet [AI]")),
+  60_000));
+  await agentBrowser.page.evaluate(() => { window.rivetAgent.disconnect().catch(() => {}); }).catch(() => {});
+  await sleep(500);
+
   // ---------- Sleep ----------
   ctx.mock.registerUser({ code: "third-code", userId: "100000000000000003", username: "cy", globalName: "Cy", refreshToken: "discord-refresh-3" });
   sleeper = await open("Sleeper", await login("third-code"), { clock: true });
@@ -332,7 +442,7 @@ try {
   check("The run completed", false, error.stack);
 } finally {
   check("config.js is untouched", configHash() === liveConfigBefore);
-  for (const p of [a, b, sleeper]) await p?.browser.close();
+  for (const p of [a, b, sleeper, agentBrowser]) await p?.browser.close();
   await ctx.close();
   relay.close();
   for (const s of relay.clients) s.terminate();

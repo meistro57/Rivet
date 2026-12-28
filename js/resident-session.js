@@ -9,6 +9,10 @@ export const RESIDENCE_END_CODES = new Set([
   "reauth_required",
   "invalid_session",
   "invalid_proof",
+  "agent_access_disabled",
+  "agent_not_found",
+  "agent_paused",
+  "agent_revoked",
 ]);
 
 export const TOKEN_CLEAR_CODES = new Set([
