@@ -13,6 +13,7 @@ const CREDENTIAL_VERSION = 1;
 const PROOF_PREFIX = "rivet-auth-v1";
 const MAX_CREDENTIAL_TTL_SECONDS = 300;
 const CLOCK_SKEW_SECONDS = 60;
+export const AGENT_CAPABILITIES = Object.freeze(["look", "self", "map", "walk_to", "stop", "wave", "say"]);
 
 export class AuthClientError extends Error {
   constructor(code, message = code, { status = 0, cause } = {}) {
@@ -125,6 +126,17 @@ export function worldMessage(audience, credentialId, issuedAt, action, payloadDi
   ].join("|");
 }
 
+export function agentExchangeMessage(audience, agentId, playerPublicKey, issuedAt) {
+  return [
+    PROOF_PREFIX,
+    "agent-exchange",
+    audience,
+    agentId,
+    playerPublicKey,
+    issuedAt,
+  ].join("|");
+}
+
 export function stableWorldStringify(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) {
@@ -193,6 +205,15 @@ export const signWorksSubmitProof = (
 export const signWorldProof = (secret, audience, credentialId, issuedAt, action, payloadDigest) =>
   signText(secret, worldMessage(audience, credentialId, issuedAt, action, payloadDigest));
 
+export const signAgentExchangeProof = (
+  secret,
+  audience,
+  agentId,
+  playerPublicKey,
+  issuedAt,
+) =>
+  signText(secret, agentExchangeMessage(audience, agentId, playerPublicKey, issuedAt));
+
 export async function verifyPlayerProof(publicKey, message, signature) {
   try {
     const pub = unb64(publicKey);
@@ -241,6 +262,27 @@ export async function verifyCredential(
   if (!(await verifyPlayerProof(publicKey, signingInput, encodedSignature))) fail("bad_signature");
   if (typeof payload.sub !== "string" || !payload.sub) fail("invalid_subject");
   if (typeof payload.name !== "string" || payload.name.length > 64) fail("invalid_name");
+  if (payload.kind !== undefined && payload.kind !== "human" && payload.kind !== "agent") {
+    fail("invalid_credential_kind");
+  }
+  if (payload.kind === "agent") {
+    if (typeof payload.agentId !== "string" || !/^[a-z][a-z0-9._-]{1,31}$/.test(payload.agentId)) {
+      fail("invalid_agent_id");
+    }
+    if (payload.sub !== `agent:${payload.agentId}`) fail("invalid_subject");
+    if (
+      !Array.isArray(payload.capabilities) ||
+      payload.capabilities.length > AGENT_CAPABILITIES.length ||
+      new Set(payload.capabilities).size !== payload.capabilities.length ||
+      !payload.capabilities.every(
+        (cap) => typeof cap === "string" && AGENT_CAPABILITIES.includes(cap),
+      )
+    ) {
+      fail("invalid_capabilities");
+    }
+  } else if (payload.agentId !== undefined || payload.capabilities !== undefined) {
+    fail("invalid_credential_kind");
+  }
   if (typeof payload.jti !== "string" || !payload.jti || payload.jti.length > 128) {
     fail("invalid_credential_id");
   }
@@ -406,11 +448,25 @@ async function validateSession(data, { auth, publicKey, now = Date.now() }) {
   ) {
     throw new AuthClientError("bad_response");
   }
+  const kind = payload.kind === "agent" ? "agent" : "human";
+  if (kind === "agent") {
+    if (!data.agent || data.agent.id !== payload.agentId) throw new AuthClientError("bad_response");
+    if (
+      !Array.isArray(data.agent.capabilities) ||
+      data.agent.capabilities.length !== payload.capabilities.length ||
+      !data.agent.capabilities.every((cap) => payload.capabilities.includes(cap))
+    ) {
+      throw new AuthClientError("bad_response");
+    }
+  }
   return {
     credential: data.credential,
     payload,
     refreshToken: data.refreshToken,
     resident: { id: payload.sub, displayName: payload.name },
+    kind,
+    agentId: payload.agentId ?? null,
+    capabilities: kind === "agent" ? [...payload.capabilities] : [],
     matchmaking: {
       appId: matchmaking.appId,
       roomId: matchmaking.roomId,
@@ -438,6 +494,44 @@ export async function exchangeTicket({
     timeoutMs,
   });
   return validateSession(data, { auth, publicKey, now });
+}
+
+/** Operator-provisioned AI resident exchange: agent secret + fresh player key. */
+export async function createAgentSession({
+  auth,
+  agentId,
+  agentSecret,
+  secret,
+  publicKey,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 8000,
+  now = Date.now(),
+}) {
+  if (typeof agentId !== "string" || !/^[a-z][a-z0-9._-]{1,31}$/.test(agentId)) {
+    throw new AuthClientError("invalid_agent_id");
+  }
+  if (typeof agentSecret !== "string" || !agentSecret) {
+    throw new AuthClientError("invalid_agent_credentials");
+  }
+  const issuedAt = Math.trunc(now);
+  const signature = await signAgentExchangeProof(
+    secret,
+    auth.AUDIENCE,
+    agentId,
+    publicKey,
+    issuedAt,
+  );
+  const data = await requestJson(`${authBase(auth)}/agent/exchange`, {
+    method: "POST",
+    body: { agentId, agentSecret, playerPublicKey: publicKey, issuedAt, signature },
+    fetchImpl,
+    timeoutMs,
+  });
+  const session = await validateSession(data, { auth, publicKey, now });
+  if (session.kind !== "agent" || session.agentId !== agentId) {
+    throw new AuthClientError("bad_response");
+  }
+  return session;
 }
 
 export async function refreshSession({
@@ -812,6 +906,15 @@ export function describeAuthError(code) {
       invalid_category: "Choose a feedback category.",
       journal_not_found: "That journal entry was not found.",
       not_owner: "You can only remove your own placed object.",
+      agent_access_disabled: "AI resident access is disabled on this deployment.",
+      invalid_agent_credentials: "That AI resident secret was not accepted.",
+      invalid_agent_id: "That AI resident id is not valid.",
+      agent_not_found: "That AI resident is not registered.",
+      agent_paused: "This AI resident is paused by the operator.",
+      agent_revoked: "This AI resident has been revoked.",
+      agent_scope_denied: "AI residents cannot use that human-only town integration.",
+      capability_denied: "This AI resident is not granted that capability.",
+      invalid_capabilities: "That AI resident credential has invalid capabilities.",
     }[code] ?? `Sign-in failed (${code || "unknown error"}). Try again.`
   );
 }

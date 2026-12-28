@@ -42,6 +42,7 @@ export class Net {
     this.refusalNotices = new Map(); // Discord peerId -> last refusal notice time
     this.early = new Map(); // ledgers that arrived before their sender was let in
     this.profile = {};
+    this.actionNames = new Map();
     this.revalTimer = null;
     this.expiryNotified = false;
   }
@@ -88,28 +89,36 @@ export class Net {
     this.room = room;
 
     this.selfReady = room.getSelf().then((s) => (this.self = s.peerId));
-    this.hello = room.makeAction("hello");
-    this.refuse = room.makeAction("refuse");
+    const named = (name, action) => {
+      this.actionNames.set(action, name);
+      return action;
+    };
+    this.hello = named("hello", room.makeAction("hello"));
+    this.refuse = named("refuse", room.makeAction("refuse"));
     if (this.mode === "discord") {
-      this.challenge = room.makeAction("challenge");
-      this.proof = room.makeAction("proof");
-      this.ready = room.makeAction("ready");
-      this.renew = room.makeAction("renew");
+      this.challenge = named("challenge", room.makeAction("challenge"));
+      this.proof = named("proof", room.makeAction("proof"));
+      this.ready = named("ready", room.makeAction("ready"));
+      this.renew = named("renew", room.makeAction("renew"));
     } else {
-      this.ledgerMsg = room.makeAction("ledger");
+      this.ledgerMsg = named("ledger", room.makeAction("ledger"));
     }
     const gated = (name, fn) => {
-      const action = room.makeAction(name);
+      const action = named(name, room.makeAction(name));
       action.onMessage((data, { peerId }) => {
+        const deliver = (player) => {
+          if (!this.allowedIncoming(name, player)) return;
+          fn(peerId, data, player);
+        };
         const p = this.players.get(peerId);
         if (p) {
-          fn(peerId, data, p);
+          deliver(p);
           return;
         }
         if (this.mode === "discord" && this.pending.has(peerId)) {
           const queue = this.earlyGated.get(peerId) ?? [];
           if (queue.length < 32) {
-            queue.push((player) => fn(peerId, data, player));
+            queue.push(deliver);
             this.earlyGated.set(peerId, queue);
           }
         }
@@ -118,9 +127,10 @@ export class Net {
     };
     this.state = gated("state", (id, d) => this.on.state(id, d));
     this.say = gated("say", (id, d, p) => {
-      // One message per half second per player is plenty for people.
+      // One message per half second for people; signed AI residents get 2 s.
       const now = performance.now();
-      if (typeof d !== "string" || now - (p.lastSay ?? -1e9) < 500) return;
+      const minInterval = p.kind === "agent" ? 2000 : 500;
+      if (typeof d !== "string" || now - (p.lastSay ?? -1e9) < minInterval) return;
       p.lastSay = now;
       this.on.say(id, d.replace(/\p{C}/gu, " ").slice(0, 200));
     });
@@ -144,9 +154,11 @@ export class Net {
     this.voice = gated("voice", (id, d) => {
       this.on.voice?.(id, d);
     });
-    // Audio is only ever taken from somebody already let in.
+    // Audio is only ever taken from an allowed human peer already let in.
     room.onPeerStream?.((stream, { peerId }) => {
-      if (this.players.has(peerId)) this.on.stream?.(peerId, stream);
+      if (this.ownKind() === "agent") return;
+      const player = this.players.get(peerId);
+      if (player && this.allowedIncoming("voice", player)) this.on.stream?.(peerId, stream);
     });
 
     this.hello.onMessage((d, { peerId }) => {
@@ -248,10 +260,12 @@ export class Net {
   }
 
   addStream(stream, ids) {
+    if (this.ownKind() === "agent") return;
     if (ids.length) return this.room?.addStream?.(stream, { target: ids })?.catch?.(() => {});
   }
   /** Turns the outgoing packets for one track on or off, on every connection. */
   setSending(track, on) {
+    if (this.ownKind() === "agent") return;
     for (const { connection } of Object.values(this.room?.getPeers?.() ?? {}))
       for (const sender of connection?.getSenders?.() ?? []) {
         if (sender.track !== track) continue;
@@ -284,6 +298,38 @@ export class Net {
   setProfile(p, d) {
     p.look = d?.look;
     p.rivets = Math.min(99, Math.max(0, Number(d?.rivets) | 0));
+  }
+
+  ownPayload() {
+    return this.mode === "discord" ? this.discord?.payload ?? null : null;
+  }
+
+  ownKind() {
+    return this.ownPayload()?.kind === "agent" ? "agent" : "human";
+  }
+
+  ownCapabilities() {
+    const caps = this.ownPayload()?.capabilities;
+    return Array.isArray(caps) ? caps : [];
+  }
+
+  allowedOutgoing(action) {
+    if (this.ownKind() !== "agent") return true;
+    const name = this.actionNames.get(action);
+    if (name === undefined) return false;
+    if (["hello", "refuse", "challenge", "proof", "ready", "renew"].includes(name)) return true;
+    if (name === "state") return true;
+    if (name === "say") return this.ownCapabilities().includes("say");
+    return false;
+  }
+
+  allowedIncoming(name, player) {
+    if (!player || player.kind !== "agent") return true;
+    if (name === "state") return true;
+    if (name === "say") {
+      return Array.isArray(player.capabilities) && player.capabilities.includes("say");
+    }
+    return false;
   }
 
   // ---------- Legacy invite-mode handshake ----------
@@ -476,6 +522,11 @@ export class Net {
       player.credential = renewal.credential;
       player.credentialPayload = renewal.payload;
       player.expiresAt = renewal.payload.exp * 1000;
+      player.kind = renewal.payload.kind === "agent" ? "agent" : "human";
+      player.agentId = renewal.payload.agentId ?? null;
+      player.capabilities = Array.isArray(renewal.payload.capabilities)
+        ? [...renewal.payload.capabilities]
+        : [];
       player.pass.name = renewal.payload.name;
       player.name = renewal.payload.name;
       return;
@@ -534,6 +585,11 @@ export class Net {
       credentialPayload: pending.payload,
       expiresAt: pending.payload.exp * 1000,
       name: pending.payload.name,
+      kind: pending.payload.kind === "agent" ? "agent" : "human",
+      agentId: pending.payload.agentId ?? null,
+      capabilities: Array.isArray(pending.payload.capabilities)
+        ? [...pending.payload.capabilities]
+        : [],
       residentId: pending.payload.sub,
       pass: {
         name: pending.payload.name,
@@ -545,6 +601,13 @@ export class Net {
       },
     };
     this.setProfile(player, pending.profile);
+    if (player.kind === "agent" && player.agentId) {
+      for (const [otherId, other] of [...this.players]) {
+        if (otherId !== id && other.kind === "agent" && other.agentId === player.agentId) {
+          this.drop(otherId, true, "replaced");
+        }
+      }
+    }
     this.players.set(id, player);
     this.on.join(id, player);
     for (const apply of queued) apply(player);
@@ -572,6 +635,8 @@ export class Net {
     if (
       payload.sub !== player.credentialPayload.sub ||
       payload.pub !== player.credentialPayload.pub ||
+      (payload.kind === "agent") !== (player.credentialPayload.kind === "agent") ||
+      (payload.agentId ?? null) !== (player.credentialPayload.agentId ?? null) ||
       !this.players.has(id)
     ) {
       this.send(this.refuse, "invalid", id);
@@ -592,7 +657,12 @@ export class Net {
   async updateCredential(credential) {
     if (this.mode !== "discord") return;
     const payload = await this.verifyPinnedCredential(credential, this.discord.publicKey);
-    if (payload.sub !== this.discord.payload.sub || payload.pub !== this.discord.payload.pub) {
+    if (
+      payload.sub !== this.discord.payload.sub ||
+      payload.pub !== this.discord.payload.pub ||
+      (payload.kind === "agent") !== (this.discord.payload.kind === "agent") ||
+      (payload.agentId ?? null) !== (this.discord.payload.agentId ?? null)
+    ) {
       throw new Error("Credential identity changed");
     }
     this.discord.credential = credential;
@@ -649,6 +719,7 @@ export class Net {
   }
 
   send(action, data, target) {
+    if (!this.allowedOutgoing(action)) return;
     action.send(data, { target }).catch(() => {});
   }
   broadcast(action, data) {

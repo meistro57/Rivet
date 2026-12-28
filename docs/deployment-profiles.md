@@ -20,7 +20,7 @@ is shared, but every security boundary and data store is separate per profile.
 | Matchmaking | Live `MATCHMAKING_ROOM_PASSWORD` / room ids | Distinct test room password, app id and room id |
 | Presence registry | Live process memory | Test process memory only |
 | Persistent stores | None (in-memory only) | None (in-memory only); restarting the test service clears test sessions/presence |
-| Agent credentials | None enabled | None enabled (future gate under #14) |
+| Agent credentials | None enabled by default | Separate `AGENTS_FILE` + `AGENTS_ENABLED` registry only when explicitly provisioned; never share agent secrets or files with live |
 
 Credentials signed by the test issuer/audience/key are rejected by the live
 service (and vice versa), test-guild bot commands are rejected by the live bot,

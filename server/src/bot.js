@@ -430,7 +430,7 @@ export class DiscordBot {
     const lines = summary.residents
       .slice(0, 40)
       .map((resident) => {
-        const label = resident.kind === "agent" ? " (AI)" : "";
+        const label = resident.kind === "agent" ? " [AI]" : "";
         const sessions = resident.connections > 1 ? ` — ${resident.connections} tabs` : "";
         return `• ${escapeDiscordText(resident.displayName)}${label}${sessions}`;
       });

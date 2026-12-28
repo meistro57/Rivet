@@ -333,6 +333,17 @@ export function loadConfig(env = process.env) {
     max: 3600,
   });
 
+  // v0.8.0 operator-provisioned AI residents. Disabled by default; the agent
+  // registry file must live outside the static web root.
+  const agentsEnabled = booleanEnv(env, "AGENTS_ENABLED", false);
+  const agentsFileRaw = env.AGENTS_FILE?.trim() || "";
+  if (agentsFileRaw && isInside(STATIC_WEB_ROOT, resolve(agentsFileRaw))) {
+    throw new ConfigError("AGENTS_FILE must be outside the static web root");
+  }
+  if (agentsEnabled && !agentsFileRaw) {
+    throw new ConfigError("AGENTS_ENABLED requires AGENTS_FILE");
+  }
+
   return {
     deploymentProfile,
     host: env.HOST?.trim() || "127.0.0.1",
@@ -411,6 +422,10 @@ export function loadConfig(env = process.env) {
       feedbackRetentionDays,
       mutationRatePerMinute: worldMutationRatePerMinute,
       journalRatePerTenMinutes: worldJournalRatePerTenMinutes,
+    },
+    agents: {
+      enabled: agentsEnabled,
+      filePath: agentsFileRaw ? resolve(agentsFileRaw) : null,
     },
   };
 }

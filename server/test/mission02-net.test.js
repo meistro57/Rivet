@@ -171,6 +171,30 @@ function makeCredential({ key, name, userId, now, ttl = 300, audience = AUTH.AUD
   });
 }
 
+function makeAgentCredential({
+  key,
+  agentId = "grommet",
+  name = "Grommet",
+  now,
+  ttl = 300,
+  capabilities = ["look", "self", "map", "walk_to", "stop", "wave"],
+}) {
+  return issueCredential({
+    signingKey,
+    signingKeyId: AUTH.ISSUER_KEY_ID,
+    issuer: AUTH.ISSUER,
+    audience: AUTH.AUDIENCE,
+    subject: `agent:${agentId}`,
+    displayName: name,
+    playerPublicKey: key.publicKey,
+    ttlSeconds: ttl,
+    now,
+    kind: "agent",
+    agentId,
+    capabilities,
+  });
+}
+
 async function makeResident(
   network,
   peerId,
@@ -787,4 +811,203 @@ test("credential renewal updates peers and expired peers are disconnected", asyn
   a.net.revalidatePeers(now);
   assert.ok(a.events.expired >= 1);
   await waitFor(() => a.events.refused.includes("expired"), "expired refusal received");
+});
+
+test("signed AI resident capabilities gate peer actions, early packets and duplicates", async (t) => {
+  const now = 1_800_000_000_000;
+  const clock = () => now;
+  const network = new FakeNetwork();
+  const humanKey = await generatePlayerKey();
+  const humanCred = makeCredential({ key: humanKey, name: "Alice", userId: "100000000000000001", now });
+  const agentKey = await generatePlayerKey();
+  const agentCred = makeAgentCredential({
+    key: agentKey,
+    agentId: "grommet",
+    now,
+    capabilities: ["self"],
+  });
+  const extra = { cave: [], race: [], shop: [], voice: [], stream: [] };
+  const human = await makeResident(network, "peer-human", {
+    key: humanKey,
+    credential: humanCred,
+    profile: { look: { coat: 0, skin: 0, hat: 0 }, rivets: 0 },
+    clock,
+    handlers: {
+      cave: (id, d) => extra.cave.push({ id, d }),
+      race: (id, d) => extra.race.push({ id, d }),
+      shop: (id, d) => extra.shop.push({ id, d }),
+      voice: (id, d) => extra.voice.push({ id, d }),
+      stream: (id, stream) => extra.stream.push({ id, stream }),
+    },
+  });
+  const agent = await makeResident(network, "peer-agent", {
+    key: agentKey,
+    credential: agentCred,
+    profile: { look: { coat: 4, skin: 2, hat: 1 }, rivets: 0 },
+    clock,
+  });
+  t.after(() => {
+    human.net.leave();
+    agent.net.leave();
+  });
+  network.connect("peer-human", "peer-agent");
+  await waitFor(
+    () => human.net.players.size === 1 && agent.net.players.size === 1,
+    "human and restricted agent authenticate",
+  );
+  const peer = human.net.players.get("peer-agent");
+  assert.equal(peer.kind, "agent");
+  assert.deepEqual(peer.capabilities, ["self"]);
+
+  // A malicious/compromised agent can bypass its local send gate and write raw
+  // room actions; the receiving peer must still enforce signed capabilities.
+  const rawRoom = network.rooms.get("peer-agent");
+  const rawSend = (name, data) => rawRoom.makeAction(name).send(data, { target: "peer-human" });
+  rawSend("say", "not granted");
+  rawSend("ball", [1, 2, 3, 4, 5, 6, 7, 0]);
+  rawSend("score", { rev: 1 });
+  rawSend("cave", { k: "heart", day: "2026-12-28" });
+  rawSend("race", { k: "go", course: "square-dash" });
+  rawSend("shop", { type: "play" });
+  rawSend("voice", { k: "on" });
+  rawSend("look", { look: { coat: 1, skin: 1, hat: 1 }, rivets: 28 });
+  const statePacket = [0, 0.2, 0, 0, 0, 0, 0, -1];
+  rawSend("state", statePacket);
+  await waitFor(() => human.events.state.length === 1, "agent state accepted");
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(human.events.say.length, 0);
+  assert.equal(human.events.ball.length, 0);
+  assert.equal(human.events.score.length, 0);
+  assert.equal(human.events.look.length, 0);
+  assert.deepEqual(extra, { cave: [], race: [], shop: [], voice: [], stream: [] });
+
+  // The honest agent Net also refuses to send ungranted or gameplay actions.
+  const logStart = network.log.length;
+  agent.net.broadcast(agent.net.say, "blocked outgoing");
+  agent.net.broadcast(agent.net.ball, [1, 2, 3, 4, 5, 6, 7, 0]);
+  agent.net.broadcast(agent.net.score, { rev: 1 });
+  agent.net.broadcast(agent.net.voice, { k: "on" });
+  agent.net.updateProfile({ look: { coat: 1, skin: 1, hat: 1 }, rivets: 28 });
+  agent.net.broadcast(agent.net.state, statePacket);
+  await waitFor(() => human.events.state.length === 2, "allowed state sent");
+  const fromAgent = network.log
+    .slice(logStart)
+    .filter((entry) => entry.from === "peer-agent")
+    .map((entry) => entry.action);
+  assert.equal(fromAgent.includes("say"), false);
+  assert.equal(fromAgent.includes("ball"), false);
+  assert.equal(fromAgent.includes("score"), false);
+  assert.equal(fromAgent.includes("voice"), false);
+  assert.equal(fromAgent.includes("look"), false);
+  assert.ok(fromAgent.includes("state"));
+
+  // Early gated packets are buffered only after authentication starts, and the
+  // signed capability check is applied again when they are flushed.
+  const earlyKey = await generatePlayerKey();
+  const earlyCred = makeAgentCredential({
+    key: earlyKey,
+    agentId: "early",
+    now,
+    capabilities: ["self"],
+  });
+  const early = await attachRogue(network, "peer-human", "early-agent");
+  human.net.pending.set("early-agent", {
+    credential: earlyCred.credential,
+    payload: earlyCred.payload,
+    challengeNonce: "n".repeat(24),
+    proofSentNonce: null,
+    proofVerified: true,
+    readySent: true,
+    readyReceived: true,
+    profile: { look: { coat: 0, skin: 0, hat: 0 }, rivets: 0 },
+    createdAt: clock(),
+  });
+  early.action("say").send("early chat", { target: "peer-human" });
+  early.action("ball").send([1, 2, 3, 4, 5, 6, 7, 0], { target: "peer-human" });
+  early.action("state").send(statePacket, { target: "peer-human" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(human.events.say.length, 0);
+  assert.equal(human.net.earlyGated.get("early-agent")?.length, 3);
+  human.net.maybeActivate("early-agent");
+  await waitFor(() => human.events.state.length === 3, "early agent state accepted");
+  assert.equal(human.net.players.get("early-agent")?.kind, "agent");
+  assert.deepEqual(human.net.players.get("early-agent")?.capabilities, ["self"]);
+  assert.equal(human.events.say.length, 0);
+  assert.equal(human.events.ball.length, 0);
+
+  // A separately granted say capability is still allowed and receiver-limited.
+  const speakerKey = await generatePlayerKey();
+  const speakerCred = makeAgentCredential({
+    key: speakerKey,
+    agentId: "speaker",
+    now,
+    capabilities: ["self", "say"],
+  });
+  const speaker = await makeResident(network, "peer-speaker", {
+    key: speakerKey,
+    credential: speakerCred,
+    profile: { look: { coat: 0, skin: 0, hat: 0 }, rivets: 0 },
+    clock,
+  });
+  t.after(() => speaker.net.leave());
+  network.connect("peer-human", "peer-speaker");
+  await waitFor(
+    () => human.net.players.has("peer-speaker") && speaker.net.players.has("peer-human"),
+    "granted speaker authenticates",
+  );
+  assert.deepEqual(human.net.players.get("peer-speaker").capabilities, ["self", "say"]);
+  speaker.net.broadcast(speaker.net.say, "hello from a granted agent");
+  await waitFor(() => human.events.say.some((entry) => entry.text === "hello from a granted agent"), "granted say");
+  speaker.net.broadcast(speaker.net.say, "too fast");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(human.events.say.some((entry) => entry.text === "too fast"), false);
+
+  // Humans still exchange normal gameplay traffic with each other.
+  const bobKey = await generatePlayerKey();
+  const bobCred = makeCredential({ key: bobKey, name: "Bob", userId: "100000000000000002", now });
+  const bob = await makeResident(network, "peer-bob", {
+    key: bobKey,
+    credential: bobCred,
+    profile: { look: { coat: 0, skin: 0, hat: 0 }, rivets: 0 },
+    clock,
+  });
+  t.after(() => bob.net.leave());
+  network.connect("peer-human", "peer-bob");
+  await waitFor(
+    () => human.net.players.has("peer-bob") && bob.net.players.has("peer-human"),
+    "two humans authenticate",
+  );
+  bob.net.broadcast(bob.net.ball, [1, 2, 3, 4, 5, 6, 7, 0]);
+  bob.net.broadcast(bob.net.say, "humans still talk");
+  await waitFor(
+    () => human.events.ball.length === 1 && human.events.say.some((entry) => entry.text === "humans still talk"),
+    "human gameplay traffic",
+  );
+
+  // Duplicate signed agent identities are collapsed to one visible avatar.
+  const secondKey = await generatePlayerKey();
+  const secondCred = makeAgentCredential({
+    key: secondKey,
+    agentId: "grommet",
+    now,
+    capabilities: ["self"],
+  });
+  const second = await makeResident(network, "peer-grommet-2", {
+    key: secondKey,
+    credential: secondCred,
+    profile: { look: { coat: 4, skin: 2, hat: 1 }, rivets: 0 },
+    clock,
+  });
+  t.after(() => second.net.leave());
+  network.connect("peer-human", "peer-grommet-2");
+  await waitFor(
+    () => human.net.players.has("peer-grommet-2") && human.net.players.has("peer-bob"),
+    "replacement agent activates",
+  );
+  const grommets = [...human.net.players.values()].filter(
+    (player) => player.kind === "agent" && player.agentId === "grommet",
+  );
+  assert.equal(grommets.length, 1);
+  assert.equal(human.net.players.has("peer-agent"), false);
+  assert.ok(human.events.leave.some((entry) => entry.id === "peer-agent" && entry.reason === "replaced"));
 });
