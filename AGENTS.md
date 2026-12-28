@@ -1,0 +1,201 @@
+# AGENTS.md
+
+Repository guidance for AI coding agents working on Rivet.
+
+## What this repository is
+
+Rivet is a small, explorable, browser-based multiplayer town. The client is a
+static site deployed from `main` via GitHub Pages; there is no build step, no
+bundler, and no root `package.json`. Three.js (`vendor/three.js`), Trystero
+(`vendor/trystero.js`) and noble-ed25519 (`vendor/ed25519.js`) are vendored,
+and fonts/images are local. Do not add CDNs or external asset URLs.
+
+There are two ways to enter the town:
+
+- **Standalone invite mode** (`DISCORD_AUTH.ENABLED: false`): browser-local
+  Ed25519 passes form a signed invitation chain; state is in `localStorage`.
+- **Discord resident mode** (`DISCORD_AUTH.ENABLED: true`): a self-hosted Node
+  service under `server/` handles Discord OAuth, Rivet-role admission,
+  short-lived signed credentials, presence, the Discord bot, and optional
+  durable-world/Hive/Works APIs. Browsers connect peer-to-peer over WebRTC;
+  the service is not a game server.
+
+There is no authoritative gameplay server. Shared gameplay state (football,
+races, cavern puzzle, weather, shop playback) is peer-hosted and must be
+deterministic, bounded, validate against real player/physics state, and rate
+limit per sender. Modified clients can always lie about their own state; this
+is a documented limit, not a bug to paper over.
+
+## Commands
+
+### Run the static client
+
+```bash
+python -m http.server 8000
+# then open http://localhost:8000
+```
+
+Opening `index.html` as a `file://` URL does not work.
+
+### Automated tests
+
+All tests live under `server/test/`, including tests that import browser
+modules from `js/` (pure logic modules are DOM-free so Node can import them).
+There is no root test script.
+
+```bash
+cd server && npm test                    # node --test test/*.test.js
+cd server && node --test test/v070-cavern-races.test.js   # one file
+```
+
+Node `>=20.6`, ESM (`server/package.json` has `"type": "module"`), no npm
+dependencies. Use `node:test` and `node:assert/strict`. `server/test/helpers.js`
+provides `createTestContext()`: a real HTTP auth service, temporary signing
+key, programmable mock Discord API and temp dir cleanup. Tests that construct
+`World` headlessly install a canvas/document stub via `globalThis.document`
+(see `server/test/v070-cavern-races.test.js` and
+`pocket005-world-collision.test.js`). Tests use the real `Player`/`Physics`
+walking code for cavern and race courses; geometry or collision changes must
+keep those passing.
+
+### Run the auth service
+
+Configuration is fail-closed in `server/src/config.js`: errors name the
+environment variable, never its value. Private files (env, signing key, world
+store, agent registry) must stay outside the repository root, which is the
+static web root (`server/src/paths.js` `STATIC_WEB_ROOT` / `isInside`).
+
+```bash
+node --env-file="$HOME/.config/rivet-auth/auth.env" server/index.js
+node server/scripts/generate-signing-key.js "$HOME/.config/rivet-auth/signing-key.pem"
+node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/register-commands.js
+node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/world-admin.js status
+```
+
+Copy `server/.env.example` to a private file outside the repo (mode `0600`).
+Never commit `.env`, `server/.env`, `auth.env`, `*.pem`, `server/secrets/`, or
+any real Discord/GitHub/Hive credentials. `config.js` is public; anything in it
+is visible to every visitor.
+
+Endpoints and proof contracts (credentials `rivet1.<payload>.<sig>`, proofs
+`rivet-auth-v1|...|`) are defined in `server/src/contract.js` and mirrored in
+`js/discord-auth.js`. Keep both sides in sync and add parity/regression tests
+for any contract change. Similarly, `js/plot.js` mirrors
+`server/src/world-format.js`.
+
+### Browser / benchmark scripts
+
+```bash
+# Fixed-camera headless renderer benchmark (needs Google Chrome/Chromium or CHROME_BIN)
+node scripts/benchmark.mjs --suite core --samples 8 --out bench/results/out.json
+
+# Two real Playwright browsers against local auth/world service and local relay.
+# Playwright and ws are NOT repo dependencies; install them anywhere and point NODE_PATH at them.
+NODE_PATH=/path/to/node_modules node scripts/two-browser.mjs --out evidence
+
+# Operator headless AI resident runner (Playwright/Chromium required, not a repo dependency).
+# Needs AGENTS_ENABLED=true + AGENTS_FILE outside the repo and an agent created by server/scripts/agent-admin.js.
+NODE_PATH=/path/to/node_modules node scripts/agent-runner.mjs --agent grommet \
+  --secret-file "$HOME/.config/rivet-auth/grommet.secret" \
+  --action-token-file "$HOME/.config/rivet-auth/grommet.action.token" \
+  --operator-token-file "$HOME/.config/rivet-auth/grommet.operator.token" \
+  --url http://localhost:8000/ --api-port 8791
+RIVET_AGENT_OPERATOR_TOKEN_FILE="$HOME/.config/rivet-auth/grommet.operator.token" \
+  node scripts/agent-runner.mjs --control status   # pause|resume|disconnect|revoke|...
+```
+
+`scripts/two-browser.mjs` never contacts the live town, reads `config.js`
+without changing it, and asserts its hash is unchanged. The benchmark harness
+does not load the cavern/race/voice modules today; extend it before making
+performance claims about new content.
+
+## Layout
+
+| Path | Responsibility |
+| --- | --- |
+| `index.html`, `css/style.css` | Static UI shell and HUD/panel markup |
+| `config.js` | Live town's public client settings (committed as configured) |
+| `config.test.example.js` | Isolated Experimental Laboratory test profile example |
+| `js/main.js` | Large glue module: gate, scene setup, networking handlers, panels, chat, game loop |
+| `js/world.js`, `train.js`, `player.js`, `physics.js`, `avatar.js`, `ball.js` | Procedural town geometry/physics, movement, avatars, football |
+| `js/*-core.js` | DOM-free rules: cavern, races, football scoring, agent actions, etc. |
+| `js/discord-auth.js`, `net.js`, `invite.js`, `presence.js`, `resident-session.js` | Auth client, P2P handshake/credential gating, invite chain, presence, lifecycle decisions |
+| `js/world-client.js`, `weather.js`, `plot.js`, `attractions.js`, `town-map*.js`, `waypoint-*.js`, `hud-layout.js` | Optional world service client, shared weather, attractions/navigation/map |
+| `js/grommet-kiosk.js`, `hive-library.js`, `works-kiosk.js`, `storefront-music.js`, `spatial-audio.js`, `shared-playback.js` | Storefront kiosks, Hive/Works UI, audio |
+| `js/cavern-core.js`/`cavern.js`, `race-core.js`/`race.js`, `voice.js`, `audio-mixer.js`, `quality.js`, `environment.js`, `releases.js` | Cavern, races, voice, audio, graphics, deployment profiles, changelog |
+| `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |
+| `server/src/app.js` | HTTP handler/routes via `createAuthService(config, deps)`; injectable deps for tests |
+| `server/src/crypto.js`, `contract.js`, `store.js`, `presence.js`, `bot.js` | Credentials/keys, proof messages, in-memory sessions, presence registry, Discord bot |
+| `server/src/agents.js` | Operator-provisioned AI agent registry (secret hashes, pause/revoke) |
+| `server/src/world-*.js`, `scenario.js`, `weather.js` | Optional durable world store/service and scenario director |
+| `server/src/works.js`, `hive.js`, `config.js`, `paths.js` | Integrations and fail-closed env parsing |
+| `server/test/*.test.js` | Full regression suite (server + DOM-free client modules) |
+| `server/scripts/agent-admin.js`, `world-admin.js`, ... | Operator-only CLIs |
+| `scripts/agent-runner.mjs`, `two-browser.mjs`, `benchmark.mjs` | Headless agent runner and browser/benchmark tooling |
+| `docs/*.md` | Feature contracts, operator/playtest/rollback guides; `docs/evidence/` holds recorded runs |
+| `bench/` | Static benchmark page/scenes and measured JSON results |
+| `ROADMAP.md`, `README.md` | Living roadmap and user/maintainer docs |
+
+## Conventions and gotchas
+
+- **File headers:** every `.js`/`.mjs` file starts with
+  `// filename: <path>` followed by a short comment explaining intent. Match
+  this when adding files.
+- **Style:** ESM imports/exports, 2-space indentation, double quotes,
+  semicolons. No linter/formatter config exists; do not add one unasked.
+- **Pure logic separate from rendering:** put rules in a DOM-free module (often
+  `*-core.js`) so `server/test` can import it directly. `js/main.js` is the
+  integration/glue layer and should stay as small as practical.
+- **Procedural world:** `js/world.js` builds everything from code with a fixed
+  seeded PRNG (`seeded(1871)`) so every browser sees the same town. Do not use
+  unseeded randomness for shared layout/rules. `World` accepts
+  `{ touch, month }` so tests/benchmarks can fix season/time.
+- **Contracts drift risk:** duplicate constants live in several places
+  (`plot.js` vs `world-format.js`, `contract.js` vs `discord-auth.js`,
+  `releases.js` version vs `server/package.json`). Update both and run tests.
+- **Identity is from signed data only:** never trust a display name, query
+  parameter, or request body field for identity/role/kind. Server derives kind
+  and ids from the verified credential; client derives labels from verified
+  credential payloads. Agent credentials are `kind: "agent"` with an `agentId`,
+  distinct `agent:<id>` subject and signed `capabilities`, issued only via the
+  operator-provisioned gateway; humans cannot self-declare `kind: "agent"`.
+  Server integration routes and `/presence/list` are human-only; peers accept
+  from agents only `state` and granted public `say`; controller actions/patrol
+  require their signed capability. The runner API is loopback-only with
+  separate action/operator Bearer tokens, strict Host/Origin/content-type
+  checks and a pinned town origin/path; never send credentials to foreign
+  frames, redirects or pages.
+- **Feature flags:** `featureEnabled(config, name)` is strict opt-in
+  (`config.FEATURES?.[name] === true`); missing means off. `config.js` currently
+  explicitly enables `CAVERN`, `RACES`, `VOICE` for live. New features should
+  default off and be explicitly enabled. Operator server features
+  (`WORLD_STATE_ENABLED`, `HIVE_LIBRARY_ENABLED`, `GITHUB_WORKS_ENABLED`,
+  `AGENTS_ENABLED`) also default false.
+- **Test/live isolation:** deployment profiles (`ENVIRONMENT` client,
+  `DEPLOYMENT_PROFILE` server) must use distinct audience/issuer/keys/rooms/
+  guilds/role and separate world/agent files. Test profiles must not reuse the
+  live audience (`rivet-town-meistro57`); `townSalt()` separates cavern
+  puzzles. Do not edit the live `config.js` or live service env for test
+  playtests; copy `config.test.example.js` into the test deployment root.
+- **Live promotion:** merging to `main` publishes the static site. Do not merge,
+  deploy, or restart live services without explicit owner review. Owner runs
+  manual steps (Discord apps/roles, DNS/tunnels, Pages, keys, service env).
+- **Sessions are in-memory:** restarting the auth service clears OAuth/session
+  state and presence, so residents sign in again. `WorldStore` is the optional
+  durable piece and requires `WORLD_STATE_FILE` outside the static root;
+  destructive world mutations are refused on the live profile by default.
+- **Ids and keys:** player keys are raw 32-byte Ed25519 keys encoded base64url;
+  browser uses `vendor/ed25519.js`, server uses Node `crypto` with raw-key DER
+  conversion. Credentials never exceed 300 seconds TTL; browser renews before
+  expiry. Presence proofs use `issuedAt` within 120 s and monotonic
+  `issuedAt` tombstone checks.
+- **Release notes:** add each release newest-first at the top of
+  `js/releases.js`; `APP_VERSION` is derived from `RELEASES[0].version`. Also
+  bump `server/package.json`, and update `README.md`/`ROADMAP.md` and relevant
+  `docs/*.md` for behavior/operator changes. Keep `config.js` out of feature PRs
+  unless a live opt-in is explicitly approved.
+- **Agent/determinism/security:** AI residents are visibly labeled `Name [AI]`.
+  Agent credentials stay server/operator-private, separate from human Discord
+  accounts; scoped actions are allowlisted, `say` is explicitly opt-in and
+  rate-limited, and agents must never access private chat, microphones, or
+  arbitrary commands. Existing human auth must keep working unchanged.

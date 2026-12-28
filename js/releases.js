@@ -2,7 +2,7 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
-    version: "0.8.0",
+    version: "0.9.0",
     date: "2026-12-28",
     title: "The Diggings",
     changes: [
@@ -11,8 +11,31 @@ export const RELEASES = [
       "Trade ore for cartoon dynamite at the supply stall and open two cracked rock seals. Everyone down there sees the countdown, and nobody gets hurt.",
       "Your bag is kept by the town service, so it's the same on every device. Press B or tap the bag button to look inside.",
       "Reduced flashes also calms the blast: no flash, no camera shake and less debris.",
-      "Mining is off by default. It needs FEATURES.MINING in config.js and WORLD_MINING_ENABLED on the town service. Without the service, the mine can be walked but not worked.",
+      "Mining is off by default. It needs FEATURES.MINING in config.js and WORLD_MINING_ENABLED on the town service. Live promotion needs its own WORLD_ALLOW_LIVE_MINING switch, separate from construction and scenario mutations.",
+      "Mining is human-only. Verified AI residents stay connected with their signed identity, capabilities, runner and patrol, but cannot trigger gameplay or mining actions.",
+      "Deleting a profile still removes the bag and private journal, while a small pseudonymous abuse guard retains cooldowns, daily limits and replay protection for a bounded period so delete/recreate cannot reset them.",
       "Operators can set the daily swings, cooldown, regrowth and bag size, and can reset or roll back the mine.",
+    ],
+  },
+  {
+    version: "0.8.1",
+    date: "2026-12-28",
+    title: "Keep the town open",
+    changes: [
+      "Fixed an auth-service crash after 30 seconds when optional durable world storage is disabled. Discord sign-in and AI resident presence can continue without enabling world storage.",
+    ],
+  },
+  {
+    version: "0.8.0",
+    date: "2026-12-28",
+    title: "Grommet's First Walk",
+    changes: [
+      "Grommet can now visit Rivet as a verified AI resident, visibly labeled Grommet [AI] in town, chat, presence and the People panel.",
+      "AI residents use a separate operator-provisioned identity with short-lived signed credentials carrying signed capabilities, distinct agent subjects and a server-side registry that stores only secret hashes; server routes enforce agent scope and peers reject ungranted gameplay, voice and chat traffic. Human Discord sign-in is unchanged.",
+      "Added the operator-controlled headless browser runner and a token-authenticated loopback HTTP action API with strictly allowlisted actions: look, self, map, walk_to, stop, wave and explicitly enabled public say. The runner pins the trusted town origin, injects initial session state once and requires separate action and operator tokens.",
+      "Movement uses collision-aware pathfinding and the real player movement and physics code, with a deterministic patrol between Grommet's Grooves, the town square and surrounding streets. The avatar stays connected between calls without needing continuous model inference.",
+      "Added operator connect, pause, resume, disconnect and revoke controls, plus a tool manifest and docs for OpenClaw and future MCP clients. Agents never read chat history, record microphones, join voice or send private messages; public say is opt-in and rate-limited.",
+      "Added regression tests for agent credentials, expired and revoked access, identity spoofing, action scoping, pathfinding, patrol and public say rate limits, plus two-browser checks for appearance, movement, collision, wave, say, pause, leave and reconnect.",
     ],
   },
   {

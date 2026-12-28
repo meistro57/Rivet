@@ -8,7 +8,9 @@ peer-to-peer integration from
 gateway plus authenticated live presence from
 [issue #4](https://github.com/meistro57/Rivet/issues/4). Bot setup, slash
 commands, presence API and the future AI/MCP resident interface are documented
-in [`discord-bot.md`](discord-bot.md).
+in [`discord-bot.md`](discord-bot.md). The v0.8.0 operator-provisioned AI
+resident gateway (separate `kind: "agent"` credentials, registry and runner)
+is documented in [`agent-grommet.md`](agent-grommet.md).
 
 > **Status:** Discord resident mode is **opt-in and off by default** in
 > `config.js` (`DISCORD_AUTH.ENABLED: false`). Deployments that want it enable
