@@ -42,6 +42,48 @@ async function worldContext(t, { env = {}, deps = {}, dir = null } = {}) {
   return { ctx, file, worldDir };
 }
 
+test("periodic auth cleanup survives disabled world storage and prunes enabled worlds", async (t) => {
+  // Capture the real 30-second maintenance callback rather than finishing
+  // before it fires. Keep actual timers so the service can stop them normally.
+  const originalSetInterval = globalThis.setInterval;
+  const callbacks = [];
+  t.mock.method(globalThis, "setInterval", (callback, delay, ...args) => {
+    if (delay === 30_000) callbacks.push(() => callback(...args));
+    return originalSetInterval(callback, delay, ...args);
+  });
+
+  const dir = await makeWorldDir(t);
+  for (const enabled of [false, true]) {
+    const ctx = await createTestContext({
+      AGENTS_ENABLED: "true",
+      AGENTS_FILE: join(dir, `agents-${enabled}.json`),
+      WORLD_STATE_ENABLED: String(enabled),
+      ...(enabled ? { WORLD_STATE_FILE: join(dir, "world.json") } : {}),
+    }, { clock: () => NOW });
+    try {
+      assert.equal(ctx.config.agents.enabled, true);
+      assert.equal(ctx.config.world.enabled, enabled);
+      assert.equal(callbacks.length, 1, "one auth maintenance callback registered");
+      const runCleanup = callbacks.shift();
+      const cleanupSpies = [ctx.service.store, ctx.service.limiter, ctx.service.presence, ctx.service.works]
+        .map((component) => t.mock.method(component, "cleanup"));
+      const prune = t.mock.method(ctx.service.world, "prune");
+
+      // Running twice covers subsequent ticks, not just successful startup.
+      assert.doesNotThrow(runCleanup);
+      assert.doesNotThrow(runCleanup);
+      for (const cleanup of cleanupSpies) assert.equal(cleanup.mock.callCount(), 2);
+      assert.equal(prune.mock.callCount(), enabled ? 2 : 0);
+      if (!enabled) {
+        assert.throws(() => ctx.service.world.prune(), { code: "world_disabled" });
+      }
+      assert.equal((await ctx.authFetch("/ready")).status, 200);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
 test("world API is disabled by default, rejects unauthenticated/tampered/rotated credentials, and is town isolated", async (t) => {
   const disabled = await createTestContext({}, { clock: () => NOW });
   t.after(() => disabled.close());
