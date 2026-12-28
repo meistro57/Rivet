@@ -342,6 +342,7 @@ export class AgentController {
     patrol = AGENT_PATROL,
     landmarks = AGENT_LANDMARKS,
     limits = AGENT_LIMITS,
+    capabilities = AGENT_ACTIONS,
   } = {}) {
     if (!ops?.player || !ops?.physics) throw new Error("agent ops need player and physics");
     this.name = String(name ?? "Agent");
@@ -351,7 +352,11 @@ export class AgentController {
     this.limits = { ...AGENT_LIMITS, ...limits };
     this.patrolRoute = Array.isArray(patrol) ? patrol.filter((id) => landmarks[id]) : [];
     this.landmarks = landmarks;
-    this.patrolEnabled = patrolEnabled === true;
+    const granted = Array.isArray(capabilities)
+      ? capabilities.filter((cap) => AGENT_ACTIONS.includes(cap))
+      : [...AGENT_ACTIONS];
+    this.capabilities = new Set(granted);
+    this.patrolEnabled = patrolEnabled === true && this.capabilities.has("walk_to");
     this.sayEnabled = sayEnabled === true;
     this.paused = false;
     this.path = null;
@@ -365,6 +370,10 @@ export class AgentController {
     this.stuckRepaths = 0;
     this.current = "idle";
     this.lastError = null;
+  }
+
+  hasCapability(action) {
+    return this.capabilities.has(action);
   }
 
   #now() {
@@ -394,7 +403,9 @@ export class AgentController {
   }
 
   #nextPatrol() {
-    if (!this.patrolEnabled || this.patrolRoute.length === 0) return false;
+    if (!this.patrolEnabled || !this.capabilities.has("walk_to") || this.patrolRoute.length === 0) {
+      return false;
+    }
     const total = this.patrolRoute.length;
     for (let offset = 0; offset < total; offset += 1) {
       const index = (this.patrolIndex + offset) % total;
@@ -501,7 +512,7 @@ export class AgentController {
   }
 
   setPatrol(enabled) {
-    this.patrolEnabled = enabled === true;
+    this.patrolEnabled = enabled === true && this.capabilities.has("walk_to");
     if (!this.patrolEnabled && this.goal?.type === "patrol") {
       this.#holdMovement();
       this.current = "idle";
@@ -525,9 +536,10 @@ export class AgentController {
       paused: this.paused,
       state: this.current,
       lastError: this.lastError,
-      sayEnabled: this.sayEnabled,
+      sayEnabled: this.sayEnabled && this.capabilities.has("say"),
+      capabilities: [...this.capabilities],
       patrol: {
-        enabled: this.patrolEnabled,
+        enabled: this.patrolEnabled && this.capabilities.has("walk_to"),
         index: this.patrolIndex,
         route: [...this.patrolRoute],
       },
@@ -678,6 +690,7 @@ export class AgentController {
     if (typeof action !== "string" || !AGENT_ACTIONS.includes(action)) {
       return this.#fail("unknown_action");
     }
+    if (!this.capabilities.has(action)) return this.#fail("capability_denied");
     if (this.paused && action !== "self" && action !== "stop") {
       return this.#fail("agent_paused");
     }

@@ -307,3 +307,43 @@ test("wave plays the visible animation once and say is opt-in, public and rate-l
   now += 60_000;
   assert.equal(fresh.controller.execute({ action: "say", text: "later" }).ok, true);
 });
+test("controller enforces issuer-signed capabilities for actions, patrol and public say", async () => {
+  const physics = await townPhysics();
+  const restricted = makeAgent(physics, {
+    capabilities: ["self"],
+    patrolEnabled: true,
+  });
+  assert.deepEqual(restricted.controller.status().capabilities, ["self"]);
+  assert.equal(restricted.controller.execute({ action: "self" }).ok, true);
+  for (const action of ["look", "map", "stop", "wave"]) {
+    assert.equal(
+      restricted.controller.execute({ action }).error,
+      "capability_denied",
+      `${action} requires its capability`,
+    );
+  }
+  assert.equal(
+    restricted.controller.execute({ action: "walk_to", landmark: "town-square" }).error,
+    "capability_denied",
+  );
+  assert.equal(
+    restricted.controller.execute({ action: "say", text: "hello" }).error,
+    "capability_denied",
+  );
+  assert.equal(restricted.controller.setPatrol(true), false);
+  assert.equal(restricted.controller.status().patrol.enabled, false);
+  assert.equal(restricted.controller.tick(1 / 60).y, 0);
+
+  const mover = makeAgent(physics, {
+    landmark: "town-square",
+    capabilities: ["self", "look", "map", "walk_to", "stop", "wave"],
+    patrolEnabled: true,
+  });
+  assert.equal(mover.controller.status().patrol.enabled, true);
+  assert.equal(mover.controller.execute({ action: "look" }).ok, true);
+  assert.equal(mover.controller.execute({ action: "map" }).ok, true);
+  assert.equal(mover.controller.execute({ action: "wave" }).ok, true);
+  assert.equal(mover.controller.execute({ action: "say", text: "no grant" }).error, "capability_denied");
+  assert.equal(mover.controller.execute({ action: "walk_to", landmark: "town-square" }).ok, true);
+  assert.equal(mover.controller.execute({ action: "stop" }).ok, true);
+});

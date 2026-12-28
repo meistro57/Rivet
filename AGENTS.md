@@ -95,8 +95,13 @@ NODE_PATH=/path/to/node_modules node scripts/two-browser.mjs --out evidence
 
 # Operator headless AI resident runner (Playwright/Chromium required, not a repo dependency).
 # Needs AGENTS_ENABLED=true + AGENTS_FILE outside the repo and an agent created by server/scripts/agent-admin.js.
-NODE_PATH=/path/to/node_modules node scripts/agent-runner.mjs --agent grommet --secret-file "$HOME/.config/rivet-auth/grommet.secret" --url http://localhost:8000/ --api-port 8791
-node scripts/agent-runner.mjs --control status   # pause|resume|disconnect|revoke|...
+NODE_PATH=/path/to/node_modules node scripts/agent-runner.mjs --agent grommet \
+  --secret-file "$HOME/.config/rivet-auth/grommet.secret" \
+  --action-token-file "$HOME/.config/rivet-auth/grommet.action.token" \
+  --operator-token-file "$HOME/.config/rivet-auth/grommet.operator.token" \
+  --url http://localhost:8000/ --api-port 8791
+RIVET_AGENT_OPERATOR_TOKEN_FILE="$HOME/.config/rivet-auth/grommet.operator.token" \
+  node scripts/agent-runner.mjs --control status   # pause|resume|disconnect|revoke|...
 ```
 
 `scripts/two-browser.mjs` never contacts the live town, reads `config.js`
@@ -151,9 +156,15 @@ performance claims about new content.
 - **Identity is from signed data only:** never trust a display name, query
   parameter, or request body field for identity/role/kind. Server derives kind
   and ids from the verified credential; client derives labels from verified
-  credential payloads. Agent credentials are `kind: "agent"` with an `agentId`
-  and distinct `agent:<id>` subject, issued only via the operator-provisioned
-  gateway; humans cannot self-declare `kind: "agent"`.
+  credential payloads. Agent credentials are `kind: "agent"` with an `agentId`,
+  distinct `agent:<id>` subject and signed `capabilities`, issued only via the
+  operator-provisioned gateway; humans cannot self-declare `kind: "agent"`.
+  Server integration routes and `/presence/list` are human-only; peers accept
+  from agents only `state` and granted public `say`; controller actions/patrol
+  require their signed capability. The runner API is loopback-only with
+  separate action/operator Bearer tokens, strict Host/Origin/content-type
+  checks and a pinned town origin/path; never send credentials to foreign
+  frames, redirects or pages.
 - **Feature flags:** `featureEnabled(config, name)` is strict opt-in
   (`config.FEATURES?.[name] === true`); missing means off. `config.js` currently
   explicitly enables `CAVERN`, `RACES`, `VOICE` for live. New features should

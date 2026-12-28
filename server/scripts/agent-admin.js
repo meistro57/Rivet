@@ -47,11 +47,14 @@ try {
   } else if (command === "create") {
     const id = positional[0];
     if (!id || !AGENT_ID_PATTERN.test(id)) {
-      console.error("Usage: agent-admin.js create <agent-id> --name <Display Name> [--allow-say]");
+      console.error("Usage: agent-admin.js create <agent-id> --name <Display Name> [--capabilities look,self,...] [--allow-say]");
       process.exit(1);
     }
-    const capabilities = [...AGENT_DEFAULT_CAPABILITIES];
-    if (flag("allow-say")) capabilities.push("say");
+    const requested = option("capabilities");
+    const capabilities = requested
+      ? requested.split(",").map((cap) => cap.trim()).filter(Boolean)
+      : [...AGENT_DEFAULT_CAPABILITIES];
+    if (flag("allow-say") && !capabilities.includes("say")) capabilities.push("say");
     const created = registry.create({
       id,
       displayName: option("name", id),
@@ -70,7 +73,7 @@ try {
     output({ agent: registry.revoke(positional[0]) });
   } else {
     console.error(
-      "Usage: agent-admin.js <list|show|create|pause|resume|revoke> [agent-id] [--name Name] [--allow-say]",
+      "Usage: agent-admin.js <list|show|create|pause|resume|revoke> [agent-id] [--name Name] [--capabilities list] [--allow-say]",
     );
     process.exit(1);
   }

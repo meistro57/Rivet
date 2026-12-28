@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // filename: scripts/agent-runner.mjs
 // Operator-controlled headless browser runner for a verified AI resident.
-// Connects with an operator-provisioned agent secret, keeps the browser/avatar
-// alive between actions, and exposes a scoped local HTTP action API. Movement,
-// pathfinding and deterministic patrol run in-page every frame; an LLM is not
-// required for continuous motion.
+// Connects with an operator-provisioned agent secret, pins the trusted town
+// origin/path from config, injects the initial session once into the trusted
+// document, keeps the browser/avatar alive between actions, and exposes a
+// loopback-only authenticated HTTP action API with separate action and
+// operator tokens. Movement, pathfinding and deterministic patrol run in-page
+// every frame; an LLM is not required for continuous motion.
 //
 // Node 20+ plus Playwright (with Chromium) are required. Playwright is not a
-// repository dependency; install it elsewhere and point NODE_PATH at it:
-//   NODE_PATH=/path/to/node_modules node scripts/agent-runner.mjs --agent grommet --secret-file ~/.config/rivet-auth/grommet.secret --url http://localhost:8000/ --allow-say
+// repository dependency; install it elsewhere and point NODE_PATH at it.
 
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -23,6 +24,17 @@ import {
   revokeSession,
   validateDiscordConfig,
 } from "../js/discord-auth.js";
+import {
+  classifyRunnerRoute,
+  createRunnerApiHandler,
+  injectInitialSave,
+  isLoopbackHost,
+  loadRunnerToken,
+  normalizeDeployment,
+  storageKeyFor,
+  trustedDocumentResponseOk,
+  validateRunnerTokens,
+} from "./agent-runner-security.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const args = process.argv.slice(2);
@@ -37,9 +49,8 @@ const option = (name, fallback = null) => {
   return hit ? hit.slice(prefix.length) : fallback;
 };
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
-const round = (value) => Math.round(value * 100) / 100;
 
-async function requestJson(url, { method = "GET", body, timeoutMs = 8000 } = {}) {
+async function requestJson(url, { method = "GET", body, headers = {}, timeoutMs = 8000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -48,6 +59,7 @@ async function requestJson(url, { method = "GET", body, timeoutMs = 8000 } = {})
       headers: {
         accept: "application/json",
         ...(body === undefined ? {} : { "content-type": "application/json" }),
+        ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
@@ -65,19 +77,32 @@ async function requestJson(url, { method = "GET", body, timeoutMs = 8000 } = {})
   }
 }
 
+function operatorTokenFromArgs() {
+  return loadRunnerToken({
+    label: "Operator",
+    value: process.env.RIVET_AGENT_OPERATOR_TOKEN,
+    filePath: option("operator-token-file", process.env.RIVET_AGENT_OPERATOR_TOKEN_FILE || ""),
+  });
+}
+
 // ---------- Operator control client mode ----------
 
 if (args.includes("--control")) {
-  const command = option("control");
-  if (!command) {
-    console.error("Usage: --control <status|pause|resume|disconnect|revoke|patrol_on|patrol_off|say_on|say_off>");
+  const command = option("control", "status");
+  const apiUrl = option("api-url", `http://127.0.0.1:${option("api-port", "8791")}`).replace(/\/+$/, "");
+  let operatorToken;
+  try {
+    operatorToken = operatorTokenFromArgs();
+  } catch (error) {
+    console.error(`agent-runner control failed: ${error.message}`);
     process.exit(1);
   }
-  const apiUrl = option("api-url", `http://127.0.0.1:${option("api-port", "8791")}`).replace(/\/+$/, "");
   try {
-    const result = command === "status"
-      ? await requestJson(`${apiUrl}/status`)
-      : await requestJson(`${apiUrl}/operator`, { method: "POST", body: { command } });
+    const result = await requestJson(`${apiUrl}/operator`, {
+      method: "POST",
+      body: { command },
+      headers: { authorization: `Bearer ${operatorToken}` },
+    });
     process.stdout.write(`${JSON.stringify(result.data ?? { ok: result.ok, status: result.status }, null, 2)}\n`);
     process.exit(result.ok ? 0 : 1);
   } catch (error) {
@@ -87,6 +112,25 @@ if (args.includes("--control")) {
 }
 
 // ---------- Runner mode ----------
+
+let actionToken;
+let operatorToken;
+try {
+  actionToken = loadRunnerToken({
+    label: "Action",
+    value: process.env.RIVET_AGENT_ACTION_TOKEN,
+    filePath: option("action-token-file", process.env.RIVET_AGENT_ACTION_TOKEN_FILE || ""),
+  });
+  operatorToken = loadRunnerToken({
+    label: "Operator",
+    value: process.env.RIVET_AGENT_OPERATOR_TOKEN,
+    filePath: option("operator-token-file", process.env.RIVET_AGENT_OPERATOR_TOKEN_FILE || ""),
+  });
+  validateRunnerTokens({ actionToken, operatorToken });
+} catch (error) {
+  console.error(`agent-runner token error: ${error.message}`);
+  process.exit(1);
+}
 
 const agentId = option("agent", process.env.RIVET_AGENT_ID || "");
 if (!agentId) {
@@ -116,26 +160,26 @@ if (configProblem) {
 }
 
 const townUrl = option("url", "http://localhost:8000/");
-let savableUrl;
+let deployment;
 try {
-  savableUrl = new URL(townUrl);
-} catch {
-  console.error("--url must be an absolute town URL, e.g. http://localhost:8000/");
+  deployment = normalizeDeployment(townUrl, auth);
+} catch (error) {
+  console.error(`agent-runner deployment check failed: ${error.message}`);
   process.exit(1);
 }
 const apiHost = option("host", "127.0.0.1");
+if (!isLoopbackHost(apiHost)) {
+  console.error("Runner API must bind a loopback host (127.0.0.1, localhost or ::1).");
+  process.exit(1);
+}
 const apiPort = Number(option("api-port", process.env.RIVET_AGENT_API_PORT || "8791"));
 if (!Number.isInteger(apiPort) || apiPort < 0 || apiPort > 65535) {
   console.error("--api-port must be an integer between 0 and 65535");
   process.exit(1);
 }
-const loopback = ["127.0.0.1", "localhost", "::1"].includes(apiHost);
-if (!loopback && !flag("allow-remote-api")) {
-  console.error("Refusing to expose the unauthenticated action API on a non-loopback host without --allow-remote-api.");
-  process.exit(1);
-}
 const allowSay = flag("allow-say");
 const patrol = !flag("no-patrol");
+const startPaused = flag("start-paused");
 const headed = flag("headed");
 
 let chromium;
@@ -168,16 +212,84 @@ const label = agentDisplayName(session.resident.displayName);
 let browser;
 let page;
 let apiServer;
+let connected = false;
 let shuttingDown = false;
+let cleanupComplete = false;
 let finish;
 const finished = new Promise((resolveFinish) => {
   finish = resolveFinish;
 });
 
+const saveKey = storageKeyFor(deployment.townUrl);
+const initialSave = {
+  discord: {
+    secret: key.secret,
+    publicKey: key.publicKey,
+    refreshToken: session.refreshToken,
+    resident: {
+      id: session.resident.id,
+      displayName: session.resident.displayName,
+    },
+  },
+  look: { coat: 4, skin: 2, hat: 1 },
+  rivets: [],
+  agent: { paused: startPaused, patrol },
+};
+
+async function actualConnected() {
+  if (!connected || !page || page.isClosed()) return false;
+  try {
+    connected = await page.evaluate(
+      () => Boolean(window.rivetAgent) && !document.getElementById("hud").hidden,
+    );
+    return connected;
+  } catch {
+    connected = false;
+    return false;
+  }
+}
+
+async function cleanupSession() {
+  if (cleanupComplete) return;
+  cleanupComplete = true;
+  let stored = null;
+  if (page && !page.isClosed()) {
+    try {
+      stored = await Promise.race([
+        page.evaluate((storageKey) => JSON.parse(localStorage.getItem(storageKey) || "{}"), saveKey),
+        sleep(1000).then(() => null),
+      ]);
+    } catch {
+      stored = null;
+    }
+    try {
+      await Promise.race([
+        page.evaluate(() => {
+          window.rivetAgent?.disconnect?.().catch?.(() => {});
+        }).catch(() => {}),
+        sleep(1200),
+      ]);
+    } catch {
+      /* page may be closed or reloading */
+    }
+  }
+  const discord = stored?.discord;
+  if (discord?.refreshToken && discord.secret && discord.publicKey) {
+    await revokeSession({
+      auth,
+      secret: discord.secret,
+      publicKey: discord.publicKey,
+      refreshToken: discord.refreshToken,
+    }).catch(() => {});
+  }
+}
+
 async function shutdown(exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   process.exitCode = exitCode;
+  connected = false;
+  await cleanupSession();
   try {
     if (apiServer) {
       apiServer.close();
@@ -201,42 +313,92 @@ try {
       "--use-angle=swiftshader",
       "--enable-unsafe-swiftshader",
       "--autoplay-policy=no-user-gesture-required",
-      "--disable-features=WebRtcHideLocalIpsWithMdns",
+      "--disable-features=WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks,PrivateNetworkAccessRespectPreflightResults",
     ],
   });
   const context = await browser.newContext({ viewport: { width: 960, height: 540 } });
   page = await context.newPage();
-  page.on("pageerror", () => console.error("[agent-runner] page error"));
+  context.on("page", (other) => {
+    if (other !== page) void other.close().catch(() => {});
+  });
+  page.on("pageerror", (error) => console.error(`[agent-runner] page error: ${error?.message ?? "unknown"}`));
+  page.on("close", () => {
+    connected = false;
+    if (!shuttingDown) {
+      console.error("[agent-runner] browser page closed");
+      void shutdown(1);
+    }
+  });
   page.on("crash", () => {
+    connected = false;
     console.error("[agent-runner] browser page crashed");
-    void shutdown(1);
+    if (!shuttingDown) void shutdown(1);
   });
 
-  const saveKey = "rivet:" + savableUrl.pathname.replace(/index\.html$/, "");
-  const saved = {
-    discord: {
-      secret: key.secret,
-      publicKey: key.publicKey,
-      refreshToken: session.refreshToken,
-      resident: {
-        id: session.resident.id,
-        displayName: session.resident.displayName,
-      },
-    },
-    look: { coat: 4, skin: 2, hat: 1 },
-    rivets: [],
-  };
-  await page.addInitScript(
-    ({ storageKey, data }) => localStorage.setItem(storageKey, data),
-    { storageKey: saveKey, data: JSON.stringify(saved) },
-  );
-  await page.goto(townUrl, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Enter the town" }).click({ timeout: 60_000 });
-  await page.waitForFunction(
-    () => Boolean(window.rivetAgent) && !document.getElementById("hud").hidden,
-    null,
-    { timeout: 60_000 },
-  );
+  let injected = false;
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const decision = classifyRunnerRoute({
+      url: request.url(),
+      method: request.method(),
+      isNavigation: request.isNavigationRequest(),
+      isSubframe: Boolean(request.frame() && request.frame() !== page.mainFrame()),
+      deployment,
+      injected,
+    });
+    if (decision === "block") {
+      await route.abort("blockedbyclient");
+      return;
+    }
+    if (decision === "continue") {
+      await route.continue();
+      return;
+    }
+    let response;
+    try {
+      response = await route.fetch();
+    } catch {
+      await route.abort("failed");
+      return;
+    }
+    const finalUrl = typeof response.url === "function" ? response.url() : request.url();
+    const contentType = String(response.headers()["content-type"] ?? "");
+    if (
+      !trustedDocumentResponseOk(
+        { requestUrl: request.url(), responseUrl: finalUrl, status: response.status(), contentType },
+        deployment,
+      )
+    ) {
+      await route.abort("blockedbyclient");
+      return;
+    }
+    let html;
+    try {
+      html = await response.text();
+    } catch {
+      await route.abort("failed");
+      return;
+    }
+    const body = injectInitialSave(html, { storageKey: saveKey, save: initialSave });
+    injected = true;
+    await route.fulfill({ response, body, contentType: "text/html; charset=utf-8" });
+  });
+
+  try {
+    await page.goto(deployment.townUrl, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Enter the town" }).click({ timeout: 60_000 });
+    await page.waitForFunction(
+      () => Boolean(window.rivetAgent) && !document.getElementById("hud").hidden,
+      null,
+      { timeout: 60_000 },
+    );
+    connected = true;
+  } catch (error) {
+    await sleep(100);
+    const pageText = await page?.evaluate(() => document.body?.innerText?.slice(0, 400) ?? "").catch(() => "");
+    console.error(`[agent-runner] page at ${page?.url?.() ?? "unknown"}: ${pageText.replace(/\s+/g, " ")}`);
+    throw new Error(`agent page did not enter the trusted town: ${error.message}`);
+  }
 
   if (allowSay) {
     if (!sayAllowed) {
@@ -246,19 +408,53 @@ try {
     }
   }
   if (!patrol) await page.evaluate(() => window.rivetAgent.setPatrol(false));
+  if (startPaused) await page.evaluate(() => window.rivetAgent.pause(true));
 
-  const runAction = (input) => page.evaluate((payload) => window.rivetAgent.execute(payload), input);
-  const readStatus = () => page.evaluate(() => window.rivetAgent.status());
+  const runAction = async (input) => {
+    if (!(await actualConnected())) return { ok: false, error: "not_connected" };
+    try {
+      return await page.evaluate((payload) => window.rivetAgent.execute(payload), input);
+    } catch {
+      connected = false;
+      return { ok: false, error: "not_connected" };
+    }
+  };
+  const readStatus = async () => {
+    if (!(await actualConnected())) return null;
+    try {
+      return await page.evaluate(() => window.rivetAgent.status());
+    } catch {
+      connected = false;
+      return null;
+    }
+  };
   const operator = async (command) => {
-    if (command === "status") return { ok: true, status: await readStatus() };
-    if (command === "pause") return { ok: true, status: await page.evaluate(() => {
-      window.rivetAgent.pause(true);
-      return window.rivetAgent.status();
-    }) };
-    if (command === "resume") return { ok: true, status: await page.evaluate(() => {
-      window.rivetAgent.pause(false);
-      return window.rivetAgent.status();
-    }) };
+    if (command === "status") {
+      const connectedNow = await actualConnected();
+      return { ok: true, connected: connectedNow, status: connectedNow ? await readStatus() : null };
+    }
+    if (command === "disconnect") {
+      await cleanupSession();
+      await sleep(250);
+      return { ok: true, disconnected: true };
+    }
+    if (command === "revoke") {
+      const res = await requestJson(`${auth.AUTH_BASE_URL.replace(/\/+$/, "")}/agent/revoke`, {
+        method: "POST",
+        body: { agentId, agentSecret },
+      });
+      if (!res.ok) return { ok: false, error: res.data?.error || `http_${res.status}` };
+      await cleanupSession();
+      await sleep(250);
+      return { ok: true, revoked: true, agentId };
+    }
+    if (!(await actualConnected())) return { ok: false, error: "not_connected" };
+    if (command === "pause" || command === "resume") {
+      return { ok: true, status: await page.evaluate((paused) => {
+        window.rivetAgent.pause(paused);
+        return window.rivetAgent.status();
+      }, command === "pause") };
+    }
     if (command === "patrol_on" || command === "patrol_off") {
       const enabled = command === "patrol_on";
       return { ok: true, status: await page.evaluate((value) => {
@@ -276,105 +472,33 @@ try {
         return window.rivetAgent.status();
       }, enabled) };
     }
-    if (command === "disconnect") {
-      // Capture the latest rotated refresh token, then leave town cleanly.
-      const stored = await page
-        .evaluate((storageKey) => JSON.parse(localStorage.getItem(storageKey) || "{}"), saveKey)
-        .catch(() => ({}));
-      await page.evaluate(() => { window.rivetAgent.disconnect().catch(() => {}); }).catch(() => {});
-      if (stored?.discord?.refreshToken && stored.discord.secret && stored.discord.publicKey) {
-        await revokeSession({
-          auth,
-          secret: stored.discord.secret,
-          publicKey: stored.discord.publicKey,
-          refreshToken: stored.discord.refreshToken,
-        }).catch(() => {});
-      }
-      await sleep(250);
-      return { ok: true, disconnected: true };
-    }
-    if (command === "revoke") {
-      const res = await requestJson(`${auth.AUTH_BASE_URL.replace(/\/+$/, "")}/agent/revoke`, {
-        method: "POST",
-        body: { agentId, agentSecret },
-      });
-      if (!res.ok) return { ok: false, error: res.data?.error || `http_${res.status}` };
-      await page.evaluate(() => { window.rivetAgent.disconnect().catch(() => {}); }).catch(() => {});
-      await sleep(250);
-      return { ok: true, revoked: true, agentId };
-    }
     return { ok: false, error: "unknown_operator_command" };
   };
 
-  const sendJson = (res, status, body) => {
-    res.statusCode = status;
-    res.setHeader("content-type", "application/json; charset=utf-8");
-    res.setHeader("cache-control", "no-store");
-    res.end(JSON.stringify(body));
-  };
-  const readJson = async (req) => {
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > 32_768) throw new Error("payload_too_large");
-      chunks.push(chunk);
-    }
-    if (!chunks.length) return {};
-    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid_json");
-    return parsed;
-  };
-
-  apiServer = http.createServer(async (req, res) => {
-    try {
-      const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      if (req.method === "GET" && url.pathname === "/health") {
-        sendJson(res, 200, { ok: true, agent: { id: agentId, label }, connected: true });
-        return;
-      }
-      if (req.method === "GET" && url.pathname === "/status") {
-        sendJson(res, 200, await readStatus());
-        return;
-      }
-      if (req.method === "GET" && url.pathname === "/manifest") {
-        sendJson(res, 200, AGENT_TOOL_MANIFEST);
-        return;
-      }
-      if (req.method === "POST" && (url.pathname === "/action" || url.pathname === "/actions")) {
-        let input;
-        try {
-          input = await readJson(req);
-        } catch (error) {
-          sendJson(res, 400, { ok: false, error: error.message || "invalid_json" });
-          return;
-        }
-        sendJson(res, 200, await runAction(input));
-        return;
-      }
-      if (req.method === "POST" && url.pathname === "/operator") {
-        let body;
-        try {
-          body = await readJson(req);
-        } catch (error) {
-          sendJson(res, 400, { ok: false, error: error.message || "invalid_json" });
-          return;
-        }
-        const command = typeof body.command === "string" ? body.command : "";
-        const result = await operator(command);
-        sendJson(res, result.ok ? 200 : 403, result);
-        if (command === "disconnect" || (command === "revoke" && result.ok)) {
-          res.on("finish", () => setTimeout(() => void shutdown(0), 50));
-        }
-        return;
-      }
-      sendJson(res, 404, { ok: false, error: "not_found" });
-    } catch (error) {
-      if (!res.headersSent) sendJson(res, 500, { ok: false, error: "internal_error" });
-      else res.end();
-      console.error(`[agent-runner] request failed: ${error.message}`);
-    }
-  });
+  apiServer = http.createServer(
+    createRunnerApiHandler({
+      actionToken,
+      operatorToken,
+      host: apiHost,
+      getPort: () => {
+        const address = apiServer.address();
+        return typeof address === "object" && address ? address.port : apiPort;
+      },
+      getHealth: async () => {
+        const connectedNow = await actualConnected();
+        return {
+          connected: connectedNow,
+          agent: connectedNow ? { id: agentId, label } : null,
+        };
+      },
+      getStatus: readStatus,
+      executeAction: runAction,
+      operator,
+      manifest: AGENT_TOOL_MANIFEST,
+      onShutdown: () => void shutdown(0),
+      onError: (error) => console.error(`[agent-runner] api error: ${error.message}`),
+    }),
+  );
   await new Promise((resolveListen, rejectListen) => {
     apiServer.once("error", rejectListen);
     apiServer.listen(apiPort, apiHost, resolveListen);
@@ -383,9 +507,11 @@ try {
   const port = typeof address === "object" && address ? address.port : apiPort;
   const status = await readStatus();
   console.log(
-    `[agent-runner] ${label} connected (agent=${agentId}, state=${status.state}, patrol=${status.patrol.enabled}, say=${status.sayEnabled})`,
+    `[agent-runner] ${label} connected (agent=${agentId}, state=${status?.state ?? "unknown"}, patrol=${status?.patrol?.enabled ?? false}, say=${status?.sayEnabled ?? false}, paused=${status?.paused ?? false})`,
   );
-  console.log(`[agent-runner] action API http://${apiHost}:${port} (POST /action, POST /operator, GET /status, GET /manifest)`);
+  console.log(
+    `[agent-runner] authenticated action API http://${apiHost}:${port} (Bearer action token; /operator needs the separate operator token)`,
+  );
   console.log("[agent-runner] actions:", AGENT_ACTIONS.join(", "));
   process.once("SIGINT", () => void shutdown(0));
   process.once("SIGTERM", () => void shutdown(0));

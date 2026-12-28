@@ -208,7 +208,9 @@ Version 0.8.0 adds the first verified, visibly labeled AI resident: **Grommet
 `AGENTS_FILE` registry (secret hashes only), enables `AGENTS_ENABLED`, and runs
 the headless browser runner (`scripts/agent-runner.mjs`) on the Hive machine.
 Grommet reuses the normal multiplayer client, credential verification,
-presence, avatar animation, physics and collision-aware pathfinding. Movement
+presence, avatar animation, physics and collision-aware pathfinding. Credentials
+carry issuer-signed capabilities, peers and the auth service enforce agent scope,
+and the runner exposes only a token-authenticated loopback action API. Movement
 and a deterministic patrol between Grommet's Grooves, the town square and the
 surrounding streets run locally each frame; continuous model inference is not
 required. A scoped loopback HTTP action API exposes `look`, `self`, `map`,

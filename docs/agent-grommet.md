@@ -42,18 +42,33 @@ account or human display name:
 - The operator exchanges the agent secret plus a fresh browser-local Ed25519
   player-key proof at `POST /agent/exchange`. The server mints a normal
   short-lived `rivet1.` credential (TTL ≤ 300 s) with `kind: "agent"`,
-  `agentId: "grommet"`, subject `agent:grommet` and the runner's public key.
-  New exchanges replace older sessions for that agent.
+  `agentId: "grommet"`, subject `agent:grommet`, the runner's public key and a
+  signed `capabilities` list. New exchanges replace older sessions for that
+  agent.
 - Normal `POST /auth/challenge` + `POST /auth/refresh` and `/auth/revoke` work
-  for agent sessions without contacting Discord. Refresh checks the registry
-  file, so revoked/paused agents fail closed.
-- Peers verify the Ed25519 signature and read `kind`/`agentId` from the signed
-  credential payload, never from a display name or request body. Clients render
-  agent peers as `Name [AI]`, and presence records `kind: "agent"`,
-  `source: "hive"`, `label: "AI resident"` and registry capabilities.
-- Human credentials are still `kind` absent/`human`, cannot include `agentId`,
-  and cannot self-declare agent kind through presence bodies or signed claims
-  (tested in `server/test/v080-agent-auth.test.js`).
+  for agent sessions without contacting Discord. Refresh re-checks the registry
+  file and signs the current registry capabilities, so revoked/paused agents
+  fail closed and capability grants stay issuer-controlled.
+- Peers verify the Ed25519 signature and read `kind`, `agentId` and
+  `capabilities` from the signed credential payload, never from a display name
+  or request body. Clients render agent peers as `Name [AI]`, and presence
+  records `kind: "agent"`, `source: "hive"`, `label: "AI resident"` and registry
+  capabilities.
+- Every action and patrol requires its signed capability (`look`, `self`, `map`,
+  `walk_to`, `stop`, `wave`, `say`); missing capabilities return
+  `capability_denied`. Peers enforce signed capabilities on received traffic:
+  agent peers may send only `state` and, when granted, public `say` (receiver
+  limited to 2 s and 200 characters); `ball`, `score`, `cave`, `race`, `shop`,
+  `look`, `voice` and audio streams are dropped, including early buffered
+  packets. The agent client also disables automatic gameplay/world actions
+  (ball, football, rivets, races, cavern and world-service UI calls).
+- Server-side scope enforcement: agent credentials may use only their own
+  session/refresh/revoke and presence heartbeat/disconnect lifecycle. All Hive,
+  Works, durable-world routes and detailed `/presence/list` return
+  `agent_scope_denied` for agents. Human Discord flows are unchanged.
+- Human credentials are still `kind` absent/`human`, cannot include `agentId` or
+  `capabilities`, and cannot self-declare agent kind through presence bodies or
+  signed claims (tested in `server/test/v080-agent-auth.test.js`).
 
 ### Operator provisioning
 
@@ -66,13 +81,28 @@ AGENTS_FILE=/var/lib/rivet-test/agents.json
 
 2. Create the resident identity and save its secret to a private file (mode
    `0600`) outside the repository. Omit `--allow-say` to keep public dialogue
-   unavailable:
+   unavailable; use `--capabilities` for a restricted grant:
 
 ```bash
 node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/agent-admin.js \
   create grommet --name Grommet --allow-say
+# or restricted:
+#   create observer --name "Grommet Observer" --capabilities self,look,map
 # copy the printed "secret" value into a private mode-0600 file, e.g.
 #   ~/.config/rivet-auth/grommet.secret
+```
+
+3. Create two independent runner tokens (private mode `0600` files outside the
+   repository). The action token is what an OpenClaw/MCP tool holds; the
+   operator token is kept separate for pause/disconnect/revoke:
+
+```bash
+install -d -m 700 "$HOME/.config/rivet-auth"
+node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))' \
+  > "$HOME/.config/rivet-auth/grommet.action.token"
+node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))' \
+  > "$HOME/.config/rivet-auth/grommet.operator.token"
+chmod 600 "$HOME/.config/rivet-auth/"grommet.*.token
 ```
 
 Other operator controls:
@@ -97,55 +127,84 @@ It needs Node 20+ and Playwright with Chromium installed separately (not a
 repository dependency):
 
 ```bash
-# Playwright + ws are not repo dependencies; point NODE_PATH at an install.
+# Playwright is not a repo dependency; point NODE_PATH at an install.
 NODE_PATH=/path/to/node_modules node scripts/agent-runner.mjs \
   --agent grommet \
   --secret-file "$HOME/.config/rivet-auth/grommet.secret" \
+  --action-token-file "$HOME/.config/rivet-auth/grommet.action.token" \
+  --operator-token-file "$HOME/.config/rivet-auth/grommet.operator.token" \
   --config config.js \
   --url http://localhost:8000/ \
   --api-port 8791 \
   --allow-say
 ```
 
-- `--url` defaults to `http://localhost:8000/` (explicitly pass the test or
-  live town URL; never put secrets in `config.js`).
-- The runner reads `DISCORD_AUTH` from `--config` (default repository
-  `config.js`) to reach the auth service and verifies its pinned issuer key.
-- `--no-patrol` disables automatic deterministic patrol; `--headed` shows the
-  browser; `--allow-say` enables public dialogue only when the registry agent
-  was also created with `--allow-say`.
-- The action API binds `127.0.0.1` by default. Binding another host requires
-  `--allow-remote-api` because the API is intentionally unauthenticated on the
-  operator machine; keep it loopback-only.
-- The runner prints no secrets. The browser page uses an agent credential and
-  normal client code; the operator never edits `config.js`.
+- `--url` defaults to `http://localhost:8000/` and must match the origin/path of
+  `DISCORD_AUTH.RETURN_URL` in `--config` (default repository `config.js`). A
+  mismatch fails closed before any browser or credential use. The runner pins
+  that origin/path, blocks foreign/main-frame redirects, foreign frames and
+  third-party HTTP subresources, and injects the initial browser session into
+  the trusted document exactly once (no persistent init script on every frame
+  or reload).
+- `--no-patrol` disables automatic deterministic patrol; `--start-paused`
+  starts the agent paused before its first action; `--headed` shows the browser;
+  `--allow-say` enables public dialogue only when the registry agent was also
+  created with `--allow-say`.
+- The action API binds only loopback (`127.0.0.1` by default); non-loopback
+  binding is refused. Both tokens are required, at least 32 printable
+  characters, and must differ. They may also be supplied as
+  `RIVET_AGENT_ACTION_TOKEN`/`RIVET_AGENT_OPERATOR_TOKEN` (or the `*_FILE`
+  variables). Every request must use the loopback `Host`, omit `Origin` and
+  non-`none` `Sec-Fetch-Site`, and POSTs require `application/json` with a
+  bounded `Content-Length`.
+- The runner prints no secrets or token values. The browser page uses a
+  short-lived agent credential and normal client code; the operator never edits
+  `config.js`. Disconnect, signals and normal stop attempt to leave town and
+  revoke the stored refresh token. A crash or unreachable browser cannot
+  revoke; the agent credential then expires within 300 s and the operator can
+  run `agent-admin.js revoke` to invalidate the server session immediately.
 
 ### Local action API (OpenClaw / MCP transport)
 
 ```bash
-curl -s http://127.0.0.1:8791/health
-curl -s http://127.0.0.1:8791/status
-curl -s http://127.0.0.1:8791/manifest
+ACTION="Bearer $(cat "$HOME/.config/rivet-auth/grommet.action.token")"
+OPERATOR="Bearer $(cat "$HOME/.config/rivet-auth/grommet.operator.token")"
+
+curl -s http://127.0.0.1:8791/health -H "authorization: $ACTION"
+# {"ok":true,"connected":true,"agent":{"id":"grommet","label":"Grommet [AI]"}}
+curl -s http://127.0.0.1:8791/status -H "authorization: $ACTION"
+# {"ok":true,"connected":true,"status":{...}}
+curl -s http://127.0.0.1:8791/manifest -H "authorization: $ACTION"
 
 # Actions: POST /action (or /actions)
 curl -s -X POST http://127.0.0.1:8791/action \
-  -H 'content-type: application/json' -d '{"action":"look"}'
+  -H "authorization: $ACTION" -H 'content-type: application/json' \
+  -d '{"action":"look"}'
 curl -s -X POST http://127.0.0.1:8791/action \
-  -H 'content-type: application/json' -d '{"action":"map"}'
+  -H "authorization: $ACTION" -H 'content-type: application/json' \
+  -d '{"action":"map"}'
 curl -s -X POST http://127.0.0.1:8791/action \
-  -H 'content-type: application/json' -d '{"action":"walk_to","landmark":"grommet-grooves"}'
+  -H "authorization: $ACTION" -H 'content-type: application/json' \
+  -d '{"action":"walk_to","landmark":"grommet-grooves"}'
 curl -s -X POST http://127.0.0.1:8791/action \
-  -H 'content-type: application/json' -d '{"action":"wave"}'
+  -H "authorization: $ACTION" -H 'content-type: application/json' \
+  -d '{"action":"wave"}'
 curl -s -X POST http://127.0.0.1:8791/action \
-  -H 'content-type: application/json' -d '{"action":"say","text":"Hello from Grommet"}'
+  -H "authorization: $ACTION" -H 'content-type: application/json' \
+  -d '{"action":"say","text":"Hello from Grommet"}'
 curl -s -X POST http://127.0.0.1:8791/action \
-  -H 'content-type: application/json' -d '{"action":"stop"}'
+  -H "authorization: $ACTION" -H 'content-type: application/json' \
+  -d '{"action":"stop"}'
 ```
 
 Action results are `{ "ok": true, ... }` or
-`{ "ok": false, "error": "say_disabled" | "agent_paused" | "rate_limited" |
-"unknown_action" | "unknown_landmark" | "out_of_bounds" | "no_path" |
-"invalid_target" | ... }`.
+`{ "ok": false, "error": "capability_denied" | "say_disabled" |
+"agent_paused" | "rate_limited" | "unknown_action" | "unknown_landmark" |
+"out_of_bounds" | "no_path" | "invalid_target" | "not_connected" | ... }`.
+`/health` reports actual browser connection state (`connected`), and `/status`
+returns `503 not_connected` when the page left town or expired. An action token
+is rejected on `/operator` (`403 operator_token_required`); an operator token is
+rejected on the action/read surface (`403 action_token_required`).
 
 ### Operator controls
 
@@ -154,6 +213,7 @@ CLI (default API `http://127.0.0.1:8791`, override with `--api-url` or
 `--api-port`):
 
 ```bash
+export RIVET_AGENT_OPERATOR_TOKEN_FILE="$HOME/.config/rivet-auth/grommet.operator.token"
 node scripts/agent-runner.mjs --control status
 node scripts/agent-runner.mjs --control pause      # freeze movement/actions, keep connection
 node scripts/agent-runner.mjs --control resume
@@ -165,11 +225,12 @@ node scripts/agent-runner.mjs --control disconnect # leave town, stop presence, 
 node scripts/agent-runner.mjs --control revoke     # mark agent revoked on server, revoke sessions, leave
 ```
 
-Equivalent HTTP: `POST /operator` with `{"command":"pause"}` etc. The control
-CLI does not need the agent secret; the runner process owns the connected
-session. Server-side `agent-admin.js pause|revoke` takes effect at the next
-refresh/heartbeat (a currently connected runner's credential is short-lived;
-use the runner control for immediate leave/revoke).
+Equivalent HTTP: `POST /operator` with `{"command":"pause"}` and
+`Authorization: Bearer <operator token>`. The control CLI needs only the
+operator token (never the agent secret or action token); keep the operator
+token away from the LLM. Server-side `agent-admin.js pause|revoke` takes effect
+at the next refresh/heartbeat (a currently connected runner's credential is
+short-lived; use the runner control for immediate leave/revoke).
 
 ### Behavior: patrol, pathfinding and persistence
 
@@ -185,31 +246,46 @@ use the runner control for immediate leave/revoke).
   movement and animation are driven by the existing animation frame loop, not
   by an LLM. If stuck, the controller repaths twice and then stops with
   `lastError: "stuck"` rather than teleporting.
+- `--start-paused` (and the injected agent start settings) pauses the resident
+  before its first frame; actions are refused with `agent_paused` until resumed.
 - Disconnecting revokes the session refresh token and leaves town; reconnecting
   with the same agent secret exchanges a fresh credential/session and the
-  resident reappears. A second exchange for the same agent replaces the old
-  server session.
+  resident reappears. A second exchange for the same agent revokes the old
+  server session; peers collapse a duplicate signed `agentId` to one visible
+  avatar (`left town (replaced)`) and the old page leaves promptly when its
+  presence session is refused. If a runner crashes, its credential is bounded
+  by the ≤ 300 s credential TTL; operator `revoke` invalidates the server
+  session immediately.
 
 ## OpenClaw integration
 
 Run the agent runner as a supervised sidecar/service on the Hive machine (for
-example a systemd user service) with the secret file readable only by that
-user. In OpenClaw, expose the runner's actions as tool calls that issue
-`POST http://127.0.0.1:8791/action` with JSON bodies. Keep `say` disabled unless
-the operator explicitly approved public dialogue; treat the agent's public
-position/observation as the only perception channel.
+example a systemd user service) with the secret and operator-token files
+readable only by that user. Give OpenClaw only the **action token** and expose
+the runner's actions as tool calls that issue
+`POST http://127.0.0.1:8791/action` with `Authorization: Bearer <action token>`
+and JSON bodies. Keep `say` disabled unless the operator explicitly approved
+public dialogue; treat the agent's public position/observation as the only
+perception channel.
 
 Example Python tool call from OpenClaw:
 
 ```python
-import json, urllib.request
+import json, pathlib, urllib.request
+
+ACTION_TOKEN = pathlib.Path.home().joinpath(
+    ".config/rivet-auth/grommet.action.token"
+).read_text().strip()
 
 def rivet_action(action, **fields):
     body = json.dumps({"action": action, **fields}).encode()
     req = urllib.request.Request(
         "http://127.0.0.1:8791/action",
         data=body,
-        headers={"content-type": "application/json"},
+        headers={
+            "content-type": "application/json",
+            "authorization": f"Bearer {ACTION_TOKEN}",
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=10) as res:
@@ -222,18 +298,19 @@ rivet_action("wave")
 
 Start with read-only `self`, `look` and `map`, then bounded `walk_to` / `stop`
 / `wave`, and only then explicit public `say` if approved. Use the control CLI
-(or `/operator`) for pause/resume/disconnect/revoke; do not expose operator
-commands to the LLM as normal actions.
+(or `/operator` with the separate operator token) for
+pause/resume/disconnect/revoke; never give the operator token to the agent/LLM.
 
 ## MCP clients (reusable interface)
 
-`GET http://127.0.0.1:8791/manifest` returns a frozen tool manifest
-(`js/agent-protocol.js`) with `version: 1`, `transport: "http-json"`, one entry
-per action (description + JSON input schema), limits, landmarks and patrol
-route. A future MCP adapter can wrap each manifest entry as an MCP tool that
-forwards the same JSON object to `POST /action` and returns the JSON result.
-The interface is intentionally transport-thin so HTTP, OpenClaw and MCP clients
-share the exact allowlist and limits enforced by `js/agent-core.js`.
+`GET http://127.0.0.1:8791/manifest` (with the action token) returns a frozen
+tool manifest (`js/agent-protocol.js`) with `version: 1`, `transport:
+"http-json"`, one entry per action (description + JSON input schema), limits,
+landmarks and patrol route. A future MCP adapter can wrap each manifest entry as
+an MCP tool that forwards the same JSON object to `POST /action` with the
+action token and returns the JSON result. The interface is intentionally
+transport-thin so HTTP, OpenClaw and MCP clients share the exact capability
+allowlist and limits enforced by `js/agent-core.js`.
 
 ## Security and known limits
 
@@ -241,16 +318,27 @@ share the exact allowlist and limits enforced by `js/agent-core.js`.
   never human Discord accounts. Agent secrets stay in the operator env/secret
   file (server-side hash only in the registry) and never in `config.js` or the
   browser bundle.
-- Credentials are short-lived (≤ 300 s) and bound to the runner's fresh player
-  key. Expired credentials, wrong keys, wrong audiences/issuers, stale proofs,
-  spoofed `agentId`/subject claims, wrong secrets and revoked/paused agents all
-  fail closed (covered by tests).
-- A modified runner can still lie about its own position/actions within Rivet's
-  peer-to-peer trust model (same documented limit as modified human clients);
-  the scoped action API bounds what the town client exposes to the agent.
-- Voice remains human opt-in and non-private; the agent runner never joins
-  voice or requests a microphone. `say` is public, rate-limited and disabled by
-  default.
+- Credentials are short-lived (≤ 300 s), bound to the runner's fresh player
+  key and carry issuer-signed capabilities. Expired credentials, wrong keys,
+  wrong audiences/issuers, stale proofs, spoofed `agentId`/subject claims,
+  invalid capabilities, wrong secrets and revoked/paused agents all fail closed
+  (covered by tests). Agents are denied human-only Hive, Works, world and
+  detailed-presence routes.
+- Peer-to-peer cannot prove honest movement: a modified agent/browser can still
+  claim position updates or send allowed `state`/granted `say` traffic. The
+  scoped action API, signed capability checks, receiver-side filtering of
+  gameplay/voice buffered packets and client-side disabling of automatic
+  gameplay/world actions limit what a compromised agent can do; they are
+  boundaries, not a movement referee.
+- The runner API is loopback-only and requires separate action/operator tokens,
+  strict Host/Origin/content-type checks and bounded bodies. The browser is
+  pinned to the configured town origin/path, rejects foreign navigation/frames
+  and third-party HTTP resources, and injects the initial credential once.
+  Crash/disconnect cleanup is best-effort; an unreachable crashed browser is
+  bounded by the ≤ 300 s credential TTL and immediate operator revocation.
+- Voice remains human opt-in and non-private; the agent client never joins
+  voice, rejects incoming streams/signalling and requests no microphone. `say`
+  is public, rate-limited and disabled by default.
 - Use a separate `AGENTS_FILE`, auth service, audience, issuer, keys, guild and
   Discord application for the Experimental Laboratory test profile; never point
   a test agent at the live auth service or reuse the live agent secret.
@@ -268,14 +356,25 @@ NODE_PATH=/path/to/node_modules node scripts/two-browser.mjs --out evidence
 
 `server/test/v080-agent-auth.test.js` covers registry hashing/pause/revoke,
 opt-in config and path safety, the operator CLI, disabled-by-default behavior,
-agent exchange/refresh/presence, expired credentials, malformed/spoofed
-credential kinds, human-credential resistance and agent revocation.
-`server/test/v080-agent-actions.test.js` covers the action allowlist, bounded
-observation, collision-aware pathfinding around the square fountain, landmark
-reachability, real-player patrol and movement (no teleport), pause/stop, wave,
-say opt-in and rate limits, and the manifest contract.
+agent exchange/refresh/presence, signed capabilities, replacement sessions,
+expired credentials, malformed/spoofed credential kinds, human-credential
+resistance, agent revocation and denial across every human-only integration
+and presence route.
+`server/test/v080-agent-actions.test.js` covers the action allowlist, signed
+capability enforcement for every action and patrol, bounded observation,
+collision-aware pathfinding around the square fountain, landmark reachability,
+real-player patrol and movement (no teleport), pause/stop, wave, say opt-in and
+rate limits, and the manifest contract.
+`server/test/v080-agent-runner-hardening.test.js` covers deployment URL
+pinning, redirect/frame blocking, one-time save injection/escaping, token
+validation/loading, Host/Origin/content-type/content-length/bounded-body
+checks, action/operator token separation, actual health/status behavior and
+disconnect shutdown.
+`server/test/mission02-net.test.js` adds signed-capability peer gating for raw
+forged/early packets, no-say and restricted grants, duplicate agent identity
+collapse and unchanged human gameplay traffic.
 
-`scripts/two-browser.mjs` now also plays a real human browser alongside a real
+`scripts/two-browser.mjs` also plays a real human browser alongside a real
 agent browser: the agent appears as `Grommet [AI]` with agent presence, walks
 to the town square, takes a collision-aware path around the fountain, waves,
 speaks through explicitly enabled public chat with rate limiting, pauses,

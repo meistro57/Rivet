@@ -362,6 +362,7 @@ try {
   check("Grommet's server presence is kind agent from the hive source", await until(async () =>
     ctx.service.presence.list().some((resident) => resident.kind === "agent" && resident.displayName === "Grommet" && resident.source === "hive"),
   20_000));
+  check("An agent session does not start automatic world-service actions", await agentBrowser.page.evaluate(() => E2E.worldState === null));
 
   await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "stop" }));
   const beforeWalk = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "self" }).self.position);

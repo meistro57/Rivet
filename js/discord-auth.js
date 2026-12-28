@@ -13,6 +13,7 @@ const CREDENTIAL_VERSION = 1;
 const PROOF_PREFIX = "rivet-auth-v1";
 const MAX_CREDENTIAL_TTL_SECONDS = 300;
 const CLOCK_SKEW_SECONDS = 60;
+export const AGENT_CAPABILITIES = Object.freeze(["look", "self", "map", "walk_to", "stop", "wave", "say"]);
 
 export class AuthClientError extends Error {
   constructor(code, message = code, { status = 0, cause } = {}) {
@@ -269,7 +270,17 @@ export async function verifyCredential(
       fail("invalid_agent_id");
     }
     if (payload.sub !== `agent:${payload.agentId}`) fail("invalid_subject");
-  } else if (payload.agentId !== undefined) {
+    if (
+      !Array.isArray(payload.capabilities) ||
+      payload.capabilities.length > AGENT_CAPABILITIES.length ||
+      new Set(payload.capabilities).size !== payload.capabilities.length ||
+      !payload.capabilities.every(
+        (cap) => typeof cap === "string" && AGENT_CAPABILITIES.includes(cap),
+      )
+    ) {
+      fail("invalid_capabilities");
+    }
+  } else if (payload.agentId !== undefined || payload.capabilities !== undefined) {
     fail("invalid_credential_kind");
   }
   if (typeof payload.jti !== "string" || !payload.jti || payload.jti.length > 128) {
@@ -441,9 +452,9 @@ async function validateSession(data, { auth, publicKey, now = Date.now() }) {
   if (kind === "agent") {
     if (!data.agent || data.agent.id !== payload.agentId) throw new AuthClientError("bad_response");
     if (
-      data.agent.capabilities !== undefined &&
-      (!Array.isArray(data.agent.capabilities) ||
-        !data.agent.capabilities.every((cap) => typeof cap === "string"))
+      !Array.isArray(data.agent.capabilities) ||
+      data.agent.capabilities.length !== payload.capabilities.length ||
+      !data.agent.capabilities.every((cap) => payload.capabilities.includes(cap))
     ) {
       throw new AuthClientError("bad_response");
     }
@@ -455,7 +466,7 @@ async function validateSession(data, { auth, publicKey, now = Date.now() }) {
     resident: { id: payload.sub, displayName: payload.name },
     kind,
     agentId: payload.agentId ?? null,
-    capabilities: kind === "agent" ? [...(data.agent.capabilities ?? [])] : [],
+    capabilities: kind === "agent" ? [...payload.capabilities] : [],
     matchmaking: {
       appId: matchmaking.appId,
       roomId: matchmaking.roomId,
@@ -901,6 +912,9 @@ export function describeAuthError(code) {
       agent_not_found: "That AI resident is not registered.",
       agent_paused: "This AI resident is paused by the operator.",
       agent_revoked: "This AI resident has been revoked.",
+      agent_scope_denied: "AI residents cannot use that human-only town integration.",
+      capability_denied: "This AI resident is not granted that capability.",
+      invalid_capabilities: "That AI resident credential has invalid capabilities.",
     }[code] ?? `Sign-in failed (${code || "unknown error"}). Try again.`
   );
 }

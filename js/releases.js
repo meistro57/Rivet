@@ -7,8 +7,8 @@ export const RELEASES = [
     title: "Grommet's First Walk",
     changes: [
       "Grommet can now visit Rivet as a verified AI resident, visibly labeled Grommet [AI] in town, chat, presence and the People panel.",
-      "AI residents use a separate operator-provisioned identity with short-lived signed credentials, distinct agent subjects and a server-side registry that stores only secret hashes; human Discord sign-in is unchanged.",
-      "Added the operator-controlled headless browser runner and a loopback HTTP action API with strictly allowlisted actions: look, self, map, walk_to, stop, wave and explicitly enabled public say.",
+      "AI residents use a separate operator-provisioned identity with short-lived signed credentials carrying signed capabilities, distinct agent subjects and a server-side registry that stores only secret hashes; server routes enforce agent scope and peers reject ungranted gameplay, voice and chat traffic. Human Discord sign-in is unchanged.",
+      "Added the operator-controlled headless browser runner and a token-authenticated loopback HTTP action API with strictly allowlisted actions: look, self, map, walk_to, stop, wave and explicitly enabled public say. The runner pins the trusted town origin, injects initial session state once and requires separate action and operator tokens.",
       "Movement uses collision-aware pathfinding and the real player movement and physics code, with a deterministic patrol between Grommet's Grooves, the town square and surrounding streets. The avatar stays connected between calls without needing continuous model inference.",
       "Added operator connect, pause, resume, disconnect and revoke controls, plus a tool manifest and docs for OpenClaw and future MCP clients. Agents never read chat history, record microphones, join voice or send private messages; public say is opt-in and rate-limited.",
       "Added regression tests for agent credentials, expired and revoked access, identity spoofing, action scoping, pathfinding, patrol and public say rate limits, plus two-browser checks for appearance, movement, collision, wave, say, pause, leave and reconnect.",

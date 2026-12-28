@@ -5,12 +5,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createPrivateKey } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTestContext, makeClientKey, signMessage, TOWN_ORIGIN } from "./helpers.js";
-import { agentExchangeMessage, presenceHeartbeatMessage } from "../src/contract.js";
+import {
+  agentExchangeMessage,
+  presenceHeartbeatMessage,
+  presenceListMessage,
+} from "../src/contract.js";
 import { signEd25519, verifyCredential } from "../src/crypto.js";
 import { loadConfig } from "../src/config.js";
 import { ConfigError } from "../src/errors.js";
@@ -192,6 +197,7 @@ test("agent exchange issues a distinct signed agent identity and refreshes witho
     assert.equal(session.payload.kind, "agent");
     assert.equal(session.payload.agentId, "grommet");
     assert.equal(session.payload.name, "Grommet");
+    assert.deepEqual(session.payload.capabilities, [...AGENT_DEFAULT_CAPABILITIES, "say"]);
 
     // Server and browser credential verifiers agree on the signed kind/id.
     const serverPayload = verifyCredential(session.credential, {
@@ -223,19 +229,18 @@ test("agent exchange issues a distinct signed agent identity and refreshes witho
       now,
     });
     assert.equal(heartbeat.ok, true);
-    const listed = await listPresence({
-      auth,
-      secret: key.secret,
-      credential: session.credential,
-      credentialId: session.payload.jti,
-      now: now + 10,
-    });
-    assert.equal(listed.residents.length, 1);
-    assert.equal(listed.residents[0].id, "agent:grommet");
-    assert.equal(listed.residents[0].kind, "agent");
-    assert.equal(listed.residents[0].source, "hive");
-    assert.equal(listed.residents[0].label, "AI resident");
-    assert.deepEqual(listed.residents[0].capabilities, [...AGENT_DEFAULT_CAPABILITIES, "say"]);
+    const aggregate = await (await ctx.authFetch("/presence")).json();
+    assert.equal(aggregate.count, 1);
+    await assert.rejects(
+      () => listPresence({
+        auth,
+        secret: key.secret,
+        credential: session.credential,
+        credentialId: session.payload.jti,
+        now: now + 10,
+      }),
+      (error) => error.code === "agent_scope_denied",
+    );
 
     // Normal refresh rotates the token and keeps the agent identity.
     now += 100_000;
@@ -274,6 +279,39 @@ test("agent exchange issues a distinct signed agent identity and refreshes witho
       (error) => error.code === "invalid_session",
     );
 
+    // A second agent connection replaces the prior session; the old refresh
+    // token and credential stop working immediately.
+    const replacementKey = await generatePlayerKey();
+    const replacement = await createAgentSession({
+      auth,
+      agentId: "grommet",
+      agentSecret: secret,
+      secret: replacementKey.secret,
+      publicKey: replacementKey.publicKey,
+      now: now + 20,
+    });
+    assert.equal(replacement.kind, "agent");
+    await assert.rejects(
+      () => refreshSession({
+        auth,
+        secret: key.secret,
+        publicKey: key.publicKey,
+        refreshToken: refreshed.refreshToken,
+        now: now + 30,
+      }),
+      (error) => error.code === "invalid_session",
+    );
+    await assert.rejects(
+      () => sendPresenceHeartbeat({
+        auth,
+        secret: key.secret,
+        credential: refreshed.credential,
+        credentialId: refreshed.payload.jti,
+        presenceId: "agent-tab-replaced",
+        now: now + 30,
+      }),
+      (error) => error.code === "invalid_session",
+    );
   } finally {
     await ctx.close();
   }
@@ -446,17 +484,119 @@ test("middleware rejects crafted credential kinds and agent id subject spoofing"
       [{ ...base, kind: "agent", agentId: "other" }, "invalid_subject"],
       [{ ...base, kind: "human", agentId: "grommet" }, "invalid_credential_kind"],
       [{ ...base, kind: "agent", agentId: "grommet", sub: "resident-human" }, "invalid_subject"],
+      [{ ...base, kind: "agent", agentId: "grommet", capabilities: ["look", "launch"] }, "invalid_capabilities"],
+      [{ ...base, kind: "agent", agentId: "grommet", capabilities: ["look", "look"] }, "invalid_capabilities"],
+      [{ ...base, kind: "agent", agentId: "grommet" }, "invalid_capabilities"],
+      [{ ...base, kind: "human", capabilities: ["look"] }, "invalid_credential_kind"],
     ];
     for (const [payload, code] of cases) {
       const credential = craft(payload);
       assert.throws(() => serverCheck(credential), (error) => error.code === code);
       await assert.rejects(() => clientCheck(credential), (error) => error.code === code);
     }
-    const good = craft({ ...base, kind: "agent", agentId: "grommet" });
+    const good = craft({ ...base, kind: "agent", agentId: "grommet", capabilities: ["look", "self"] });
     assert.equal(serverCheck(good).agentId, "grommet");
+    assert.deepEqual(serverCheck(good).capabilities, ["look", "self"]);
     assert.equal((await clientCheck(good)).kind, "agent");
+    assert.deepEqual((await clientCheck(good)).capabilities, ["look", "self"]);
   } finally {
     await ctx.close();
+  }
+});
+
+
+test("agents cannot call human-only Hive, Works, world or detailed presence routes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rivet-agent-scope-"));
+  const { ctx } = await withAgents({
+    WORLD_STATE_ENABLED: "true",
+    WORLD_STATE_FILE: join(dir, "world.json"),
+  });
+  try {
+    const secret = ctx.service.agents.create({ id: "grommet", displayName: "Grommet", capabilities: ["self"] }).secret;
+    const auth = authFor(ctx);
+    const key = await generatePlayerKey();
+    const session = await createAgentSession({
+      auth,
+      agentId: "grommet",
+      agentSecret: secret,
+      secret: key.secret,
+      publicKey: key.publicKey,
+    });
+    const now = Date.now();
+    const privateKey = createPrivateKey({
+      key: Buffer.concat([
+        Buffer.from("302e020100300506032b657004220420", "hex"),
+        Buffer.from(key.secret, "base64url"),
+      ]),
+      format: "der",
+      type: "pkcs8",
+    });
+    const signature = signMessage(privateKey, "agent-scope-probe");
+    const routes = [
+      ["/world/state", "state"],
+      ["/world/profile", "profile-update"],
+      ["/world/profile/delete", "profile-delete"],
+      ["/world/journal", "journal-add"],
+      ["/world/journal/delete", "journal-delete"],
+      ["/world/construction/place", "construction-place"],
+      ["/world/construction/remove", "construction-remove"],
+      ["/world/construction/undo", "construction-undo"],
+      ["/world/scenario/interact", "scenario-interact"],
+    ];
+    for (const [path, action] of routes) {
+      const res = await ctx.postJson(path, {
+        credential: session.credential,
+        issuedAt: now,
+        signature,
+        action,
+        payload: {},
+      });
+      assert.equal(res.status, 403, `${path} denies agents`);
+      assert.equal((await res.json()).error, "agent_scope_denied", `${path} error code`);
+    }
+    const hive = await ctx.postJson("/hive/catalog", {
+      credential: session.credential,
+      issuedAt: now,
+      signature,
+      query: "",
+    });
+    assert.equal(hive.status, 403);
+    assert.equal((await hive.json()).error, "agent_scope_denied");
+    const works = await ctx.postJson("/works/issues", {
+      credential: session.credential,
+      issuedAt: now,
+      signature,
+      idempotencyKey: "a".repeat(16),
+      submissionDigest: "b".repeat(43),
+      submission: {},
+    });
+    assert.equal(works.status, 403);
+    assert.equal((await works.json()).error, "agent_scope_denied");
+    const listSignature = signMessage(
+      privateKey,
+      presenceListMessage(ctx.config.audience, session.payload.jti, now),
+    );
+    const presenceList = await ctx.postJson("/presence/list", {
+      credential: session.credential,
+      issuedAt: now,
+      signature: listSignature,
+    });
+    assert.equal(presenceList.status, 403);
+    assert.equal((await presenceList.json()).error, "agent_scope_denied");
+
+    // The agent's own lifecycle remains allowed.
+    const heartbeat = await sendPresenceHeartbeat({
+      auth,
+      secret: key.secret,
+      credential: session.credential,
+      credentialId: session.payload.jti,
+      presenceId: "agent-scope-heartbeat",
+      now,
+    });
+    assert.equal(heartbeat.ok, true);
+  } finally {
+    await ctx.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

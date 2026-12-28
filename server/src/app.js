@@ -367,6 +367,7 @@ export function createAuthService(config, deps = {}) {
       now: clock(),
       kind: session.kind === "agent" ? "agent" : "human",
       agentId: session.agentId ?? null,
+      capabilities: session.kind === "agent" ? [...(session.capabilities ?? [])] : [],
     });
   }
 
@@ -660,13 +661,16 @@ export function createAuthService(config, deps = {}) {
     }
 
     let discordTokens = session.discord;
+    let capabilities = session.capabilities;
     if (session.kind === "agent") {
       if (!agents) {
         store.revokeSession(refreshToken, session.playerPublicKey);
         throw new AuthError("agent_access_disabled", 403);
       }
       try {
-        agents.requireActive(session.agentId);
+        const active = agents.requireActive(session.agentId);
+        capabilities = [...active.capabilities];
+        session.capabilities = capabilities;
       } catch (error) {
         store.revokeSession(refreshToken, session.playerPublicKey);
         throw error;
@@ -678,6 +682,7 @@ export function createAuthService(config, deps = {}) {
     const issued = issueForSession(session);
     const updated = store.rotateSession(refreshToken, nextRefreshToken, {
       discord: discordTokens,
+      capabilities,
       updatedAt: clock(),
       currentCredentialId: issued.credentialId,
     });
@@ -895,11 +900,13 @@ export function createAuthService(config, deps = {}) {
       if (error instanceof AuthError) throw error;
       throw new AuthError("invalid_credential", 401);
     }
+    if (payload.kind === "agent") {
+      throw new AuthError("agent_scope_denied", 403);
+    }
     const message = messageFor(payload);
     if (!verifyEd25519(payload.pub, message, signature)) {
       throw new AuthError("invalid_proof", 401);
     }
-    requireAgentAccess(payload);
     if (
       !store.hasActiveCredential({
         credentialId: payload.jti,
@@ -1053,7 +1060,8 @@ export function createAuthService(config, deps = {}) {
     enforceRateLimit(req, "presence-list");
     if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
     const body = await readJson(req);
-    verifyPresenceAuth(body, "list");
+    const { payload } = verifyPresenceAuth(body, "list");
+    if (payload.kind === "agent") throw new AuthError("agent_scope_denied", 403);
     const summary = presence.summary();
     sendJson(res, 200, {
       ok: true,

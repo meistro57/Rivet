@@ -245,6 +245,7 @@ let discordSession = null;
 let discordRefreshing = false;
 let discordRenewTimer = null;
 let agentController = null;
+let agentMode = false;
 const presenceId = randomNonce(16);
 let presence = null;
 const others = new Map(); // peerId -> { avatar, name, target, ... }
@@ -300,7 +301,7 @@ function celebrateFootballGoal(side) {
 }
 
 function applyFootballResult(result, local) {
-  if (!result?.accepted) return;
+  if (agentMode || !result?.accepted) return;
   const { message, event } = result;
   if (local && net?.players.size) {
     net.broadcast(net.score, message);
@@ -321,7 +322,7 @@ function onLocalFootballGoal(goal) {
 }
 
 function checkFootballGoal(previous) {
-  if (!inTown) return;
+  if (!inTown || agentMode) return;
   const goal = detectFootballGoal(previous, ball.p, world.pitch);
   if (goal) onLocalFootballGoal(goal);
 }
@@ -735,6 +736,7 @@ async function signOutDiscord() {
   clearInterval(discordRenewTimer);
   discordRenewTimer = null;
   agentController = null;
+  agentMode = false;
   delete window.rivetAgent;
   net?.leave();
   net = null;
@@ -763,6 +765,7 @@ function leaveDiscordTown(code) {
   clearInterval(discordRenewTimer);
   discordRenewTimer = null;
   agentController = null;
+  agentMode = false;
   delete window.rivetAgent;
   net?.leave();
   net = null;
@@ -824,7 +827,10 @@ function startPresence() {
       presenceId,
       getSession: () => discordSession,
       getAuth: () => config.DISCORD_AUTH,
-      onUpdate: updatePresencePanel,
+      onUpdate: (snap) => {
+        updatePresencePanel();
+        if (agentMode && snap.errorCategory === "session") void renewDiscordSession(true);
+      },
     });
   }
   void presence.start();
@@ -1089,6 +1095,7 @@ async function enter() {
   sound.startSound(!!save.muted);
   const discord = discordEnabled() && discordSession;
   const agent = discord && discord.payload?.kind === "agent";
+  agentMode = Boolean(agent);
   if (discord) {
     if (credentialExpired(discord.payload)) throw new AuthClientError("credential_expired");
     myPass = {
@@ -1133,8 +1140,11 @@ async function enter() {
   refreshFootballUI();
   consumeDestination();
   updatePoiHud();
-  void music.prepare().catch(() => {});
-  if (worldClient.enabled) worldClient.start();
+  worldClient.disabled = agentMode || config.WORLD?.ENABLED !== true;
+  if (!agentMode) {
+    void music.prepare().catch(() => {});
+    if (worldClient.enabled) worldClient.start();
+  }
   if (deployment.isTest) {
     const problems = testProfileConfigProblems(config);
     if (problems.length) toast(`Test profile needs attention: ${problems.join(" ")}`, true, 12000);
@@ -1161,12 +1171,14 @@ async function enter() {
         sound.play("join");
       }
       net.send(net.state, player.packet(avatar.emote), id);
-      if (ball.seq) net.send(net.ball, ball.packet(), id);
-      music.sendSnapshotTo(id);
-      if (puzzle.rev > 0 || puzzle.open) net.send(net.cave, puzzle.message(), id);
-      if (Object.keys(save.races).length) net.send(net.race, { k: "bests", times: save.races }, id);
-      if (p.kind !== "agent") voice.greet(id, net);
-      if (football.view().rev > 0) net.send(net.score, football.snapshot(), id);
+      if (!agentMode) {
+        if (ball.seq) net.send(net.ball, ball.packet(), id);
+        music.sendSnapshotTo(id);
+        if (puzzle.rev > 0 || puzzle.open) net.send(net.cave, puzzle.message(), id);
+        if (Object.keys(save.races).length) net.send(net.race, { k: "bests", times: save.races }, id);
+        if (football.view().rev > 0) net.send(net.score, football.snapshot(), id);
+      }
+      if (!agentMode && p.kind !== "agent") voice.greet(id, net);
       refreshPeople();
     },
     leave(id, p, removed, reason) {
@@ -1179,6 +1191,7 @@ async function enter() {
       else {
         let ending;
         if (reason === "expired") ending = "left town (access expired)";
+        else if (reason === "replaced") ending = "left town (replaced)";
         else if (reason) ending = "left town (access ended)";
         else ending = removed ? (discordEnabled() ? "left town (access ended)" : "had their pass cancelled") : "left town";
         line(null, `${peerName(p)} ${ending}`);
@@ -1216,15 +1229,16 @@ async function enter() {
       sound.play("say");
     },
     ball: (id, d) => {
+      if (agentMode) return;
       const before = { x: ball.p.x, y: ball.p.y, z: ball.p.z };
       ball.receive(d);
       checkFootballGoal(before);
     },
     shop: (id, d) => {
-      if (others.has(id)) music.receive(d, id);
+      if (!agentMode && others.has(id)) music.receive(d, id);
     },
     score: (id, d) => {
-      if (!others.has(id)) return;
+      if (agentMode || !others.has(id)) return;
       const result = football.receive(d, id);
       if (result.accepted) applyFootballResult(result, false);
     },
@@ -1258,10 +1272,12 @@ async function enter() {
     },
   }, discord ? { mode: "discord", discord: discordNet } : undefined);
   if (agent) {
+    const startSettings = save.agent ?? {};
     agentController = createAgentController({
       name: discord.resident.displayName,
       agentId: discord.agentId,
-      patrolEnabled: true,
+      capabilities: discordSession?.capabilities ?? [],
+      patrolEnabled: startSettings.patrol !== false,
       ops: {
         player,
         physics: world.physics,
@@ -1288,6 +1304,7 @@ async function enter() {
         },
       },
     });
+    if (startSettings.paused === true) agentController.setPaused(true);
     window.rivetAgent = {
       execute: (input) => agentController?.execute(input) ?? { ok: false, error: "not_connected" },
       status: () => agentController?.status() ?? null,
@@ -2198,6 +2215,7 @@ function takeHeart() {
 
 const heartsAnnounced = new Set();
 function receiveCave(id, d) {
+  if (agentMode) return;
   const o = others.get(id);
   if (!o) return;
   if (!featureEnabled(config, "CAVERN") || !d || !allowed(o, "cave", 4, 8)) return;
@@ -2231,6 +2249,7 @@ const STAND_STILL = Object.freeze({ x: 0, y: 0, run: false, jump: false });
 let countShown = 0;
 
 function startRace(course, tell = true) {
+  if (agentMode) return;
   if (!race.begin(course.id, performance.now())) return;
   countShown = 0;
   net?.broadcast(net.race, { k: "go", course: course.id, joined: !tell });
@@ -2264,6 +2283,7 @@ function finishRace() {
 }
 
 function receiveRace(id, d) {
+  if (agentMode) return;
   const o = others.get(id);
   if (!o || !d || typeof d !== "object" || !featureEnabled(config, "RACES") || !allowed(o, "race", 0.5, 4)) return;
   if (d.k === "bests") {
@@ -2575,6 +2595,7 @@ function hideRivet(r) {
   r.group.visible = false;
 }
 function checkRivets() {
+  if (agentMode) return;
   for (const r of world.rivets) {
     if (r.taken || Math.hypot(r.x - player.pos.x, r.z - player.pos.z) > 1.1 || Math.abs(r.y + 0.6 - player.pos.y) > 1.7) continue;
     hideRivet(r);
@@ -2708,15 +2729,15 @@ function tick(dt) {
       sound.play("jump");
       input.jumpQueued = 0;
     }
-    if (ball.touch(player)) sound.play("kick");
-    checkRivets();
+    if (!agentMode && ball.touch(player)) sound.play("kick");
+    if (!agentMode) checkRivets();
     avatar.root.position.set(player.pos.x, player.pos.y, player.pos.z);
     avatar.root.rotation.y = player.yaw;
     avatar.animate(dt, player.speed, !player.grounded);
-    tickRace();
+    if (!agentMode) tickRace();
     player.placeCamera(camera, dt);
     camera.getWorldDirection(listenForward);
-    music.tick({
+    if (!agentMode) music.tick({
       listener: {
         position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
         forward: { x: listenForward.x, y: listenForward.y, z: listenForward.z },
@@ -2743,8 +2764,10 @@ function tick(dt) {
   priorBall.x = ball.p.x;
   priorBall.y = ball.p.y;
   priorBall.z = ball.p.z;
-  ball.update(dt);
-  checkFootballGoal(priorBall);
+  if (!agentMode) {
+    ball.update(dt);
+    checkFootballGoal(priorBall);
+  }
   updateOthers(dt);
   if (inTown) tickVoice();
   const below = isBelow();
