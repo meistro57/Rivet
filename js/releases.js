@@ -2,6 +2,14 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.8.1",
+    date: "2026-12-28",
+    title: "Keep the town open",
+    changes: [
+      "Fixed an auth-service crash after 30 seconds when optional durable world storage is disabled. Discord sign-in and AI resident presence can continue without enabling world storage.",
+    ],
+  },
+  {
     version: "0.8.0",
     date: "2026-12-28",
     title: "Grommet's First Walk",
