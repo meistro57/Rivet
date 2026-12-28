@@ -893,6 +893,7 @@ export function describeAuthError(code) {
       invalid_idempotency_key: "The report attempt was invalid. Preview it again.",
       world_disabled: "Durable town memory is disabled on this deployment.",
       live_world_mutations_disabled: "Construction and surprise scenarios are disabled on the live profile.",
+      live_mining_disabled: "Mining is disabled on the live profile until the owner commissions it.",
       rate_limited_world: "Too many world actions right now. Wait a moment.",
       cell_occupied: "That plot cell is already occupied.",
       plot_full: "The test plot has reached its object limit.",

@@ -26,14 +26,20 @@ const hash = (x, y = 0) => {
 };
 
 export class CavernView {
-  constructor(scene, physics) {
+  /**
+   * `shapes`, `lamps` and `decorate(kit)` add an optional branch, baked into the
+   * same mesh. kit = { add, box, solid }, in local space.
+   */
+  constructor(scene, physics, { shapes = CAVERN_SHAPES, lamps = [], decorate = null } = {}) {
+    this.shapes = shapes;
+    this.lampSpots = [...LAMPS, ...lamps];
     this.group = new T.Group();
     this.group.position.set(CAVERN_ORIGIN.x, CAVERN_ORIGIN.y, CAVERN_ORIGIN.z);
     this.group.visible = false;
     scene.add(this.group);
     this.physics = physics;
     this.parts = [];
-    this.lamps = LAMPS.map(([x, z, h, color, power]) => ({ x, y: cavernFloor(x, z) + h, z, color: new T.Color(color), power }));
+    this.lamps = this.lampSpots.map(([x, z, h, color, power]) => ({ x, y: cavernFloor(x, z) + h, z, color: new T.Color(color), power }));
     this.gateLift = 0;
     this.day = null;
 
@@ -43,6 +49,11 @@ export class CavernView {
     this.#growths();
     this.#lampPosts();
     this.#vault();
+    decorate?.({
+      add: (geometry, color, glow) => this.#add(geometry, color, glow),
+      box: (...args) => this.#box(...args),
+      solid: (...args) => this.#solid(...args),
+    });
     const mat = new T.MeshBasicMaterial({ vertexColors: true });
     this.group.add(new T.Mesh(T.mergeGeometries(this.parts), mat));
     this.parts.forEach((g) => g.dispose());
@@ -106,15 +117,18 @@ export class CavernView {
     const bump = (x, z) => 0.4 * Math.sin(x * 1.1 + z * 0.4) * Math.sin(z * 0.9 - x * 0.3) + 0.3 * hash(Math.round(x * 9), Math.round(z * 9));
     const at = (x, z) => {
       const y = cavernFloor(x, z);
-      const h = cavernHeadroom(x, z);
+      const h = cavernHeadroom(x, z, this.shapes);
       return [y, y + h + bump(x, z) * Math.min(0.9, h / 4)];
     };
-    for (let i = Math.floor(-36 / CELL); i < 40 / CELL; i++)
-      for (let j = Math.floor(-62 / CELL); j < 8 / CELL; j++) {
+    const reach = (axis, base) => Math.max(base, ...this.shapes.map((s) => (s[axis] ?? Math.max(s[`${axis}0`], s[`${axis}1`])) + s.r + 1));
+    const xEnd = reach("x", 40);
+    const zEnd = reach("z", 8);
+    for (let i = Math.floor(-36 / CELL); i < xEnd / CELL; i++)
+      for (let j = Math.floor(-62 / CELL); j < zEnd / CELL; j++) {
         const x0 = i * CELL;
         const z0 = j * CELL;
         const c = [[x0, z0], [x0, z0 + CELL], [x0 + CELL, z0 + CELL], [x0 + CELL, z0]];
-        if (!c.some(([x, z]) => cavernDistance(x, z) < 0)) continue;
+        if (!c.some(([x, z]) => cavernDistance(x, z, this.shapes) < 0)) continue;
         const h = c.map(([x, z]) => at(x, z));
         for (const t of [[0, 1, 2], [0, 2, 3]]) {
           for (const k of t) floor.push(c[k][0], h[k][0], c[k][1]);
@@ -179,12 +193,12 @@ export class CavernView {
       const r = s.r * Math.sqrt(hash(i, 2)) * 0.96;
       const x = s.x + Math.cos(a) * r;
       const z = s.z + Math.sin(a) * r;
-      const head = cavernHeadroom(x, z);
+      const head = cavernHeadroom(x, z, this.shapes);
       if (head < 2.6 || Math.hypot(x - LADDER.x, z - LADDER.z) < 2.6) continue;
       const len = 0.5 + hash(i, 3) * Math.min(1.7, head * 0.24);
       const top = cavernFloor(x, z) + head + 0.25;
       this.#add(new T.ConeGeometry(0.1 + len * 0.16, len, 6).rotateX(Math.PI).rotateY(i).translate(x, top - len / 2, z), "#8b8792");
-      if (i % 3 === 0 && cavernDistance(x, z) > -2.2 && Math.abs(x) > 3) {
+      if (i % 3 === 0 && cavernDistance(x, z, this.shapes) > -2.2 && Math.abs(x) > 3) {
         const h = 0.4 + hash(i, 4) * 0.9;
         this.#add(new T.ConeGeometry(0.16 + h * 0.2, h, 6).rotateY(i).translate(x, cavernFloor(x, z) + h / 2 - 0.05, z), "#8f8576");
       }
@@ -206,7 +220,7 @@ export class CavernView {
   }
 
   #lampPosts() {
-    for (const [x, z, h, color] of LAMPS) {
+    for (const [x, z, h, color] of this.lampSpots) {
       if (h < 2) continue;
       const y = cavernFloor(x, z);
       this.#box(x, y, z, 0.09, h + 0.1, 0.09, "#4a3b2c");
@@ -413,7 +427,7 @@ export class CavernView {
   }
 
   /** The minimap while you're underground: rooms, chalk, gate and people. */
-  drawMap(g, { size, player, others, open }) {
+  drawMap(g, { size, player, others, open, marks = [] }) {
     const k = 3;
     const me = toLocal(player.pos);
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -425,7 +439,7 @@ export class CavernView {
     g.translate(-me.x, -me.z);
     g.fillStyle = g.strokeStyle = "#75695a";
     g.lineCap = "round";
-    for (const s of CAVERN_SHAPES) {
+    for (const s of this.shapes) {
       g.beginPath();
       if (s.x0 === undefined) {
         g.arc(s.x, s.z, s.r, 0, 7);
@@ -447,6 +461,7 @@ export class CavernView {
     for (const c of CHIMES) dot(c.x, c.z, 1.5, c.color);
     for (const m of MURALS) dot(m.x, m.z, 1.3, "#f3eedd");
     dot(LADDER.x, LADDER.z, 1.5, "#cfe6ff");
+    for (const m of marks) dot(m.x, m.z, m.r, m.color);
     if (!open) {
       g.fillStyle = "#d08a4a";
       g.fillRect(-2.4, GATE_Z - 0.5, 4.8, 1);

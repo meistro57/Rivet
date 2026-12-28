@@ -542,6 +542,7 @@ test("agents cannot call human-only Hive, Works, world or detailed presence rout
       ["/world/construction/remove", "construction-remove"],
       ["/world/construction/undo", "construction-undo"],
       ["/world/scenario/interact", "scenario-interact"],
+      ["/world/mine/act", "mine-act"],
     ];
     for (const [path, action] of routes) {
       const res = await ctx.postJson(path, {

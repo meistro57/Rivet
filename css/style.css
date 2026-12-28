@@ -349,3 +349,16 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 @media (max-width: 760px) { #race { top: calc(var(--safe-t) + 142px); left: var(--safe-l); transform: none; } #voice { top: calc(var(--safe-t) + 200px); } }
 @media (min-height: 461px) { .is-touch #emotes { right: calc(var(--safe-r) + 106px); bottom: calc(var(--safe-b) + 160px); } }
 @media (prefers-reduced-motion: reduce) { #fade { transition: none !important; } }
+
+/* ---------- v0.8.0: the Diggings ---------- */
+#mine-bag { position: absolute; left: 50%; top: var(--safe-t); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; min-height: 44px; background: #10231ff2; color: var(--cream); border: 2px solid var(--brass); border-radius: 8px; padding: 6px 14px; font: 500 19px/1.1 "Barlow Condensed", system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; touch-action: manipulation; z-index: 3; }
+#fuse { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); display: grid; justify-items: center; gap: 2px; background: #10231fe6; color: var(--cream); border: 3px solid var(--signal); border-radius: 12px; padding: 10px 22px 12px; text-align: center; pointer-events: none !important; z-index: 3; }
+#fuse strong { font-size: 16px; white-space: nowrap; }
+#fuse b { font: 700 68px/1 "Barlow Condensed", system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--brass); }
+#fuse span { font: 500 20px/1.2 "Barlow Condensed", system-ui, sans-serif; white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mine-bag { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.mine-bag li { display: flex; align-items: center; gap: 7px; }
+.mine-bag i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #0005; }
+.btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+@media (max-width: 760px) { #mine-bag { top: calc(var(--safe-t) + 228px); left: auto; right: var(--safe-r); transform: none; } #fuse { top: 37%; } }

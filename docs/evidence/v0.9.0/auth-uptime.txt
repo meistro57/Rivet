@@ -1,0 +1,6 @@
+Local ephemeral test service (DEPLOYMENT_PROFILE=test, WORLD_STATE_ENABLED=false,
+AGENTS_ENABLED=true) with the real 30-second maintenance timer:
+tick 1: +32.0s ready=200
+tick 2: +64.0s ready=200
+tick 3: +96.0s ready=200
+login_after_maintenance=true

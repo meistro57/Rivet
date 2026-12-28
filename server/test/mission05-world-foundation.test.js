@@ -69,15 +69,19 @@ test("periodic auth cleanup survives disabled world storage and prunes enabled w
         .map((component) => t.mock.method(component, "cleanup"));
       const prune = t.mock.method(ctx.service.world, "prune");
 
-      // Running twice covers subsequent ticks, not just successful startup.
-      assert.doesNotThrow(runCleanup);
-      assert.doesNotThrow(runCleanup);
-      for (const cleanup of cleanupSpies) assert.equal(cleanup.mock.callCount(), 2);
-      assert.equal(prune.mock.callCount(), enabled ? 2 : 0);
+      // Run well beyond two maintenance cycles; startup and subsequent ticks both stay alive.
+      for (let tick = 0; tick < 4; tick += 1) {
+        assert.doesNotThrow(runCleanup);
+        assert.equal((await ctx.authFetch("/ready")).status, 200);
+      }
+      for (const cleanup of cleanupSpies) assert.equal(cleanup.mock.callCount(), 4);
+      assert.equal(prune.mock.callCount(), enabled ? 4 : 0);
       if (!enabled) {
         assert.throws(() => ctx.service.world.prune(), { code: "world_disabled" });
       }
-      assert.equal((await ctx.authFetch("/ready")).status, 200);
+      const key = makeClientKey();
+      const login = await completeLogin(ctx, key, { code: "allowed-code" });
+      assert.ok(login.data.credential, "Discord sign-in still works after maintenance cycles");
     } finally {
       await ctx.close();
     }

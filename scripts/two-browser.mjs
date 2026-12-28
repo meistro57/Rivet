@@ -78,7 +78,7 @@ relay.on("connection", (socket) => {
 let clockOffset = 0;
 const dir = mkdtempSync(join(tmpdir(), "rivet-e2e-"));
 const ctx = await createTestContext(
-  { ALLOWED_RETURN_URLS: `${ORIGIN}/`, DEPLOYMENT_PROFILE: "test", WORLD_STATE_ENABLED: "true", WORLD_STATE_FILE: join(dir, "world.json"), AGENTS_ENABLED: "true", AGENTS_FILE: join(dir, "agents.json"), RATE_LIMIT_MAX: "1000" },
+  { ALLOWED_RETURN_URLS: `${ORIGIN}/`, DEPLOYMENT_PROFILE: "test", WORLD_STATE_ENABLED: "true", WORLD_STATE_FILE: join(dir, "world.json"), WORLD_MINING_ENABLED: "true", WORLD_MINING_STRIKE_COOLDOWN_MS: "500", AGENTS_ENABLED: "true", AGENTS_FILE: join(dir, "agents.json"), RATE_LIMIT_MAX: "1000" },
   { clock: () => Date.now() + clockOffset },
 );
 
@@ -127,12 +127,13 @@ async function agentLogin() {
 }
 const testConfig = `export default ${JSON.stringify({
   ENVIRONMENT: "test", TOWN_NAME: "Rivet E2E", FOUNDER: "", APP_ID: "rivet-e2e", MAX_GENERATIONS: 6, INVITE_DAYS: 14, MAX_PLAYERS: 16, TURN_SERVERS: [],
-  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
+  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
   DISCORD_AUTH: { ENABLED: true, AUTH_BASE_URL: ctx.authServer.url, ISSUER: ctx.config.issuer, AUDIENCE: ctx.config.audience, ISSUER_KEY_ID: ctx.config.signingKeyId, ISSUER_PUBLIC_KEY: issuerKey, RETURN_URL: `${ORIGIN}/` },
 })};`;
 const hook = `
 window.E2E = { player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
-  get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace };`;
+  get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace, nearbyPrompt, calmEffects,
+  get mineView() { return mineView; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
 const errors = [];
 async function open(name, saved, { phone = false, clock = false } = {}) {
@@ -194,7 +195,7 @@ const packetsSent = (p, ms = 2000) => p.page.evaluate(async (ms) => {
   return (await count()) - before;
 }, ms);
 
-let a, b, sleeper, agentBrowser;
+let a, b, sleeper, agentBrowser, mineGrommet;
 try {
   // ---------- Together in town ----------
   [a, b] = [await open("Alice", await login("allowed-code")), await open("Bob", await login("bob-code"), { phone: true })];
@@ -264,6 +265,125 @@ try {
   check("The town record opens and shows the completed scenario", await until(async () => (await a.page.innerText("#kiosk")).includes("Residents have mapped the hidden cavern"), 5000));
   await shot(a, "town-record");
   await a.page.keyboard.press("Escape");
+
+  // ---------- The Diggings ----------
+  const mine = () => ctx.service.world.store.snapshot().mine;
+  const spots49 = await a.page.evaluate(() => E2E.mineSpots);
+  const goVein = async (p, id) => { const v = spots49.VEINS.find((x) => x.id === id); await under(p, v.drop.x, v.drop.z, Math.atan2(v.x - v.drop.x, v.z - v.drop.z)); };
+  const prompt = (p) => p.page.evaluate(() => E2E.nearbyPrompt());
+  const bag = (p) => p.page.evaluate(() => E2E.worldState.mine.you);
+  const cost = async (p) => { await sleep(900); return p.page.evaluate(() => { const { calls, triangles } = E2E.renderer.info.render; return { calls, triangles }; }); };
+  await under(a, 0, -14, Math.PI);
+  const hall = await cost(a);
+  await under(a, -2, -2.2, Math.PI / 2 - 0.12);
+  await cost(a);
+  await a.page.evaluate(() => document.getElementById("toasts").replaceChildren());
+  await shot(a, "mine-entrance-desktop");
+  await under(a, 14.5, 2.5, Math.PI / 2 - 0.2);
+  const dig = await cost(a);
+  await shot(a, "mine-diggings-desktop");
+  check("Looking across the Diggings costs no more than twice the crystal hall", dig.calls <= hall.calls * 2 && dig.triangles <= hall.triangles * 2, `hall ${hall.calls} draws, ${hall.triangles} triangles; Diggings ${dig.calls} draws, ${dig.triangles} triangles`);
+
+  // Grommet stays connected and patrols the town while the two humans mine.
+  mineGrommet = await open("Grommet", await agentLogin());
+  const grommetJoined = await until(async () => {
+    const seen = await a.page.evaluate(() => [...E2E.others.values()].some((o) => o.kind === "agent" && o.name === "Grommet [AI]"));
+    const self = await mineGrommet.page.evaluate(() => window.rivetAgent?.status());
+    return seen && self?.label === "Grommet [AI]";
+  }, 60_000);
+  check("Grommet [AI] is connected and visible before the cooperative mining run", grommetJoined);
+  await mineGrommet.page.evaluate(() => {
+    window.rivetAgent.setPatrol(true);
+    const start = { x: E2E.player.pos.x, z: E2E.player.pos.z };
+    window.__roam = { max: 0, samples: 0 };
+    window.__roamTimer = setInterval(() => {
+      const p = E2E.player.pos;
+      window.__roam.max = Math.max(window.__roam.max, Math.hypot(p.x - start.x, p.z - start.z));
+      window.__roam.samples += 1;
+    }, 100);
+  });
+  await goVein(a, "coal-1");
+  await goVein(b, "coal-1");
+  await sleep(700);
+  check("Both players are offered the same vein, and the bag button shows", /coal vein \(0\/3\)/.test(await prompt(a)) && (await a.page.isVisible("#mine-bag")) && (await b.page.isVisible("#mine-bag")), await prompt(a));
+  await a.page.keyboard.press("e");
+  const swung = await until(() => b.page.evaluate(() => [...E2E.others.values()].find((o) => o.kind !== "agent")?.avatar.pick?.visible === true), 3000);
+  check("The other player sees the pickaxe swing", swung);
+  await until(async () => (await bag(a)).seq === 1);
+  check("The crack shows up for the other player too", await until(async () => /1\/3/.test(await prompt(b)), 9000), await prompt(b));
+  await shot(a, "mine-vein-desktop");
+  await b.page.click("#prompt");
+  await until(async () => (await bag(b)).seq === 1);
+  await until(async () => /2\/3/.test(await prompt(a)), 9000);
+  await sleep(700); // let Alice's 500 ms swing cooldown elapse before the last swing
+  await a.page.keyboard.press("e");
+  check("Breaking it together leaves each of them their own pile", await until(async () => (await bag(a)).drops.length === 1 && (await bag(b)).drops.length === 1, 9000), JSON.stringify([(await bag(a)).drops[0]?.amount, (await bag(b)).drops[0]?.amount]));
+  await until(async () => /pick up/.test(await prompt(b)), 4000);
+  await shot(b, "mine-loot-phone");
+  await b.page.click("#prompt");
+  await a.page.keyboard.press("e");
+  check("Each picks up their own", await until(async () => (await bag(a)).bag.coal === 3 && (await bag(b)).bag.coal === 2));
+  check("A pressed-again pick-up finds nothing more", !/pick up/.test(await prompt(a)) && Object.values(mine().miners).reduce((n, m) => n + m.bag.coal, 0) === 5);
+
+  // Stock Alice up, so the run doesn't take all day, then trade at the stall.
+  ctx.service.world.store.update((d) => { for (const m of Object.values(d.mine.miners)) if (m.bag.coal === 3) Object.assign(m.bag, { copper: 9, iron: 5 }); });
+  await a.page.evaluate(() => E2E.worldClient.refreshState());
+  await under(a, 22.2, 5.6, 0.7);
+  await until(async () => /supply stall/.test(await prompt(a)), 4000);
+  await a.page.keyboard.press("e");
+  await a.page.getByRole("button", { name: "Trade 4 copper + 2 iron" }).click();
+  check("The stall trades ore for one stick of dynamite", await until(async () => (await bag(a)).tokens === 1 && (await bag(a)).bag.copper === 5), await a.page.innerText("#mine-bag"));
+  await shot(a, "mine-stall-desktop");
+  await a.page.keyboard.press("Escape");
+  await b.page.click("#mine-bag");
+  check("The phone's bag button opens the bag", /Coal\s+2/.test(await b.page.innerText("#kiosk")));
+  await shot(b, "mine-bag-phone");
+  await b.page.getByRole("button", { name: "Close Your bag" }).click();
+
+  const s = spots49.SEALS[0];
+  const yawIn = Math.atan2(s.dx, s.dz);
+  await under(a, s.x - s.dx * 1.6, s.z - s.dz * 1.6, yawIn);
+  await under(b, s.x - s.dx * 7, s.z - s.dz * 7, yawIn);
+  await b.page.evaluate(() => { E2E.save.reducedFlash = true; E2E.maxShake = 0; E2E.flashed = false; setInterval(() => { E2E.maxShake = Math.max(E2E.maxShake, E2E.shake); E2E.flashed ||= E2E.mineView.flash.visible; }, 15); });
+  await a.page.evaluate(() => { E2E.maxShake = 0; E2E.flashed = false; setInterval(() => { E2E.maxShake = Math.max(E2E.maxShake, E2E.shake); E2E.flashed ||= E2E.mineView.flash.visible; }, 15); });
+  await until(async () => /light the dynamite/.test(await prompt(a)), 4000);
+  await a.page.keyboard.press("e");
+  const warned = await until(async () => (await a.page.isVisible("#fuse")) && (await b.page.isVisible("#fuse")), 5000);
+  check("Both get the countdown and the warning ring", warned, await b.page.innerText("#fuse-warning").catch(() => ""));
+  await shot(a, "mine-fuse-desktop");
+  await shot(b, "mine-fuse-phone");
+  const opened = (p) => p.page.evaluate((id) => E2E.mineView.seals.find((x) => x.def.id === id).wall.visible === false, s.id);
+  check("The seal opens for both", await until(async () => (await opened(a)) && (await opened(b)), 12_000));
+  await shot(a, "mine-blast-desktop");
+  await sleep(600);
+  const show = await Promise.all([a, b].map((p) => p.page.evaluate(() => [E2E.maxShake > 0, E2E.flashed])));
+  check("Reduced flashes means no flash and no shake; the other player gets both", JSON.stringify(show) === "[[true,true],[false,false]]", JSON.stringify(show));
+  check("One stick was used", (await bag(a)).tokens === 0 && mine().seals.crosscut.cycle === 2);
+  await until(async () => /pick up 2 gold/.test(await prompt(a)) || !(await under(a, s.x, s.z, yawIn)), 4000);
+  await sleep(400);
+  await use(a);
+  check("What was behind it can be picked up", await until(async () => (await bag(a)).bag.gold === 2, 5000));
+  await goVein(a, "gold-1");
+  check("The rich vein behind it can be mined", await until(async () => /gold vein/.test(await prompt(a)), 4000), await prompt(a));
+  await sleep(600);
+  await shot(a, "mine-gold-desktop");
+  await under(a, 27, 21, 0.1);
+  await sleep(900);
+  await shot(a, "mine-gallery-desktop");
+  check("The crystal puzzle and Heart Rivet are untouched by all this", (await a.page.evaluate(() => E2E.puzzle.open)) && (await hearts()) === 1);
+  const roam = await mineGrommet.page.evaluate(() => {
+    clearInterval(window.__roamTimer);
+    const status = window.rivetAgent?.status?.();
+    return { ...window.__roam, connected: Boolean(status), paused: status?.paused === true, state: status?.state };
+  });
+  const grommetStillHere = await a.page.evaluate(() => [...E2E.others.values()].some((o) => o.kind === "agent" && o.name === "Grommet [AI]"));
+  const grommetPresence = ctx.service.presence.list().some((resident) => resident.kind === "agent" && resident.displayName === "Grommet");
+  check("Grommet remains connected and walking around town while two humans mine cooperatively", grommetStillHere && grommetPresence && roam.connected && !roam.paused && roam.max > 0.5, `walked ${roam.max.toFixed(2)}m over ${roam.samples} samples, state ${roam.state}`);
+  await mineGrommet.page.evaluate(() => { window.rivetAgent?.disconnect?.().catch?.(() => {}); }).catch(() => {});
+  await until(() => a.page.evaluate(() => ![...E2E.others.values()].some((o) => o.kind === "agent")), 15_000);
+  await mineGrommet.browser.close();
+  mineGrommet = null;
+  await b.page.evaluate(() => { E2E.save.reducedFlash = false; });
 
   // ---------- Microphone ----------
   check("Nothing has asked for a microphone so far", (await a.page.evaluate(() => micRequests)) + (await b.page.evaluate(() => micRequests)) === 0);
@@ -443,7 +563,7 @@ try {
   check("The run completed", false, error.stack);
 } finally {
   check("config.js is untouched", configHash() === liveConfigBefore);
-  for (const p of [a, b, sleeper, agentBrowser]) await p?.browser.close();
+  for (const p of [a, b, sleeper, agentBrowser, mineGrommet]) await p?.browser.close();
   await ctx.close();
   relay.close();
   for (const s of relay.clients) s.terminate();

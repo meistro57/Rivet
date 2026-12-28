@@ -23,7 +23,8 @@ schema contract are separate from the storage implementation.
   separate files, envs, audiences, guilds, keys and sites.
 - Schema: `schemaVersion: 1` with `townId`, `deploymentProfile`, timestamps,
   `revision`, `weather`, `profiles`, `journal`, `notices`, `construction`,
-  `scenario`, `audit` and bounded `idempotency`. Future migrations run in order
+  `scenario`, `mine` (veins/seals/bags plus bounded pseudonymous guards) and
+  `audit` with bounded `idempotency`. Future migrations run in order
   and back up the previous file before writing.
 - Backup/restore: operator CLI `backup --out <path>` and
   `restore --from <path> --confirm`, with town/profile validation and an
@@ -55,13 +56,14 @@ route plus per-resident fixed windows. `idempotency` records expire (default
 | --- | --- | --- |
 | `POST /world/state` | `state` | Own profile/journal + shared weather, noticeboard, construction and public scenario view |
 | `POST /world/profile` | `profile-update` | Save own opt-in profile (look, collectible ids, privacy flags) |
-| `POST /world/profile/delete` | `profile-delete` | Delete own profile and own private journal entries |
+| `POST /world/profile/delete` | `profile-delete` | Delete own profile, private journal entries and mining bag; bounded pseudonymous mining guard remains |
 | `POST /world/journal` | `journal-add` | Submit explicit consented private feedback |
 | `POST /world/journal/delete` | `journal-delete` | Delete own journal entry |
 | `POST /world/construction/place` | `construction-place` | Place approved primitive on protected test plot |
 | `POST /world/construction/remove` | `construction-remove` | Remove own object |
 | `POST /world/construction/undo` | `construction-undo` | Undo own last placement/removal |
 | `POST /world/scenario/interact` | `scenario-interact` | Discover the hidden hatch / submit allowlisted cooperative clues |
+| `POST /world/mine/act` | `mine-act` | Cavern mining, off by default; see [`cavern-mining.md`](cavern-mining.md) |
 
 `GET /world` is not exposed; weather/state is fetched through the signed state
 route so private self data cannot leak. When `WORLD_STATE_ENABLED=false`
@@ -85,8 +87,12 @@ inactive state and existing gameplay works unchanged.
 - On enter, if the stored profile has `syncEnabled`, the client merges the
   saved look/collectibles into the local save. Export shows the exact private
   JSON (profile, journal, retention). Delete requires a second confirmation
-  and removes profile + own private journal entries from the durable store;
-  public world objects remain world state (operator rollback handles them).
+  and removes profile + own private journal entries + mining bag from the
+  durable store; public world objects remain world state (operator rollback
+  handles them). Mining keeps only a small hashed enforcement guard (sequence,
+  UTC day/strike count, cooldown, last activity, expiry) for 30 days, capped at
+  5,000 entries, with no raw resident id, name, bag, loot, tokens or receipts;
+  see [`cavern-mining.md`](cavern-mining.md).
 - `GET /world/state` returns only the caller's own profile/journal; no public
   profile/leaderboard endpoint exists yet. Two residents cannot read or delete
   each other's records (covered by tests).
@@ -145,6 +151,9 @@ inactive state and existing gameplay works unchanged.
   `world-admin.js plot rollback --revision <n> --confirm`.
 - **Live destructive mutations are refused** (`WORLD_ALLOW_LIVE_MUTATIONS=false`
   by default; `live_world_mutations_disabled`). Use the isolated test profile.
+  Mining has its own separate `WORLD_ALLOW_LIVE_MINING` gate, also off by
+  default, which does not enable construction or scenarios; see
+  [`cavern-mining.md`](cavern-mining.md).
 
 ## Hidden-cavern surprise scenario (issue #30 first cartridge)
 

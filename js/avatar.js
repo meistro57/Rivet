@@ -8,6 +8,7 @@ export const SKINS = ["#f3cfb0", "#dba67c", "#b57a4f", "#8a5636", "#5c3822"];
 export const HATS = ["Cap", "Beanie", "Hard hat", "Bare", "Miner's lamp"];
 export const LAMP_HAT = 4; // earned in the Hidden Cavern
 export const EMOTES = ["Wave", "Dance", "Sit", "Cheer"];
+export const SWING = 5; // a pickaxe swing: sent like an emote, but not on the menu
 
 export const cleanLook = (l) => ({
   coat: Math.min(COATS.length - 1, Math.max(0, Number(l?.coat) | 0)),
@@ -59,6 +60,23 @@ function coloredPart(list, geometry, matrix, color) {
   for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
   g.setAttribute("color", new T.BufferAttribute(colors, 3));
   list.push(g);
+}
+
+let pickGeometry = null;
+/** One shared pickaxe, held at the end of an arm. */
+function pickaxe() {
+  if (!pickGeometry) {
+    const parts = [];
+    coloredPart(parts, new T.CylinderGeometry(0.022, 0.028, 0.8, 6), placement(0, 0, 0), new T.Color("#8a5a34"));
+    coloredPart(parts, new T.BoxGeometry(0.07, 0.07, 0.3), placement(0, 0.38, 0), new T.Color("#9aa5ac"));
+    for (const s of [-1, 1]) coloredPart(parts, new T.ConeGeometry(0.04, 0.2, 5).rotateX((s * Math.PI) / 2), placement(0, 0.38, s * 0.24), new T.Color("#c3ccd1"));
+    pickGeometry = T.mergeGeometries(parts, false);
+    parts.forEach((g) => g.dispose());
+  }
+  const mesh = new T.Mesh(pickGeometry, avatarMat);
+  mesh.position.set(0, -0.54, 0.26);
+  mesh.rotation.x = Math.PI / 2;
+  return mesh;
 }
 
 export class Avatar {
@@ -198,6 +216,10 @@ export class Avatar {
   play(emote) {
     this.emote = emote;
     this.emoteTime = 0;
+    if (emote === SWING && this.pick?.parent !== this.arms[1]) {
+      this.pick ??= pickaxe();
+      this.arms[1].add(this.pick);
+    }
   }
 
   animate(dt, speed, airborne) {
@@ -241,6 +263,15 @@ export class Avatar {
         legs = [-1.5, -1.5];
         arms = [-0.55, -0.55];
         drop = -0.56;
+      } else if (this.emote === SWING) {
+        // Up slowly, down fast.
+        const up = Math.min(1, t / 0.42);
+        const down = Math.min(1, Math.max(0, (t - 0.42) / 0.16));
+        const reach = -2.7 * up + 2 * down;
+        arms = [reach, reach];
+        spread = 0.02;
+        lean = 0.28 * down;
+        if (t > 0.95) this.emote = 0;
       } else {
         arms = [0, 0];
         spread = 2.8 + beat * 0.15;
@@ -250,6 +281,7 @@ export class Avatar {
       }
     } else if (this.emote && speed >= 0.5) this.emote = 0;
 
+    if (this.pick) this.pick.visible = this.emote === SWING;
     const to = (o, k, v) => (o[k] += (v - o[k]) * ease);
     to(this.arms[0].rotation, "x", arms[0]);
     to(this.arms[1].rotation, "x", arms[1]);

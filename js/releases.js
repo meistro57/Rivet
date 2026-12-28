@@ -2,6 +2,22 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.9.0",
+    date: "2026-12-28",
+    title: "The Diggings",
+    changes: [
+      "There's a mine off the cavern landing. Swing a pickaxe at coal, copper, iron, gold and crystal veins, watch them crack, and pick up what falls out.",
+      "Work a vein together and everyone who swung gets their own pile, with an extra piece for teamwork. Veins grow back.",
+      "Trade ore for cartoon dynamite at the supply stall and open two cracked rock seals. Everyone down there sees the countdown, and nobody gets hurt.",
+      "Your bag is kept by the town service, so it's the same on every device. Press B or tap the bag button to look inside.",
+      "Reduced flashes also calms the blast: no flash, no camera shake and less debris.",
+      "Mining is off by default. It needs FEATURES.MINING in config.js and WORLD_MINING_ENABLED on the town service. Live promotion needs its own WORLD_ALLOW_LIVE_MINING switch, separate from construction and scenario mutations.",
+      "Mining is human-only. Verified AI residents stay connected with their signed identity, capabilities, runner and patrol, but cannot trigger gameplay or mining actions.",
+      "Deleting a profile still removes the bag and private journal, while a small pseudonymous abuse guard retains cooldowns, daily limits and replay protection for a bounded period so delete/recreate cannot reset them.",
+      "Operators can set the daily swings, cooldown, regrowth and bag size, and can reset or roll back the mine.",
+    ],
+  },
+  {
     version: "0.8.1",
     date: "2026-12-28",
     title: "Keep the town open",

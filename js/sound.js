@@ -138,6 +138,20 @@ const SOUNDS = {
   tick: (t) => tone(440, t, 0.14, "square", 0.08),
   go: (t) => tone(880, t, 0.5, "square", 0.1),
   check: (t) => [660, 990].forEach((f, i) => tone(f, t + i * 0.06, 0.18, "triangle", 0.22)),
+  pick: (t) => {
+    tone(1450 + Math.random() * 250, t, 0.09, "square", 0.05, 0.7);
+    tone(240, t, 0.1, "triangle", 0.22, 0.5);
+  },
+  crumble: (t) => [0, 0.06, 0.11, 0.19].forEach((d, i) => tone(190 - i * 28, t + d, 0.16, "triangle", 0.2, 0.5)),
+  ore: (t) => [988, 1319].forEach((f, i) => tone(f, t + i * 0.06, 0.22, "triangle", 0.18)),
+  fuse: (t) => tone(620, t, 0.06, "square", 0.05, 1.3),
+  // A slide whistle, then a big soft "poomf".
+  boom: (t) => {
+    tone(1400, t, 0.35, "sine", 0.1, 0.25);
+    tone(120, t + 0.32, 0.9, "triangle", 0.4, 0.3);
+    tone(62, t + 0.32, 1.2, "sine", 0.3, 0.5);
+    [0.7, 0.85, 1.05].forEach((d) => tone(150 + Math.random() * 120, t + d, 0.12, "triangle", 0.1, 0.5));
+  },
   thunder: (t) => {
     tone(58, t, 1.5, "sawtooth", 0.22, 0.55);
     tone(41, t + 0.18, 1.8, "sine", 0.18, 0.5);

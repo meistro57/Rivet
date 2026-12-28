@@ -34,6 +34,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Creek, steel truss bridge and distant hills | Collect 28 golden rivets for a golden hard hat |
 | Shared 20-minute day/night cycle | Desktop and mobile controls |
 | The Hidden Cavern: a daily chime puzzle and a vault under the test plot | Three races with shared best times, and push-to-talk voice nearby |
+| The Diggings: cavern mining with ore, a supply stall and rock seals (optional, off by default) | Work a vein together and everyone gets a share |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 | Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
@@ -220,6 +221,23 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### Mission 07 — The Diggings (v0.9.0 / issue #49)
+
+Version 0.9.0 integrates the cooperative Hidden Cavern mine with the v0.8.0
+Grommet's First Walk release and the v0.8.1 auth uptime hotfix. Two humans can
+work shared veins, trade ore for cartoon dynamite, open rock seals and keep
+their bag across devices while a verified Grommet remains connected and walks
+around town. Mining is human-only: agent credentials cannot call
+`/world/mine/act` or read `/world/state`, and peers reject its cave traffic.
+Mining is off by default on both client and service; live commissioning uses a
+separate `WORLD_ALLOW_LIVE_MINING` switch that does not enable unrelated
+construction/scenario mutations. Profile deletion still removes the bag and
+private journal, while a small pseudonymous, bounded, 30-day mining guard keeps
+replay protection, cooldowns and daily limits across delete/recreate,
+reconnects, capacity eviction and rollback. Setup, limits and evidence are in
+[`docs/cavern-mining.md`](docs/cavern-mining.md) and
+[`docs/evidence/v0.9.0`](docs/evidence/v0.9.0).
+
 ### Waypoint navigation and expandable map
 
 The v0.6.0 candidate includes a prominent camera-relative honey-gold waypoint
@@ -267,6 +285,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/shared-playback.js`](js/shared-playback.js) / [`js/environment.js`](js/environment.js) | Metadata-only shop playback state and deployment profile helpers |
 | [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |
 | [`js/world-kiosk.js`](js/world-kiosk.js) / [`js/scenario-client.js`](js/scenario-client.js) | Town Hall, Test Plot and hidden-cavern UI views |
+| [`js/mine-core.js`](js/mine-core.js) / [`js/mine.js`](js/mine.js) / [`js/mine-kiosk.js`](js/mine-kiosk.js) + [`docs/cavern-mining.md`](docs/cavern-mining.md) | The Diggings: layout, drawing, bag and stall. The rules are in `server/src/mine.js` |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/agent-core.js`](js/agent-core.js) / [`js/agent-protocol.js`](js/agent-protocol.js) | Verified AI resident action API, collision-aware pathfinding/patrol and tool manifest |
 | [`js/world.js`](js/world.js) | Town, sky and weather |

@@ -64,9 +64,9 @@ function shapeDistance(s, x, z) {
 }
 
 /** Metres to the cavern outline: negative inside, positive in solid rock. */
-export function cavernDistance(x, z) {
+export function cavernDistance(x, z, shapes = CAVERN_SHAPES) {
   let best = Infinity;
-  for (const s of CAVERN_SHAPES) best = Math.min(best, shapeDistance(s, x, z));
+  for (const s of shapes) best = Math.min(best, shapeDistance(s, x, z));
   return best;
 }
 
@@ -78,9 +78,9 @@ export function cavernFloor(x, z) {
 }
 
 /** Height of the roof above the floor. Falls to zero at the walls, so it closes like a shell. */
-export function cavernHeadroom(x, z) {
+export function cavernHeadroom(x, z, shapes = CAVERN_SHAPES) {
   let best = 0;
-  for (const s of CAVERN_SHAPES) {
+  for (const s of shapes) {
     const depth = -shapeDistance(s, x, z);
     if (depth <= 0) continue;
     const t = 1 - Math.min(1, depth / Math.min(s.r, 3.5));
@@ -100,19 +100,25 @@ export const isUnderground = (y) => y < UNDERGROUND_TOP;
 /**
  * What Physics needs to know about a space below the terrain. `gateOpen` is
  * asked every time, because someone else may solve the puzzle while you wait.
+ * `shapes` and `barriers` let an optional branch (the mine) join on: a barrier
+ * is a wall across a tunnel, { x, z, dx, dz, closed() }, with dx, dz pointing in.
  */
-export function cavernPhysics(gateOpen = () => true) {
+export function cavernPhysics(gateOpen = () => true, { shapes = CAVERN_SHAPES, barriers = [] } = {}) {
   const { x: ox, y: oy, z: oz } = CAVERN_ORIGIN;
   return {
     top: UNDERGROUND_TOP,
     floor: (x, z) => oy + cavernFloor(x - ox, z - oz),
-    roof: (x, z) => oy + cavernFloor(x - ox, z - oz) + cavernHeadroom(x - ox, z - oz),
+    roof: (x, z) => oy + cavernFloor(x - ox, z - oz) + cavernHeadroom(x - ox, z - oz, shapes),
     solid(x, y, z) {
       const lx = x - ox;
       const lz = z - oz;
-      if (cavernDistance(lx, lz) > -0.25) return true;
+      if (cavernDistance(lx, lz, shapes) > -0.25) return true;
       const floor = oy + cavernFloor(lx, lz);
-      if (y < floor + 0.2 || y > floor + cavernHeadroom(lx, lz) - 0.45) return true;
+      if (y < floor + 0.2 || y > floor + cavernHeadroom(lx, lz, shapes) - 0.45) return true;
+      for (const b of barriers) {
+        const inwards = (lx - b.x) * b.dx + (lz - b.z) * b.dz;
+        if (Math.abs(inwards) < 0.5 && Math.hypot(lx - b.x, lz - b.z) < 3 && b.closed()) return true;
+      }
       return !gateOpen() && Math.abs(lz - GATE_Z) < 0.35 && Math.abs(lx) < 3;
     },
     /** Slides a standing cylinder back inside the outline. Returns true if it moved. */
@@ -122,11 +128,11 @@ export function cavernPhysics(gateOpen = () => true) {
       for (let i = 0; i < 6; i++) {
         const lx = p.x - ox;
         const lz = p.z - oz;
-        const d = cavernDistance(lx, lz);
+        const d = cavernDistance(lx, lz, shapes);
         if (d <= limit) break;
         const e = 0.05;
-        const gx = cavernDistance(lx + e, lz) - cavernDistance(lx - e, lz);
-        const gz = cavernDistance(lx, lz + e) - cavernDistance(lx, lz - e);
+        const gx = cavernDistance(lx + e, lz, shapes) - cavernDistance(lx - e, lz, shapes);
+        const gz = cavernDistance(lx, lz + e, shapes) - cavernDistance(lx, lz - e, shapes);
         const g = Math.hypot(gx, gz);
         if (g < 1e-6) break;
         p.x -= (gx / g) * (d - limit);
@@ -137,6 +143,17 @@ export function cavernPhysics(gateOpen = () => true) {
       const lz = p.z - oz;
       if (!gateOpen() && Math.abs(p.x - ox) < 3 && lz < GATE_Z + 0.3 + radius && lz > GATE_Z - 0.4) {
         p.z = oz + GATE_Z + 0.3 + radius;
+        hit = true;
+      }
+      // Barriers work the same way: a wall from outside, a way out from inside.
+      for (const b of barriers) {
+        const dx = p.x - ox - b.x;
+        const dz = p.z - oz - b.z;
+        const inwards = dx * b.dx + dz * b.dz;
+        const hold = -(0.5 + radius);
+        if (inwards <= hold || inwards >= 0.4 || Math.hypot(dx, dz) > 3 || !b.closed()) continue;
+        p.x += (hold - inwards) * b.dx;
+        p.z += (hold - inwards) * b.dz;
         hit = true;
       }
       return hit;

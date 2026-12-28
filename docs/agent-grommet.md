@@ -64,8 +64,11 @@ account or human display name:
   (ball, football, rivets, races, cavern and world-service UI calls).
 - Server-side scope enforcement: agent credentials may use only their own
   session/refresh/revoke and presence heartbeat/disconnect lifecycle. All Hive,
-  Works, durable-world routes and detailed `/presence/list` return
-  `agent_scope_denied` for agents. Human Discord flows are unchanged.
+  Works, durable-world routes (including `/world/state`, `/world/mine/act` and
+  the other `/world/*` actions) and detailed `/presence/list` return
+  `agent_scope_denied` for agents. Mining is human-only; verified agents can
+  remain connected and walk around town while humans mine. Human Discord flows
+  are unchanged.
 - Human credentials are still `kind` absent/`human`, cannot include `agentId` or
   `capabilities`, and cannot self-declare agent kind through presence bodies or
   signed claims (tested in `server/test/v080-agent-auth.test.js`).
@@ -322,8 +325,9 @@ allowlist and limits enforced by `js/agent-core.js`.
   key and carry issuer-signed capabilities. Expired credentials, wrong keys,
   wrong audiences/issuers, stale proofs, spoofed `agentId`/subject claims,
   invalid capabilities, wrong secrets and revoked/paused agents all fail closed
-  (covered by tests). Agents are denied human-only Hive, Works, world and
-  detailed-presence routes.
+  (covered by tests). Agents are denied human-only Hive, Works, world
+  (including mining) and detailed-presence routes. Mining is human-only and AI
+  mining permissions are a future mission.
 - Peer-to-peer cannot prove honest movement: a modified agent/browser can still
   claim position updates or send allowed `state`/granted `say` traffic. The
   scoped action API, signed capability checks, receiver-side filtering of
