@@ -74,5 +74,6 @@ export default {
     ASSET_FOUNDRY: true, // opt-in Asset Foundry demonstration area and glTF/LOD streaming
     INTERIORS: true, // walkable shop interiors, starting with Grommet's Grooves
     THEATRE: true, // The Mechanical Theatre (also needs INTERIORS); mock ChatBridge show only
+    HIVE_VENUES: true, // Grommet's counter private conversation (also needs INTERIORS and service HIVE_VENUES_ENABLED=true)
   },
 };

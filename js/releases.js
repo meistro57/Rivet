@@ -2,6 +2,20 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.18.0",
+    date: "2026-12-29",
+    title: "The Spatial Hive",
+    changes: [
+      "With INTERIORS and HIVE_VENUES switched on, walk to Grommet's counter inside Grommet's Grooves and press E or tap to open a private conversation with Grommet [AI]. A reusable venue registry records the venue, service, AI identity, interaction anchor and permitted operations for future Hive venues.",
+      "The responsive conversation panel shows the verified AI identity, provider and connection status, in-session history, readable errors and Start, Stop, Cancel, Retry and Reconnect controls for desktop and mobile. Messages stay in that panel: nothing is posted to town chat, saved to the browser or broadcast to other residents.",
+      "The town service adds a versioned rivet-hive-venue/1 endpoint with a deterministic local mock provider. It authenticates every call with a resident proof bound to the action, venue, session and payload; isolates each resident's sessions; expires them; and enforces message, history, rate and size limits.",
+      "A future real ChatBridge/Hive adapter is explicit operator configuration only (HIVE_VENUE_PROVIDER=chatbridge, an approved HIVE_VENUE_CHAT_URL, HIVE_VENUE_CHAT_APPROVED=true and conversation-only HIVE_VENUE_CHAT_PERMISSIONS=conversation). No endpoint is invented, no paid call is automatic, redirects and oversized replies are rejected, global provider concurrency is capped, provider tool fields are ignored and credentials never reach the browser.",
+      "Hardening: request ids and sequences are reserved before awaiting the provider with concurrent deduplication, session creation is replay-safe, cancel/end/expiry aborts upstream requests and discards late replies, and resident/agent/session authorization is revalidated before commitments.",
+      "The counter gets a warm world indicator that pulses while a conversation is open and Grommet waves or cheers when his verified resident is nearby. Leaving the venue, closing the panel or leaving town safely ends the session. The counter also appears in Places and the town map as a waypoint.",
+      "Off by default: set FEATURES.HIVE_VENUES (also needs INTERIORS) in a test config.js and HIVE_VENUES_ENABLED=true on a test service. The live config.js is unchanged. Browser/mobile visual playtests and a real approved provider remain future work.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-12-29",
     title: "The Mechanical Theatre",

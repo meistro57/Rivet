@@ -4,6 +4,7 @@
 // readable error descriptions. No Discord tokens or room secrets live here.
 
 import { getPublicKeyAsync, signAsync, verifyAsync } from "../vendor/ed25519.js";
+import { HIVE_VENUE_CONTRACT_VERSION } from "./hive-venues-core.js";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: true });
@@ -98,6 +99,28 @@ export function hiveCatalogMessage(audience, credentialId, issuedAt) {
   return [PROOF_PREFIX, "hive-catalog", audience, credentialId, issuedAt].join("|");
 }
 
+export function hiveVenueMessage(
+  audience,
+  credentialId,
+  issuedAt,
+  action,
+  venueId,
+  sessionId,
+  payloadDigest,
+) {
+  return [
+    PROOF_PREFIX,
+    "hive-venue",
+    audience,
+    credentialId,
+    issuedAt,
+    action,
+    venueId ?? "",
+    sessionId ?? "",
+    payloadDigest,
+  ].join("|");
+}
+
 export function worksSubmitMessage(
   audience,
   credentialId,
@@ -190,6 +213,29 @@ export const signPresenceList = (secret, audience, credentialId, issuedAt) =>
 
 export const signHiveCatalogProof = (secret, audience, credentialId, issuedAt) =>
   signText(secret, hiveCatalogMessage(audience, credentialId, issuedAt));
+
+export const signHiveVenueProof = (
+  secret,
+  audience,
+  credentialId,
+  issuedAt,
+  action,
+  venueId,
+  sessionId,
+  payloadDigest,
+) =>
+  signText(
+    secret,
+    hiveVenueMessage(
+      audience,
+      credentialId,
+      issuedAt,
+      action,
+      venueId,
+      sessionId,
+      payloadDigest,
+    ),
+  );
 
 export const signWorksSubmitProof = (
   secret,
@@ -354,8 +400,13 @@ export function parseAuthHash(hash) {
   return null;
 }
 
-async function requestJson(url, { method = "GET", body, fetchImpl = globalThis.fetch, timeoutMs = 8000, keepalive = false } = {}) {
+async function requestJson(url, { method = "GET", body, fetchImpl = globalThis.fetch, timeoutMs = 8000, keepalive = false, signal = null } = {}) {
   const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
   try {
@@ -371,7 +422,7 @@ async function requestJson(url, { method = "GET", body, fetchImpl = globalThis.f
         ...(keepalive ? { keepalive: true } : {}),
       });
     } catch (error) {
-      throw new AuthClientError("service_offline", undefined, { cause: error });
+      throw new AuthClientError(signal?.aborted ? "request_aborted" : "service_offline", undefined, { cause: error });
     }
     let data = null;
     const text = await response.text().catch(() => "");
@@ -392,6 +443,7 @@ async function requestJson(url, { method = "GET", body, fetchImpl = globalThis.f
     return data;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener?.("abort", onAbort);
   }
 }
 
@@ -753,6 +805,54 @@ export async function fetchHiveCatalog({
     throw new AuthClientError("bad_response");
   }
   return data;
+}
+
+export async function fetchHiveVenue({
+  auth,
+  secret,
+  credential,
+  credentialId,
+  action,
+  venueId,
+  sessionId = "",
+  payload = {},
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 8000,
+  now = Date.now(),
+  signal = null,
+}) {
+  if (typeof credential !== "string" || !credential) throw new AuthClientError("invalid_credential");
+  if (typeof credentialId !== "string" || !credentialId) throw new AuthClientError("invalid_credential");
+  if (typeof action !== "string" || !action) throw new AuthClientError("invalid_action");
+  if (typeof venueId !== "string" || !venueId) throw new AuthClientError("unknown_venue");
+  const issuedAt = Math.trunc(now);
+  const payloadDigest = await worldPayloadDigest(payload ?? {});
+  const signature = await signHiveVenueProof(
+    secret,
+    auth.AUDIENCE,
+    credentialId,
+    issuedAt,
+    action,
+    venueId,
+    sessionId,
+    payloadDigest,
+  );
+  return requestJson(`${authBase(auth)}/hive/venue`, {
+    method: "POST",
+    body: {
+      contract: HIVE_VENUE_CONTRACT_VERSION,
+      credential,
+      issuedAt,
+      signature,
+      action,
+      venueId,
+      sessionId,
+      payload,
+    },
+    fetchImpl,
+    timeoutMs,
+    signal,
+  });
 }
 
 export async function worldRequest({

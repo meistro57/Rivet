@@ -144,6 +144,7 @@ Each browser checks a new peer's pass before exchanging town data with that peer
 | `DISCORD_AUTH` | Disabled | Optional Discord resident gate (see `docs/discord-auth.md`; off by default) |
 | `ENVIRONMENT` | `live` | Set `test` (or `development`) for an isolated Experimental Laboratory deployment; shows a TEST badge |
 | `HIVE_LIBRARY` | Disabled | Optional Grommet's Grooves Hive catalog/media settings (see `docs/grommets-grooves.md`); silent fixtures when off |
+| `FEATURES.HIVE_VENUES` | Disabled | Optional Grommet's counter private conversation (also needs `INTERIORS` and test service `HIVE_VENUES_ENABLED=true`; see `docs/hive-venues.md`); mock-only by default |
 | `WORKS` | Disabled | Optional Rivet Works live GitHub submission setting (see `docs/rivet-works.md`); draft-only when off |
 | `WORLD` | Disabled | Optional Mission 05 durable world memory UI (requires test service `WORLD_STATE_ENABLED`; see `docs/world-state.md`) |
 
@@ -223,6 +224,30 @@ with connect, pause, resume, disconnect and revoke operator controls. Agents
 never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
+
+### The Spatial Hive — venue conversations (v0.18.0, proposed)
+
+Set `FEATURES: { INTERIORS: true, HIVE_VENUES: true }` in a test `config.js`
+and `HIVE_VENUES_ENABLED=true` on a test service to open a private conversation
+with **Grommet [AI]** at the listening counter inside Grommet's Grooves.
+A reusable frozen venue registry registers the venue, service identity,
+interaction anchor, permitted operations and the AI identity. The responsive
+panel shows verified identity and connection status, in-session history and
+Start, Stop, Cancel, Retry and Reconnect controls; messages are never posted to
+town chat, saved in the browser or broadcast to peers. The `rivet-hive-venue/1`
+server endpoint authenticates every call with a resident proof bound to the
+action, venue, session and payload, isolates each resident's sessions, expires
+them and enforces bounded history, message, rate and size limits. The default
+provider is a clearly labelled deterministic local mock; a real
+ChatBridge/Hive adapter is explicit operator configuration only (approved URL,
+explicit `HIVE_VENUE_CHAT_APPROVED=true`, conversation-only permissions, no
+invented endpoint, automatic paid call, redirect following, tools or shell
+access), with replay-safe session creation, reserved/deduplicated concurrent
+requests, aborted and discarded late upstream replies, bounded response bodies
+and a global provider concurrency cap. The counter gets a warm
+world indicator and Grommet waves or cheers when his verified resident is
+nearby; leaving the venue ends the session safely. Off by default; no live
+`config.js` change. See [docs/hive-venues.md](docs/hive-venues.md).
 
 ### The Mechanical Theatre (v0.17.0, proposed)
 
@@ -354,6 +379,8 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/town-map.js`](js/town-map.js) / [`js/town-map-view.js`](js/town-map-view.js) | Compact and expandable town map rendering, zoom/pan/recenter and pin selection |
 | [`js/grommet-kiosk.js`](js/grommet-kiosk.js) / [`js/storefront-music.js`](js/storefront-music.js) / [`js/spatial-audio.js`](js/spatial-audio.js) | Grommet's Grooves UI, shared metadata playback, spatial distance audio |
 | [`js/hive-library.js`](js/hive-library.js) | Authorized Hive catalog client and clearly marked silent fixtures |
+| [`js/hive-venues-core.js`](js/hive-venues-core.js) / [`js/hive-venue-session.js`](js/hive-venue-session.js) / [`js/hive-venue-panel.js`](js/hive-venue-panel.js) / [`js/hive-venue-view.js`](js/hive-venue-view.js) | Spatial Hive venue registry, private session controller, responsive panel and world counter indicator |
+| [`server/src/hive-venues.js`](server/src/hive-venues.js) + [`docs/hive-venues.md`](docs/hive-venues.md) | Versioned `rivet-hive-venue/1` private venue adapter, deterministic mock, optional operator ChatBridge provider and security/limits contract |
 | [`js/works-kiosk.js`](js/works-kiosk.js) / [`js/works-submission.js`](js/works-submission.js) | Rivet Works UI, preview/validation and proof digest helpers |
 | [`js/shared-playback.js`](js/shared-playback.js) / [`js/environment.js`](js/environment.js) | Metadata-only shop playback state and deployment profile helpers |
 | [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |

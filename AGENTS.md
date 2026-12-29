@@ -132,6 +132,7 @@ performance claims about new content.
 | `js/asset-core.js`, `glb.js`, `asset-engine.js`, `foundry-core.js`, `foundry.js`, `asset-panel.js` | Asset Foundry: manifest/budget/LOD rules, self-contained GLB reader, async cache/instancing/chunk streaming, demo layout/venue, diagnostics panel |
 | `js/interior-core.js`, `interior-view.js` | Reusable walkable interiors: room/door/collider/anchor/path/spawn rules plus swinging door, lazy Foundry furniture, warm lights and distance culling |
 | `js/theatre-core.js`, `theatre-adapter.js`, `theatre-view.js`, `theatre-panel.js` | The Mechanical Theatre: theatre room/cast/cues/budgets/audio rules, versioned mock ChatBridge adapter and synchronized show controller, stage/venue view, director panel |
+| `js/hive-venues-core.js`, `hive-venue-session.js`, `hive-venue-panel.js`, `hive-venue-view.js` | Spatial Hive venue registry and contract, in-memory private session state machine, responsive conversation panel, world counter indicator |
 | `assets/foundry/`, `scripts/build-foundry-assets.mjs`, `scripts/validate-assets.mjs` | Original CC0 GLBs and manifest, offline asset builder, manifest/hash/GLB validator |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |
@@ -139,7 +140,7 @@ performance claims about new content.
 | `server/src/crypto.js`, `contract.js`, `store.js`, `presence.js`, `bot.js` | Credentials/keys, proof messages, in-memory sessions, presence registry, Discord bot |
 | `server/src/agents.js` | Operator-provisioned AI agent registry (secret hashes, pause/revoke) |
 | `server/src/world-*.js`, `scenario.js`, `weather.js` | Optional durable world store/service and scenario director |
-| `server/src/works.js`, `hive.js`, `config.js`, `paths.js` | Integrations and fail-closed env parsing |
+| `server/src/works.js`, `hive.js`, `hive-venues.js`, `config.js`, `paths.js` | Integrations, venue-scoped Hive adapter and fail-closed env parsing |
 | `server/test/*.test.js` | Full regression suite (server + DOM-free client modules) |
 | `server/scripts/agent-admin.js`, `world-admin.js`, ... | Operator-only CLIs |
 | `scripts/agent-runner.mjs`, `two-browser.mjs`, `benchmark.mjs`, `build-foundry-assets.mjs`, `validate-assets.mjs` | Headless agent runner, browser/benchmark and Asset Foundry offline tooling |
@@ -171,6 +172,27 @@ performance claims about new content.
   without separate authorization. Future live adapters must use the versioned
   `rivet-theatre-adapter/1` contract; the director panel's mock notice must stay
   visible.
+- **Hive venues:** feature `HIVE_VENUES` (also requires `INTERIORS`); server
+  `HIVE_VENUES_ENABLED` defaults false, with `HIVE_VENUE_PROVIDER=mock` by
+  default. The frozen venue registry in `js/hive-venues-core.js` owns
+  service/agent identities, anchor, operations and the
+  `rivet-hive-venue/1` contract; mirror any proof changes in
+  `server/src/contract.js` and `js/discord-auth.js`. Every interaction is
+  authenticated with the venue proof bound to action/venue/session/payload
+  digest, human-only and resident-isolated. Private history stays in memory in
+  the panel/server session: never broadcast it to town chat, write it to
+  `localStorage`, record it, query private memory, expose credentials, run
+  tools or call an invented/paid endpoint. Start makes zero upstream calls; a
+  real ChatBridge adapter is explicit operator configuration only
+  (`HIVE_VENUE_PROVIDER=chatbridge`, an approved `HIVE_VENUE_CHAT_URL`,
+  `HIVE_VENUE_CHAT_APPROVED=true` and conversation-only
+  `HIVE_VENUE_CHAT_PERMISSIONS=conversation`; fail-closed, bounded reply body,
+  redirects rejected, global provider concurrency capped, ignored tool fields).
+  Request ids/sequences are reserved before provider awaits with concurrent
+  dedupe, session creation is replay-safe, cancellation/expiry/termination
+  aborts upstream calls and discards late replies, and authorization/agent
+  state is revalidated before committing. Leaving the venue/panel must safely
+  end the session. Keep the mock notice visible.
 - **Asset pipeline:** only original or verified redistributable assets belong in
   `assets/`; record rights/hashes in the manifest and run
   `node scripts/validate-assets.mjs`. Runtime asset loading stays same-origin,
@@ -199,9 +221,9 @@ performance claims about new content.
 - **Feature flags:** `featureEnabled(config, name)` is strict opt-in
   (`config.FEATURES?.[name] === true`); missing means off. `config.js` currently
   explicitly enables `CAVERN`, `RACES`, `VOICE` for live. New features should
-  default off and be explicitly enabled (`THEATRE` also requires `INTERIORS`).
+  default off and be explicitly enabled (`THEATRE` and `HIVE_VENUES` also require `INTERIORS`).
   Operator server features
-  (`WORLD_STATE_ENABLED`, `HIVE_LIBRARY_ENABLED`, `GITHUB_WORKS_ENABLED`,
+  (`WORLD_STATE_ENABLED`, `HIVE_LIBRARY_ENABLED`, `HIVE_VENUES_ENABLED`, `GITHUB_WORKS_ENABLED`,
   `AGENTS_ENABLED`) also default false.
 - **Two renderers:** Classic must keep working untouched. `CinematicRenderer.attach()`
   may swap materials and add its particle mesh, and `detach()` must restore every
