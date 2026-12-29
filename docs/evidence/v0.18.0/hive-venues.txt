@@ -1,0 +1,88 @@
+Rivet v0.18.0 - The Spatial Hive (issue #67) evidence
+Recorded 2026-12-29 on the feat/67-spatial-hive branch.
+
+Environment
+- Node >=20.6 ESM test runner, no npm dependencies, no browser/Playwright available.
+- Commands were run from /home/mark/Rivet/server unless noted.
+
+Automated regression
+$ cd server && npm test
+tests 401
+pass 401
+fail 0
+cancelled 0
+skipped 0
+duration_ms ~2867
+(384 baseline tests from v0.17.0 plus 17 new tests in test/v180-hive-venues.test.js.)
+
+Asset validation
+$ node scripts/validate-assets.mjs
+Asset Foundry OK: 8 assets, 3 LODs each, 591.0 KB, 5470 triangles
+
+New test coverage (server/test/v180-hive-venues.test.js)
+1. Venue registry: Grommet [AI] identity, Hive music library service,
+   permitted operations, converse anchor, optional grommet-counter Place and
+   map entrance coincide with the room-local anchor.
+2. Anchor reachability: base room unchanged; HIVE_VENUES adds one converse
+   anchor only through interiorRoomsFor; real Player walks through the shop
+   doorway to the counter; browse/listen anchors still resolve correctly.
+3. Panel DOM: AI RESIDENT badge, Grommet [AI], verified identity label,
+   deterministic mock notice with "no live AI", privacy notice (not posted to
+   town chat/saved/broadcast), message text, Start/Stop/Cancel/Retry/Reconnect/
+   Send buttons and disabled states, submit/cancel handlers, offline held draft.
+4. Client session controller: start, ordered requestId/seq messages, stop,
+   fresh session; cancel aborts in-flight send and clears draft; offline draft
+   hold, retry with same requestId/seq, reconnect history catch-up drops a
+   committed duplicate, expired session retry starts fresh, leaveVenue sends
+   end; no broadcast/say action exists.
+5. World view: 8 meshes, 0 lights, 32 m cull, 46 m unload distance; amber
+   conversation pulse changes color/emissive; culls when far or inactive;
+   reduced-motion stable; low/touch quality hides inner ring/dots; layer and
+   disposal cleanup.
+6. Response validation: rejects wrong contract version, non-[AI] display name,
+   malformed session ids, invalid message roles; error descriptions.
+7. Contract parity: client and server rivet-auth-v1|hive-venue... messages match.
+8. Server auth/gating: disabled by default (503 venues_disabled), wrong
+   contract, bad action, unknown venue, wrong key, stale proof, tampered
+   payload digest, wrong signed action all rejected.
+9. Mock provider: deterministic identical replies for identical text, zero
+   fetch calls, labelled mock, ordered history, idempotent duplicate request,
+   invalid_replay, invalid_sequence, invalid_request_id, invalid_message,
+   injection/control-character cleanup, resume/end/cancel behavior.
+10. Resident isolation and revocation: Bob gets 404 session_not_found for
+    Alice's resume/message/cancel/end and never sees Alice text; separate Bob
+    session; revoked Alice credential gets 401 invalid_session.
+11. Limits: per-minute rate limit (429 with retry-after), 4-message cap
+    (remainingMessages/429 session_full), session expiry (410 session_expired),
+    max 2 active sessions ends the oldest (410 session_ended).
+12. Agent registry: missing grommet -> 503 agent_not_provisioned, paused ->
+    503 agent_paused, revoked -> 403 agent_revoked on message and new start.
+13. Optional ChatBridge provider: start makes zero upstream calls; one POST per
+    explicit user message; request carries contract/venue/agent/message/history
+    only, Authorization header server-side only; response ignores tool/command
+    fields; upstream failure 502 provider_unavailable rolls back so Retry
+    succeeds with same seq; invalid/oversized reply rejected; no credential,
+    resident name or API token in browser response.
+14. Config fail-closed: unknown HIVE_VENUE_PROVIDER, chatbridge without URL,
+    and non-loopback HTTP URL rejected; mock enabled default accepted.
+15. Browser fetch client: signed rivet-auth-v1|hive-venue proof succeeds for
+    start/message, normalized identity/mock; wrong key and stale issuedAt get
+    401 invalid_proof; aborted signal returns request_aborted.
+
+Measurements/limits in this build
+- Message text max 400 chars; reply max 600; history 24; user messages per
+  session 40; default rate 20/min/resident; default session TTL 900 s;
+  default max active sessions 3.
+- World indicator: 8 small meshes, 0 added lights, cull 32 m, unload 46 m.
+- Live config.js untouched; no live deployment, no real provider credentials.
+
+Not measured / still required
+- No real browser/Chromium/Playwright, phone or two-client visual playtest was
+  available; no screenshots, touch frame timings or actual responsive visual
+  inspection. Panel DOM is tested with a minimal fake document and responsive
+  CSS is present.
+- No live ChatBridge/Hive private-chat endpoint exists in the repository or
+  was contacted; only the deterministic mock and a local HTTP mock of the
+  optional operator-provided adapter were exercised.
+- No paid calls, recordings, microphones, tools, shell or private memory access
+  were used.

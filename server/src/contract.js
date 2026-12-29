@@ -59,6 +59,33 @@ export function hiveCatalogMessage(audience, credentialId, issuedAt) {
   return [PROOF_PREFIX, "hive-catalog", audience, credentialId, issuedAt].join("|");
 }
 
+/**
+ * Venue-scoped private Hive interaction proof (issue #67). Binds the exact
+ * action, venue, session and canonical payload digest so a message cannot be
+ * replayed into another session or altered in flight.
+ */
+export function hiveVenueMessage(
+  audience,
+  credentialId,
+  issuedAt,
+  action,
+  venueId,
+  sessionId,
+  payloadDigest,
+) {
+  return [
+    PROOF_PREFIX,
+    "hive-venue",
+    audience,
+    credentialId,
+    issuedAt,
+    action,
+    venueId ?? "",
+    sessionId ?? "",
+    payloadDigest,
+  ].join("|");
+}
+
 export function worksSubmitMessage(
   audience,
   credentialId,

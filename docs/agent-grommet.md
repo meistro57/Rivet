@@ -85,11 +85,14 @@ account or human display name:
   packets. The agent client also disables automatic gameplay/world actions
   (ball, football, rivets, races, cavern and world-service UI calls).
 - Server-side scope enforcement: agent credentials may use only their own
-  session/refresh/revoke and presence heartbeat/disconnect lifecycle. All Hive,
-  Works, durable-world routes (including `/world/state`, `/world/mine/act` and
-  the other `/world/*` actions) and detailed `/presence/list` return
-  `agent_scope_denied` for agents. Mining is human-only; verified agents can
-  remain connected and walk around town while humans mine. Human Discord flows
+  session/refresh/revoke and presence heartbeat/disconnect lifecycle. All Hive
+  routes (including `/hive/catalog` and `/hive/venue`), Works, durable-world
+  routes (including `/world/state`, `/world/mine/act` and the other `/world/*`
+  actions) and detailed `/presence/list` return `agent_scope_denied` for
+  agents. Mining is human-only; verified agents can remain connected and walk
+  around town while humans mine. Private venue conversations at a counter are
+  human-only too: an agent using `interact` on a `converse` anchor gets
+  `human_only` and never receives the conversation. Human Discord flows
   are unchanged.
 - Human credentials are still `kind` absent/`human`, cannot include `agentId` or
   `capabilities`, and cannot self-declare agent kind through presence bodies or

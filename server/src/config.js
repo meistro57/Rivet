@@ -360,6 +360,34 @@ export function loadConfig(env = process.env) {
     max: 3600,
   });
 
+  // v0.18.0 venue-scoped private Hive conversations (issue #67). Off by default.
+  // The mock provider is deterministic and local; a real ChatBridge adapter
+  // needs both an explicit provider choice and an operator-supplied HTTPS URL.
+  const hiveVenuesEnabled = booleanEnv(env, "HIVE_VENUES_ENABLED", false);
+  const hiveVenueProvider = (env.HIVE_VENUE_PROVIDER || "mock").trim().toLowerCase();
+  if (!["mock", "chatbridge"].includes(hiveVenueProvider)) {
+    throw new ConfigError("HIVE_VENUE_PROVIDER must be mock or chatbridge");
+  }
+  const hiveVenueChatUrl = env.HIVE_VENUE_CHAT_URL?.trim() || "";
+  if (hiveVenueChatUrl) {
+    parseUrl(hiveVenueChatUrl, "HIVE_VENUE_CHAT_URL", { allowQuery: false, allowHash: false });
+  }
+  if (hiveVenueProvider === "chatbridge" && !hiveVenueChatUrl) {
+    throw new ConfigError("HIVE_VENUE_PROVIDER=chatbridge requires HIVE_VENUE_CHAT_URL");
+  }
+  const hiveVenueApiToken = env.HIVE_VENUE_API_TOKEN?.trim() || "";
+  if (hiveVenueApiToken.length > 512 || /\s/.test(hiveVenueApiToken)) {
+    throw new ConfigError("HIVE_VENUE_API_TOKEN is invalid");
+  }
+  const hiveVenueTimeoutMs = integerEnv(env, "HIVE_VENUE_TIMEOUT_MS", 5000, { min: 50, max: 30000 });
+  const hiveVenueSessionTtlSeconds = integerEnv(env, "HIVE_VENUE_SESSION_TTL_SECONDS", 900, {
+    min: 30,
+    max: 3600,
+  });
+  const hiveVenueMaxMessages = integerEnv(env, "HIVE_VENUE_MAX_MESSAGES", 40, { min: 4, max: 200 });
+  const hiveVenueRatePerMinute = integerEnv(env, "HIVE_VENUE_RATE_PER_MINUTE", 20, { min: 1, max: 120 });
+  const hiveVenueMaxSessions = integerEnv(env, "HIVE_VENUE_MAX_SESSIONS", 3, { min: 1, max: 10 });
+
   // v0.8.0 operator-provisioned AI residents. Disabled by default; the agent
   // registry file must live outside the static web root.
   const agentsEnabled = booleanEnv(env, "AGENTS_ENABLED", false);
@@ -440,6 +468,17 @@ export function loadConfig(env = process.env) {
       apiToken: hiveApiToken || null,
       timeoutMs: hiveTimeoutMs,
       cacheTtlMs: hiveCacheTtlSeconds * 1000,
+    },
+    hiveVenues: {
+      enabled: hiveVenuesEnabled,
+      provider: hiveVenueProvider,
+      chatUrl: hiveVenueChatUrl || null,
+      apiToken: hiveVenueApiToken || null,
+      timeoutMs: hiveVenueTimeoutMs,
+      sessionTtlMs: hiveVenueSessionTtlSeconds * 1000,
+      maxMessagesPerSession: hiveVenueMaxMessages,
+      ratePerMinute: hiveVenueRatePerMinute,
+      maxSessionsPerResident: hiveVenueMaxSessions,
     },
     world: {
       enabled: worldEnabled,

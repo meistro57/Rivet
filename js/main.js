@@ -80,13 +80,17 @@ import { TrailView, trailVenue } from "./whispering-trail.js";
 import { trailAudioLevels } from "./trail-core.js";
 import { createFoundryArea } from "./foundry.js";
 import { createInteriorSystem } from "./interior-view.js";
-import { interiorRoomsFor } from "./interior-core.js";
+import { GROMMET_GROOVES_INTERIOR, interiorRoomsFor, localToWorld } from "./interior-core.js";
 import { createFoundryPanel } from "./asset-panel.js";
 import { foundryVenue } from "./foundry-core.js";
 import { THEATRE, theatreCaptionLine, theatreAudioLevels, theatreContains } from "./theatre-core.js";
 import { TheatreShow, createMockChatBridgeAdapter } from "./theatre-adapter.js";
 import { TheatreView, theatreVenue } from "./theatre-view.js";
 import { createTheatrePanel } from "./theatre-panel.js";
+import { HIVE_VENUES, hiveVenueById, hiveVenueDepartureReason, isHiveVenueSessionLive, publicHiveVenueAgent } from "./hive-venues-core.js";
+import { HiveVenueSession } from "./hive-venue-session.js";
+import { createHiveVenuePanel } from "./hive-venue-panel.js";
+import { HiveVenueView } from "./hive-venue-view.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
@@ -120,6 +124,7 @@ import {
   credentialNeedsRefresh,
   describeAuthError,
   exchangeTicket,
+  fetchHiveVenue,
   generatePlayerKey,
   parseAuthHash,
   publicKeyForSecret,
@@ -260,7 +265,11 @@ const trailVenueObj = featureEnabled(config, "TRAIL") ? trailVenue(terrain) : nu
 const foundryOn = featureEnabled(config, "ASSET_FOUNDRY");
 const interiorsOn = featureEnabled(config, "INTERIORS");
 const theatreOn = interiorsOn && featureEnabled(config, "THEATRE");
-const featureOn = (feature) => featureEnabled(config, feature) && (feature !== "THEATRE" || theatreOn);
+const hiveVenuesOn = interiorsOn && featureEnabled(config, "HIVE_VENUES");
+const featureOn = (feature) =>
+  featureEnabled(config, feature) &&
+  (feature !== "THEATRE" || theatreOn) &&
+  (feature !== "HIVE_VENUES" || hiveVenuesOn);
 const VENUES = {
   "vortex-lab": VORTEX_VENUE,
   "blast-pit": pitField && pitVenue(pitField),
@@ -271,7 +280,7 @@ const VENUES = {
 const optionalPlaces = openAttractions(featureOn);
 includeOnMap(optionalPlaces.flatMap((a) => [a.entrance, ...(a.mapPoints ?? [])]));
 
-const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]), interiors: interiorsOn, theatre: theatreOn });
+const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]).filter(Boolean), interiors: interiorsOn, theatre: theatreOn });
 world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
 const train = new Train(scene);
 const player = new Player(world.physics, train);
@@ -289,12 +298,17 @@ world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const foundry = foundryOn ? createFoundryArea({ scene, ground: world.physics.terrain, touch }) : null;
 foundry?.setLayer(world.surfaceLayer);
-const activeInteriorRooms = interiorRoomsFor({ interiors: interiorsOn, theatre: theatreOn });
+const activeInteriorRooms = interiorRoomsFor({ interiors: interiorsOn, theatre: theatreOn, hiveVenues: hiveVenuesOn });
 const interiors = interiorsOn ? createInteriorSystem({ scene, world, touch, rooms: activeInteriorRooms }) : null;
 interiors?.setLayer(world.surfaceLayer);
 const theatreShow = theatreOn ? new TheatreShow({ adapter: createMockChatBridgeAdapter() }) : null;
 const theatreView = theatreOn ? new TheatreView({ scene, world, touch, tier: qualityMode === "auto" ? "medium" : qualityMode }) : null;
 theatreView?.setLayer(world.surfaceLayer);
+const hiveVenueView =
+  hiveVenuesOn
+    ? new HiveVenueView({ scene, venue: HIVE_VENUES["grommet-grooves"], room: GROMMET_GROOVES_INTERIOR, touch })
+    : null;
+hiveVenueView?.setLayer(world.surfaceLayer);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
 const mining = featureEnabled(config, "CAVERN") && featureEnabled(config, "MINING");
 world.physics.under = cavernPhysics(
@@ -336,6 +350,11 @@ const kioskModal = new KioskModal({ root: $("kiosk") });
 const mapModal = new KioskModal({ root: $("map-dialog") });
 let grommetView = null;
 let openKioskId = null;
+let hiveVenuePanelView = null;
+let hiveVenueSession = null;
+let hiveVenueRoomId = null;
+let hiveLastAgentMessageId = "";
+let hiveGrommetSpeechUntil = 0;
 let miniPlayer = null;
 let poiDistanceNode = null;
 const POI_PENDING_KEY = "rivet:poi:" + location.pathname;
@@ -1550,6 +1569,11 @@ const refusedOnce = new Set();
 const lastSeen = new Map(); // player key -> when a rebuilt connection dropped
 let warnedConnect = false;
 addEventListener("pagehide", () => {
+  if (hiveVenueSession) {
+    void hiveVenueSession.leaveVenue("left_town");
+    hiveVenueSession.dispose();
+    hiveVenueSession = null;
+  }
   voice.dispose();
   music.dispose();
   worldClient?.dispose();
@@ -1566,7 +1590,7 @@ function makeOther(p) {
   const a = createAvatar(p, label, p.look, p.rivets >= RIVETS);
   a.root.visible = false;
   scene.add(a.root);
-  return { avatar: a, name: label, rawName, kind, key: p.pass.player, target: null, emote: 0, snap: true, pos: { x: 0, y: 0, z: 0 }, yaw: 0 };
+  return { avatar: a, name: label, rawName, kind, agentId: kind === "agent" ? p.agentId ?? null : null, key: p.pass.player, target: null, emote: 0, snap: true, pos: { x: 0, y: 0, z: 0 }, yaw: 0 };
 }
 
 // ---------- Chat, toasts, emotes ----------
@@ -3022,6 +3046,148 @@ function tickTheatre(dt, now, night, below) {
   updateTheatreCaption(snap, inside, active);
 }
 
+// ---------- The Spatial Hive: private venue conversations ----------
+
+function grommetPeer() {
+  for (const other of others.values()) {
+    if (other.kind === "agent" && other.agentId === "grommet") return other;
+  }
+  return null;
+}
+
+function hiveVenueAnchorWorld() {
+  const venue = HIVE_VENUES["grommet-grooves"];
+  return localToWorld(GROMMET_GROOVES_INTERIOR, { x: venue.anchor.x, z: venue.anchor.z });
+}
+
+function hiveVenueRequest({ action, venueId, sessionId, payload, signal }) {
+  if (config.DISCORD_AUTH?.ENABLED !== true) return Promise.reject(new AuthClientError("auth_required"));
+  if (!discordSession?.credential || !discordSession?.payload?.jti || !discordSession?.secret) {
+    return Promise.reject(new AuthClientError("auth_required"));
+  }
+  if (agentMode || discordSession.payload.kind === "agent") {
+    return Promise.reject(new AuthClientError("agent_scope_denied"));
+  }
+  return fetchHiveVenue({
+    auth: config.DISCORD_AUTH,
+    secret: discordSession.secret,
+    credential: discordSession.credential,
+    credentialId: discordSession.payload.jti,
+    action,
+    venueId,
+    sessionId,
+    payload,
+    signal,
+  });
+}
+
+function clearGrommetInteraction() {
+  hiveGrommetSpeechUntil = 0;
+  const peer = grommetPeer();
+  peer?.avatar?.setTalking(false);
+}
+
+function playGrommetInteraction(kind) {
+  const peer = grommetPeer();
+  if (!peer?.avatar) return;
+  const anchor = hiveVenueAnchorWorld();
+  const distance = peer.pos ? Math.hypot(peer.pos.x - anchor.x, peer.pos.z - anchor.z) : Infinity;
+  if (distance > 10) return;
+  peer.avatar.setTalking(true);
+  peer.avatar.play(kind === "greet" ? 1 : 4);
+  hiveGrommetSpeechUntil = performance.now() + (kind === "greet" ? 2600 : 3000);
+}
+
+function handleHiveSnapshot(snapshot) {
+  if (!snapshot) return;
+  hiveVenuePanelView?.refresh(snapshot);
+  if (!isHiveVenueSessionLive(snapshot.status)) {
+    clearGrommetInteraction();
+    return;
+  }
+  let lastAgent = null;
+  for (let index = snapshot.messages.length - 1; index >= 0; index -= 1) {
+    if (snapshot.messages[index].role === "agent") {
+      lastAgent = snapshot.messages[index];
+      break;
+    }
+  }
+  if (lastAgent && lastAgent.id !== hiveLastAgentMessageId) {
+    hiveLastAgentMessageId = lastAgent.id;
+    playGrommetInteraction(lastAgent.id === "greeting" ? "greet" : "reply");
+  }
+}
+
+function openVenueConversation(venueId = "grommet-grooves") {
+  if (!hiveVenuesOn || !inTown || agentMode || kioskModal.isOpen || mapModal.isOpen || !interiors) return false;
+  const venue = hiveVenueById(venueId);
+  if (!venue || interiors.roomAt(player.pos)?.id !== venue.roomId) return false;
+  if (openPanel) closePanel();
+  document.exitPointerLock?.();
+  input.enabled = false;
+  $("prompt").hidden = true;
+  openKioskId = "grommet-counter";
+  activeKioskKind = "converse";
+  hiveVenueRoomId = venue.roomId;
+  hiveLastAgentMessageId = "";
+  const session = new HiveVenueSession({
+    venue,
+    request: hiveVenueRequest,
+    onUpdate: (snapshot) => {
+      if (hiveVenueSession === session) handleHiveSnapshot(snapshot);
+    },
+  });
+  hiveVenueSession = session;
+  const panel = createHiveVenuePanel({ venue, session });
+  hiveVenuePanelView = panel;
+  const agent = publicHiveVenueAgent(venue);
+  kioskModal.open({
+    title: `${venue.name} — ${agent?.displayName ?? "Grommet [AI]"}`,
+    content: panel.node,
+    onClose: () => closeKiosk(),
+  });
+  panel.refresh(session.snapshot());
+  updatePoiHud();
+  return true;
+}
+
+function tickHiveVenue(dt, now, night, below) {
+  if (!hiveVenueView) return;
+  const tier = cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode);
+  hiveVenueView.setQuality(tier, { touch });
+  const venue = HIVE_VENUES["grommet-grooves"];
+  const active = inTown && !below;
+  const inRoom = active && interiors?.roomAt(player.pos)?.id === venue.roomId;
+  const distance = Math.hypot(
+    camera.position.x - hiveVenueView.position.x,
+    camera.position.z - hiveVenueView.position.z,
+  );
+  const near = active && (inRoom || distance <= 22);
+  const snapshot = hiveVenueSession?.snapshot() ?? null;
+  const conversation = Boolean(snapshot && isHiveVenueSessionLive(snapshot.status));
+  hiveVenueView.update(dt, {
+    active,
+    camera,
+    near,
+    inside: inRoom,
+    night,
+    conversation,
+    calm: calmEffects(),
+  });
+  if (hiveVenueSession && snapshot && !inRoom) {
+    const departure = hiveVenueDepartureReason({ status: snapshot.status, inRoom, inTown }) ?? "left_venue";
+    const session = hiveVenueSession;
+    hiveVenueSession = null;
+    hiveVenuePanelView = null;
+    hiveVenueRoomId = null;
+    clearGrommetInteraction();
+    void session.leaveVenue(departure).finally(() => session.dispose());
+    if (kioskModal.isOpen && activeKioskKind === "converse") kioskModal.close(departure);
+    updatePoiHud();
+  }
+  if (hiveGrommetSpeechUntil && performance.now() >= hiveGrommetSpeechUntil) clearGrommetInteraction();
+}
+
 // ---------- Walkable interiors ----------
 
 function sitAtSeat(roomId, seatId) {
@@ -3070,6 +3236,9 @@ function handleInteriorInteraction(action) {
     if (attraction) openKiosk(attraction);
     return Boolean(attraction);
   }
+  if (action.kind === "converse") {
+    return openVenueConversation(action.venueId ?? "grommet-grooves");
+  }
   if (action.kind === "seat") {
     return sitAtSeat(action.roomId, action.seatId ?? action.anchorId);
   }
@@ -3099,6 +3268,7 @@ function interactInteriorForAgent(target) {
     return { ok: true, activity: target.kind, roomId: target.roomId };
   }
   if (target.kind === "director") return { ok: false, error: "director_only" };
+  if (target.kind === "converse") return { ok: false, error: "human_only" };
   return { ok: false, error: "no_target" };
 }
 
@@ -3388,6 +3558,7 @@ function openKiosk(attraction) {
   if (!inTown || !attraction || kioskModal.isOpen || mapModal.isOpen) return;
   if (attraction.kind === "lab") return openDesk();
   if (attraction.kind === "pit") return openPit();
+  if (attraction.kind === "converse") return openVenueConversation(attraction.venueId ?? "grommet-grooves");
   if (openPanel) closePanel();
   document.exitPointerLock?.();
   input.enabled = false;
@@ -3508,6 +3679,14 @@ function openKiosk(attraction) {
 }
 
 function closeKiosk() {
+  if (hiveVenueSession) {
+    const session = hiveVenueSession;
+    hiveVenueSession = null;
+    hiveVenuePanelView = null;
+    hiveVenueRoomId = null;
+    clearGrommetInteraction();
+    void session.stop().finally(() => session.dispose());
+  }
   if (foundryPanelTimer) {
     clearInterval(foundryPanelTimer);
     foundryPanelTimer = null;
@@ -3756,6 +3935,7 @@ function tick(dt) {
   tickTrail(dt, now, night, below);
   tickFoundry(dt, now, night, below);
   tickTheatre(dt, now, night, below);
+  tickHiveVenue(dt, now, night, below);
   if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
@@ -3812,6 +3992,8 @@ for (const type of ["pointerdown", "pointerup", "pointercancel", "lostpointercap
 $("speak").addEventListener("contextmenu", (e) => e.preventDefault());
 addEventListener("blur", () => voice.setTalking(false));
 document.addEventListener("visibilitychange", () => document.hidden && voice.setTalking(false));
+addEventListener("offline", () => hiveVenueSession?.setOnline(false));
+addEventListener("online", () => hiveVenueSession?.setOnline(true));
 $("race-quit").addEventListener("click", stopRace);
 applyPerfVisibility();
 if (save.renderer === "cinematic") startCinematic();

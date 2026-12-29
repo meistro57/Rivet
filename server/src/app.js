@@ -7,6 +7,7 @@ import {
   agentExchangeMessage,
   exchangeMessage,
   hiveCatalogMessage,
+  hiveVenueMessage,
   presenceDisconnectMessage,
   presenceHeartbeatMessage,
   presenceListMessage,
@@ -28,6 +29,8 @@ import { DiscordClient } from "./discord.js";
 import { DiscordBot } from "./bot.js";
 import { AuthError } from "./errors.js";
 import { HiveLibraryService } from "./hive.js";
+import { HiveVenueService } from "./hive-venues.js";
+import { HIVE_VENUE_CONTRACT_VERSION } from "../../js/hive-venues-core.js";
 import { PresenceRegistry } from "./presence.js";
 import { RateLimiter } from "./rate-limit.js";
 import { MemoryStore } from "./store.js";
@@ -67,6 +70,7 @@ const API_ROUTES = new Set([
   "/presence/disconnect",
   "/presence/list",
   "/hive/catalog",
+  "/hive/venue",
   "/works/issues",
   "/world/state",
   "/world/profile",
@@ -172,6 +176,23 @@ export function createAuthService(config, deps = {}) {
       clock,
       logger,
     });
+  const hiveVenues =
+    deps.hiveVenues ??
+    new HiveVenueService({
+      enabled: config.hiveVenues?.enabled === true,
+      provider: config.hiveVenues?.provider ?? "mock",
+      chatUrl: config.hiveVenues?.chatUrl ?? null,
+      apiToken: config.hiveVenues?.apiToken ?? null,
+      timeoutMs: config.hiveVenues?.timeoutMs ?? 5000,
+      sessionTtlMs: config.hiveVenues?.sessionTtlMs ?? 15 * 60 * 1000,
+      maxMessagesPerSession: config.hiveVenues?.maxMessagesPerSession ?? 40,
+      ratePerMinute: config.hiveVenues?.ratePerMinute ?? 20,
+      maxSessionsPerResident: config.hiveVenues?.maxSessionsPerResident ?? 3,
+      agents,
+      fetchImpl: deps.fetch,
+      clock,
+      logger,
+    });
   const works =
     deps.works ??
     new WorksService({
@@ -215,6 +236,7 @@ export function createAuthService(config, deps = {}) {
     store.cleanup();
     limiter.cleanup();
     presence.cleanup();
+    hiveVenues.cleanup();
     works.cleanup();
     if (config.world?.enabled) world.prune?.();
   }, 30_000);
@@ -970,6 +992,40 @@ export function createAuthService(config, deps = {}) {
     sendJson(res, 200, result);
   }
 
+  async function handleHiveVenue(req, res) {
+    enforceRateLimit(req, "hive-venue");
+    if (req.method !== "POST") throw new AuthError("method_not_allowed", 405);
+    const body = await readJson(req);
+    if (body.contract !== HIVE_VENUE_CONTRACT_VERSION) throw new AuthError("invalid_contract", 400);
+    const action = requireString(body.action, "invalid_action", { max: 32 });
+    const venueId = requireString(body.venueId, "unknown_venue", { max: 128 });
+    const sessionId = body.sessionId === undefined || body.sessionId === "" ? "" : requireString(body.sessionId, "invalid_payload", { max: 64 });
+    if (body.payload !== undefined && !isObject(body.payload)) {
+      throw new AuthError("invalid_payload", 400);
+    }
+    const payload = body.payload ?? {};
+    const digest = worldDigest(payload);
+    const credentialPayload = verifyIntegrationProof(body, (credential) =>
+      hiveVenueMessage(
+        config.audience,
+        credential.jti,
+        body.issuedAt,
+        action,
+        venueId,
+        sessionId,
+        digest,
+      ),
+    );
+    const result = await hiveVenues.handle({
+      action,
+      venueId,
+      sessionId,
+      payload,
+      residentId: credentialPayload.sub,
+    });
+    sendJson(res, 200, result);
+  }
+
   async function handleWorksList(req, res, url) {
     enforceRateLimit(req, "works-list");
     const query = url.searchParams.get("query") ?? "";
@@ -1185,6 +1241,7 @@ export function createAuthService(config, deps = {}) {
         else if (path === "/presence/disconnect") await handlePresenceDisconnect(req, res);
         else if (path === "/presence/list") await handlePresenceList(req, res);
         else if (path === "/hive/catalog") await handleHiveCatalog(req, res);
+        else if (path === "/hive/venue") await handleHiveVenue(req, res);
         else if (path === "/works/issues") await handleWorksSubmit(req, res);
         else if (path === "/world/state") {
           await handleWorld(req, res, "state", (credential) => world.publicState(credential.sub));
@@ -1251,6 +1308,7 @@ export function createAuthService(config, deps = {}) {
     presence,
     agents,
     hive,
+    hiveVenues,
     works,
     world,
     worldStore,

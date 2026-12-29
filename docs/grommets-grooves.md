@@ -118,6 +118,20 @@ Asset Foundry chairs, and walk back out. Interior hours are shown as public
 information; the door does not lock by clock. See
 [docs/interiors.md](interiors.md).
 
+## Private venue conversation (v0.18.0, opt-in issue #67)
+
+With `FEATURES: { INTERIORS: true, HIVE_VENUES: true }` and a test service
+`HIVE_VENUES_ENABLED=true`, the listening counter gains a **talk to Grommet at
+the counter** interaction anchor (`grommet-counter`). It opens a responsive
+private conversation panel with the verified `Grommet [AI]` identity, adapter
+connection status, in-session history and Start/Stop/Cancel/Retry/Reconnect
+controls. The shop also gets a warm world counter indicator and a
+`Grommet's counter` map/Places waypoint. The default provider is a
+deterministic local mock; no endpoint is invented and nothing is posted to town
+chat, saved in the browser or broadcast to peers. See
+[docs/hive-venues.md](hive-venues.md) for the `rivet-hive-venue/1` contract,
+limits, operator ChatBridge configuration, privacy rules and rollback.
+
 ## Spatial playback and shared shop state
 
 - Speakers and kiosk stand are rendered deterministically at the storefront

@@ -8,6 +8,14 @@ import { LAB, STAND } from "./vortex-core.js";
 import { TRAIL } from "./trail-core.js";
 import { FOUNDRY } from "./foundry-core.js";
 import { THEATRE } from "./theatre-core.js";
+import { HIVE_VENUES } from "./hive-venues-core.js";
+import { GROMMET_GROOVES_INTERIOR, localToWorld } from "./interior-core.js";
+
+const GROM_VENUE = HIVE_VENUES["grommet-grooves"];
+const GROM_COUNTER = localToWorld(GROMMET_GROOVES_INTERIOR, {
+  x: GROM_VENUE.anchor.x,
+  z: GROM_VENUE.anchor.z,
+});
 
 const TOWN_ATTRACTIONS = Object.freeze([
   Object.freeze({
@@ -125,6 +133,23 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     color: THEATRE.color,
     entrance: Object.freeze({ ...THEATRE.entrance }),
     arrivalRadius: THEATRE.arrivalRadius,
+  }),
+  Object.freeze({
+    id: "grommet-counter",
+    feature: "HIVE_VENUES",
+    name: "Grommet's counter",
+    purpose: "Open a private venue conversation with Grommet [AI] about the approved music library.",
+    prompt: "talk to Grommet at the counter",
+    kind: "converse",
+    venueId: "grommet-grooves",
+    color: "#2f6f5c",
+    entrance: Object.freeze({
+      x: GROM_COUNTER.x,
+      y: GROMMET_GROOVES_INTERIOR.origin.y + GROMMET_GROOVES_INTERIOR.floorY,
+      z: GROM_COUNTER.z,
+    }),
+    promptRadius: 3.2,
+    arrivalRadius: 1.5,
   }),
 ]);
 
