@@ -233,3 +233,57 @@ test("ordinary addresses still mean what they did", () => {
   assert.equal(safePixelRatio(1280, 720, 1), 1);
   assert.equal(boundedNumber("7.6", { min: 0, max: 10, fallback: 1, whole: true }), 8);
 });
+
+test("Public Works lights render in Cinematic before completion, after completion, and across tiers", async () => {
+  const { PublicWorksView } = await import("../../js/public-works-view.js");
+  const { PUBLIC_WORKS, publicWorksSnapshot, publicWorksMaterialTotals } = await import("../../js/public-works-core.js");
+  const { scene, world, camera } = town(11);
+  const works = new PublicWorksView(scene);
+  const renderer = fakeRenderer();
+  const cine = new CinematicRenderer({ renderer, scene, world, makePmrem });
+  cine.attach();
+  try {
+    const now = Date.now();
+    const project = publicWorksSnapshot(PUBLIC_WORKS, { delivered: publicWorksMaterialTotals(PUBLIC_WORKS.stages), completedAt: now });
+    const state = { publicWorks: { available: true, projects: [project] } };
+    assert.equal(project.completed, true);
+    for (const tier of TIERS) {
+      cine.setTier(tier);
+      works.setQuality(tier);
+      works.update(0.016, { now, night: 1, state: null });
+      cine.extraLamps = works.lamps;
+      assert.doesNotThrow(() => cine.render(camera, { now: 1, night: 1 }));
+      assert.equal(works.lamps.length, 0, "unfinished site has no ceremony lights");
+      works.update(0.016, { now, night: 1, state });
+      cine.extraLamps = works.lamps;
+      assert.equal(works.lamps.length, works.budget.lights);
+      assert.ok(works.lamps.every((l) => [l.x, l.y, l.z, l.power, l.color.r, l.color.g, l.color.b].every(Number.isFinite) && l.power > 0));
+      cine.render(camera, { now: 1, night: 1 });
+      assert.ok(cine.shared.lampCount.value >= works.lamps.length);
+      assert.deepEqual(cine.shared.lampAt.value[0].toArray(), [works.lamps[0].x, works.lamps[0].y, works.lamps[0].z, works.lamps[0].power]);
+      // A malformed venue must not poison the uniforms or consume a lamp slot.
+      cine.extraLamps = [[1, 2, 3], null, { x: 1, y: 2, z: NaN, power: 1, color: new T.Color() }, { x: 0, y: 0, z: 0, power: 0, color: new T.Color() }, ...works.lamps];
+      assert.doesNotThrow(() => cine.render(camera, { now: 1, night: 1 }));
+      assert.deepEqual(cine.shared.lampAt.value[0].toArray(), [works.lamps[0].x, works.lamps[0].y, works.lamps[0].z, works.lamps[0].power]);
+    }
+  } finally {
+    cine.dispose();
+    works.dispose();
+  }
+});
+
+test("football starts with non-indexed face colours without a conversion warning", async () => {
+  const { Ball } = await import("../../js/ball.js");
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    const ball = new Ball(new T.Scene(), null, { x: 0, y: 0, z: 0 });
+    const geometry = ball.mesh.geometry;
+    assert.equal(geometry.index, null);
+    assert.equal(geometry.attributes.color.count, geometry.attributes.position.count);
+    assert.ok(!warnings.some((line) => line.includes("already non-indexed")));
+  } finally {
+    console.warn = warn;
+  }
+});
