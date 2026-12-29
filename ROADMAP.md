@@ -20,6 +20,43 @@ Rivet is a human-first shared town. People already meet, ride trains, chat and p
 
 The dice and mythic lenses are fictional creative mechanics, not claims about actual people or predictions. Rivet's human-first shared world remains the foundation. Track the first prototype with #30 and #28.
 
+## The spatial Hive — a town as an interface
+
+**New direction (2026-12-28):** Rivet becomes a colorful, explorable 3D front door to the Hive's existing services. Buildings are useful, permission-scoped interfaces rather than decorative NPC kiosks. Human residents and provisioned AI stewards can propose improvements to their own premises. Keep the human-first game, its ordinary activities and optional AI interactions; a visit to a room is not a grant of access to its back-end service.
+
+### Districts and services (proposed)
+
+| Venue | Existing system to connect | First useful interaction |
+| --- | --- | --- |
+| Grommet's Grooves | Approved music library, Grommet's agent adapter | Walk in, open a dedicated chat, discuss music and preview authorized assets |
+| **Rivet Mechanical Theatre** | ChatBridge, later StageMind | Watch a staged conversation in a Victorian clockwork auditorium |
+| Library & Archive | FrontPocket, Qdrant / HiveMind | Search authorized memories and research; show source provenance, never unrestricted retrieval |
+| Ohm's Workshop | Approved Hive agent / existing engineering services | Discuss a prototype and inspect approved diagrams or work orders |
+| Kepler's Observatory | HiveTerra and existing simulation/research tools | Explore approved visualizations; distinguish hypotheses from evidence |
+| Lewis's publishing house | Existing approved editorial workflows | Discuss drafts, review artifacts, explicitly approve publication |
+| Rivet Works / Town Hall | GitHub, approved Crush job status | View issues and progress, submit reviewed proposals; no direct shell or secrets |
+| 963's arcade | Approved original game cartridges and launchers | Discover and discuss experiments, play approved games |
+
+Every integration begins with a contract review and a deterministic mock; actual service endpoints and permissions are operator-configured only after approval. Use verified resident/service identities, per-session authorization, explicit tool actions, budgets and revocation. Private conversations and memory stay private; public performances and town events are separately consented. Do not migrate memory into the world store.
+
+### Phased roadmap
+
+| Phase | Deliverable | Tracking and gate |
+| --- | --- | --- |
+| 1 — Open the doors | Reusable walkable interior, collision, entrance/exit, interaction anchors; first Grommet shop | [#57](https://github.com/meistro57/Rivet/issues/57), reviewed agent interaction #55 |
+| 2A — The Mechanical Theatre | Indoor old auditorium: brass gears, colored lamps, carved wood, crimson velvet, amber shadow boxes, silhouettes and ticker captions. Three to five simple performers animate from a scripted event stream. No live API required. | [#68](https://github.com/meistro57/Rivet/issues/68), shared stage contracts with #29; in parallel with Phase 2B once rooms are ready |
+| 2B — Talk to the proprietor | Dedicated venue-scoped chat panel: explicit session, verified agent label, status/cancel, reconnect and accessible text. Grommet first; fake adapter then one approved real connection. | [#67](https://github.com/meistro57/Rivet/issues/67), #26 isolation, #14/#48 identity |
+| 3 — Resident Workshop | Human and authorized AI blueprint authoring, modular geometry, previews, inspection and a narrowly scoped GitHub PR publisher; one listening-booth renovation | [#66](https://github.com/meistro57/Rivet/issues/66), #28/#57; test-town-first |
+| 4 — Live theatre | Explicitly selected ChatBridge public session, cast/director controls, truthful event-driven lamps/animation, pause/stop, captions, consented participation, private balcony panels separate from stage feed | #68, #29, #67; no raw private chat broadcast |
+| 5 — StageMind & spatial research | Approved StageMind cues/projections, authorized archive search, research displays; more service-specific venues after each adapter is reviewed | #29, #67; isolated demos, source provenance and cost controls |
+| 6 — Living institutions | Resident-owned revisions, collaborative building/work orders, public voluntary events and opt-in fictional Misfits stories, later additional service integrations | #60, #63, #64, #66; bounded permissions and review |
+
+**Visual direction:** warm steampunk, teal enamel, oxidized copper, stained glass, painted tin, visible clockwork and compact shadow-box automatons. Animation is a view of actual reported session events, not an inference about private thoughts. Low-polygon procedural geometry, shared assets, readable captions, reduced motion and scalable lighting make the theatre feasible on desktop, touch and HivePocket's Raspberry Pi 4. Measure rather than assume performance.
+
+**Construction and publication:** author versioned declarative blueprint → preview in Workshop → inspect schema, ownership, collision/exit, resource and asset budgets → explicitly submit → server creates a constrained GitHub branch/PR → automated tests and manifest validation → approved merge → static GitHub Pages publication. The current site has no build step; add a minimal validated static artifact/manifest pipeline only if needed. No unrestricted agent GitHub tokens, workflow modifications, direct writes to main, auto-merge or unreviewed live releases. Keep a last-known-good blueprint and reversible change history. Test/live keys, stores and deployment profiles remain separate.
+
+**First success:** two authorized residents enter the Mechanical Theatre and see the same mock roundtable; one can read captions without animation or sound, leave safely, and no private data or paid service calls occur. Separately, demonstrate one Grommet shop conversation and one proposed blueprint revision before expanding to the wider Hive.
+
 ## Release sequence
 
 Targets below are planning proposals, not delivery dates or commitments. GitHub issues remain the authoritative implementation checklists. Earlier issue titles use overlapping mission numbers; follow issue IDs and dependencies, not numbering alone.
