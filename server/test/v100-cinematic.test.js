@@ -186,3 +186,26 @@ test("with the overlay off, weather draws nothing on it but still keeps time for
   assert.equal(flash.style.opacity, "0", "the renderer lights the sky instead");
   assert.ok(view.flashNow > 0.3);
 });
+
+test("theatre shelter suppresses Classic overlay without breaking Cinematic or thunder", () => {
+  let strokes = 0, thunder = 0;
+  const ctx = new Proxy({}, { get: (_t, k) => () => { if (k === "stroke") strokes++; }, set: () => true });
+  const canvas = { style: {}, classList: { remove() {}, toggle() {} }, getContext: () => ctx };
+  const flash = { style: {} };
+  const view = new WeatherView({ canvas, flash, now: () => 1000, onThunder: () => thunder++ });
+  view.setWeather({ type: "thunder", intensity: 1, lightning: [1500] });
+  view.setSheltered(true);
+  view.setOverlay(true);
+  assert.equal(canvas.hidden, true);
+  view.update(1600);
+  assert.equal(strokes, 0);
+  assert.equal(thunder, 1);
+  assert.equal(flash.style.opacity, "0");
+  view.setOverlay(false);
+  view.setSheltered(false);
+  assert.equal(canvas.hidden, true, "Cinematic still owns the weather");
+  view.setOverlay(true);
+  assert.equal(canvas.hidden, false);
+  view.update(2000);
+  assert.ok(strokes > 0);
+});
