@@ -3677,6 +3677,15 @@ function openKiosk(attraction) {
     });
     view.refresh(worldState ?? worldClient.state);
     void worldClient.refreshState();
+  } else if (attraction.kind === "trail") {
+    kioskModal.open({
+      title: attraction.name,
+      content: el("div", {},
+        el("p", {}, "Follow the woodland path north to the overlook and waterfall. The plunge pool sits below the falls."),
+        el("p", { className: "note" }, "At the footbridge, cross the creek to follow the western trail back toward town. Follow the paths and signs; the creek and falls have their own positional sound."),
+      ),
+      onClose: closeKiosk,
+    });
   } else if (attraction.kind === "foundry") {
     const view = createFoundryPanel({ getSnapshot: () => foundry?.diagnostics() ?? null });
     activeWorldView = view;
@@ -3745,7 +3754,7 @@ function openKiosk(attraction) {
     });
     view.refresh(worldState ?? worldClient?.state ?? null);
     if (worldClient?.enabled) void worldClient.refreshState();
-  } else {
+  } else if (attraction.kind === "works" && attraction.id === "rivet-works") {
     const worksView = createWorksKioskView({
       config,
       getAuthContext: () => ({ auth: config.DISCORD_AUTH, session: discordSession }),
@@ -3764,6 +3773,10 @@ function openKiosk(attraction) {
       onClose: () => closeKiosk(),
     });
     void worksView.loadIssues();
+  } else {
+    // Unknown optional attractions must never inherit the GitHub issue kiosk.
+    closeKiosk();
+    return;
   }
   updatePoiHud();
 }
