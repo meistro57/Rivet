@@ -6,7 +6,7 @@
 import { el } from "./dom.js";
 import { THEATRE_CAST, THEATRE_CUES, THEATRE_CUE_IDS, theatreCaptionLine } from "./theatre-core.js";
 
-export function createTheatrePanel({ onStart, onPause, onResume, onStop, onCast, onCue } = {}) {
+export function createTheatrePanel({ onStart, onPause, onResume, onStop, onCast, onCue, onCurtain, onCurtainSpeed, onStageLevel, onReset } = {}) {
   let view = null;
   const badge = el(
     "p",
@@ -46,6 +46,21 @@ export function createTheatrePanel({ onStart, onPause, onResume, onStop, onCast,
     return { id, button };
   });
 
+  const curtainModes = [["auto", "Auto"], [0, "Close"], [1, "Open"]].map(([value, label]) => ({
+    value, button: el("button", { type: "button", className: "theatre-cue", onclick: () => onCurtain?.(value) }, label),
+  }));
+  function range(label, min, max, step, change) {
+    const input = el("input", { type: "range", min, max, step });
+    const output = el("output", {});
+    input.addEventListener("input", () => change?.(Number(input.value)));
+    return { input, output, row: el("label", { className: "theatre-range" }, el("span", {}, label), input, output) };
+  }
+  const position = range("Curtain position", 0, 100, 1, (n) => onCurtain?.(n / 100));
+  const speed = range("Travel speed", 0.5, 2, 0.1, onCurtainSpeed);
+  const level = range("Stage lights", 0, 100, 1, (n) => onStageLevel?.(n / 100));
+  const actual = el("p", { className: "note theatre-position" });
+  const reset = el("button", { type: "button", className: "btn quiet", onclick: () => onReset?.() }, "Reset stage controls");
+
   const transcript = el("ol", { className: "theatre-transcript" });
   const root = el(
     "div",
@@ -54,9 +69,16 @@ export function createTheatrePanel({ onStart, onPause, onResume, onStop, onCast,
     status,
     adapter,
     el("div", { className: "theatre-controls", role: "group", "aria-label": "Show controls" }, start, pause, stop),
-    caption,
+    el("h3", {}, "Curtains & stage"),
+    el("div", { className: "theatre-cues", role: "group", "aria-label": "Curtain mode" }, ...curtainModes.map((m) => m.button)),
+    actual,
+    position.row,
+    speed.row,
+    level.row,
+    reset,
     el("h3", {}, "Lighting cue"),
     el("div", { className: "theatre-cues", role: "group", "aria-label": "Lighting cues" }, ...cueButtons.map((c) => c.button)),
+    caption,
     el("h3", {}, "Cast (five Choir performers)"),
     el("div", { className: "theatre-cast", role: "group", "aria-label": "Cast selection" }, ...castBoxes.map((c) => c.row)),
     el("h3", {}, "Recent lines"),
@@ -64,7 +86,7 @@ export function createTheatrePanel({ onStart, onPause, onResume, onStop, onCast,
     el("p", { className: "note" }, "Only original scripted mock lines exist here. A future live ChatBridge or StageMind adapter must use the versioned public-event contract and separate authorization; this build makes no network or AI calls and never opens microphones or private chats."),
   );
 
-  function refresh(snapshot) {
+  function refresh(snapshot, curtainOpen = snapshot?.curtainTarget) {
     if (!snapshot) return;
     view = snapshot;
     const labels = { idle: "Stopped", playing: "Playing", paused: "Paused", ended: "Ended" };
@@ -75,6 +97,19 @@ export function createTheatrePanel({ onStart, onPause, onResume, onStop, onCast,
     pause.disabled = snapshot.status !== "playing" && snapshot.status !== "paused";
     pause.textContent = snapshot.status === "paused" ? "Resume" : "Pause";
     stop.disabled = snapshot.status === "idle";
+    const target = Math.round((snapshot.curtainTarget ?? 0) * 100);
+    const manual = snapshot.curtainOverride != null;
+    actual.textContent = `${manual ? "Manual" : "Auto · follows show"} · ${Math.round((curtainOpen ?? 0) * 100)}% open`;
+    for (const mode of curtainModes) {
+      mode.button.setAttribute("aria-pressed", String(mode.value === "auto" ? !manual : manual && snapshot.curtainOverride === mode.value));
+    }
+    const sync = (range, value, suffix) => {
+      if (range.input.value !== String(value)) range.input.value = String(value);
+      range.output.textContent = `${value}${suffix}`;
+    };
+    sync(position, target, "%");
+    sync(speed, snapshot.curtainSpeed ?? 1, "×");
+    sync(level, Math.round((snapshot.stageLevel ?? 1) * 100), "%");
     for (const box of castBoxes) {
       const checked = snapshot.castIds.includes(box.member.id);
       if (box.input.checked !== checked) box.input.checked = checked;
