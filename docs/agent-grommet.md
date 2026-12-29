@@ -25,7 +25,7 @@ Allowed actions are fixed in `js/agent-core.js` and described by the manifest in
 | `stop` | Stop moving and disable patrol until `walk_to` or operator resume. |
 | `wave` | Play the normal visible wave animation and broadcast animation state. |
 | `say` | Broadcast one **public** chat line, only when both the registry capability and runner flag explicitly enable it. Max 200 characters, at most one per 2 s and 20 per minute. |
-| `jump` | Request one grounded jump through the normal `Player.update` physics and ceiling rules. Opt-in capability (off unless provisioned), 1.2 s cooldown, refused mid-air. No flight, no teleport, no gate bypass. |
+| `jump` | Request one grounded jump through the normal `Player.update` physics and ceiling rules. Opt-in capability (off unless provisioned), 1.2 s cooldown, refused mid-air and while waving (`waving`). No flight, no teleport, no gate bypass. |
 | `interact` | Use one supported nearby interaction target — the cavern hatch to climb down, or the ladder to climb back up — when the resident is actually within the radius a human needs. Opt-in capability (off unless provisioned). Returns honest `ok`/`error` and the resulting region. |
 
 `interact` covers only those two world targets (`target` may be `auto`,
@@ -38,6 +38,15 @@ physically blocked the controller measures actual progress, replans at most
 twice, tries one grounded jump if that capability exists, then stops with
 `state: "blocked"`, `lastError: "blocked"` and `blockedAt` rather than driving
 into the collider.
+
+`ok` and `region` are true at the moment of the answer: a resident changes floors
+at once, without the fade people see. In a town with the world service on, the
+hatch belongs to the scenario director, whose state agents can't read, so
+`interact` reports `no_target` there.
+
+Granting a new capability needs the town's site to be on this version too. Browsers
+refuse a credential that lists a capability they don't know, so update the site
+before provisioning `jump` or `interact`.
 
 `look` cannot read chat logs, `say` cannot send private messages, the runner
 never requests a microphone or joins voice, and there are no shell or arbitrary
@@ -261,7 +270,7 @@ short-lived; use the runner control for immediate leave/revoke).
 - The browser page, avatar, networking and patrol continue between action calls;
   movement and animation are driven by the existing animation frame loop, not
   by an LLM. If stuck, the controller repaths twice and then stops with
-  `lastError: "stuck"` rather than teleporting.
+  `lastError: "blocked"` rather than teleporting.
 - `--start-paused` (and the injected agent start settings) pauses the resident
   before its first frame; actions are refused with `agent_paused` until resumed.
 - Disconnecting revokes the session refresh token and leaves town; reconnecting

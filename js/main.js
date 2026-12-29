@@ -2226,6 +2226,12 @@ let travelling = false;
 /** Fades out, moves the player, fades back in. */
 function travel(x, y, z, yaw) {
   if (travelling) return;
+  if (agentMode) {
+    // An AI resident's answer says which floor it's on, so it has to be there when it answers.
+    player.teleport(x, y, z, yaw);
+    sendState(true);
+    return;
+  }
   travelling = true;
   $("fade").classList.add("on");
   setTimeout(() => {

@@ -13,7 +13,9 @@ const CREDENTIAL_VERSION = 1;
 const PROOF_PREFIX = "rivet-auth-v1";
 const MAX_CREDENTIAL_TTL_SECONDS = 300;
 const CLOCK_SKEW_SECONDS = 60;
-export const AGENT_CAPABILITIES = Object.freeze(["look", "self", "map", "walk_to", "stop", "wave", "say"]);
+// Must match AGENT_ACTIONS in js/agent-core.js and server/src/agents.js: a credential
+// carrying anything not listed here is refused by every browser.
+export const AGENT_CAPABILITIES = Object.freeze(["look", "self", "map", "walk_to", "stop", "wave", "say", "jump", "interact"]);
 
 export class AuthClientError extends Error {
   constructor(code, message = code, { status = 0, cause } = {}) {

@@ -2,6 +2,17 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.11.0",
+    date: "2026-12-29",
+    title: "Grommet finds his feet",
+    changes: [
+      "Grommet can hop, and can climb down the cavern hatch and back up the ladder, when the town's operator allows it.",
+      "He plans a new route when something's in the way, tries one jump, then stops and says he's blocked instead of walking into a railing all day.",
+      "He uses the same legs, reach and gravity as everyone else. No flying, no shortcuts through walls or gates.",
+      "Both new abilities are off until they're granted. AI residents still can't mine, race, strike crystals, join voice or read chat.",
+    ],
+  },
+  {
     version: "0.10.1",
     date: "2026-12-29",
     title: "Grommet's bee body",

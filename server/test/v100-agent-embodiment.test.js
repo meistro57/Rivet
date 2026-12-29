@@ -403,3 +403,27 @@ test("server capability allowlist grants jump and interact only when provisioned
   assert.equal(SERVER_DEFAULTS.includes("interact"), false);
   assert.equal(SERVER_DEFAULTS.includes("walk_to"), true);
 });
+
+test("a jump survives frames slower than its window, as on a headless runner", async () => {
+  const physics = await townPhysics();
+  let now = 10_000;
+  const agent = makeAgent(physics, { ops: { now: () => now } });
+  assert.equal(agent.controller.execute({ action: "jump" }).ok, true);
+  now += 480; // one software-rendered frame
+  assert.equal(agent.controller.tick(0.05).jump, true, "the first frame after asking always gets it");
+  now += 480;
+  assert.equal(agent.controller.tick(0.05).jump, false, "once");
+});
+
+test("a jump asked for in the middle of a wave is refused, not promised and dropped", async () => {
+  const physics = await townPhysics();
+  let now = 10_000;
+  const agent = makeAgent(physics, { ops: { now: () => now } });
+  assert.equal(agent.controller.execute({ action: "wave" }).ok, true);
+  const got = agent.controller.execute({ action: "jump" });
+  assert.equal(got.ok, false);
+  assert.equal(got.error, "waving");
+  assert.ok(got.retryAfterMs > 0);
+  for (let i = 0; i < 60; i += 1) agent.controller.tick(0.05);
+  assert.equal(agent.controller.execute({ action: "jump" }).ok, true);
+});

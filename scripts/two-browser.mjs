@@ -104,7 +104,7 @@ const agentAuth = {
 const agentSecret = ctx.service.agents.create({
   id: "grommet",
   displayName: "Grommet",
-  capabilities: ["look", "self", "map", "walk_to", "stop", "wave", "say"],
+  capabilities: ["look", "self", "map", "walk_to", "stop", "wave", "say", "jump", "interact"],
 }).secret;
 
 async function agentLogin() {
@@ -136,14 +136,14 @@ window.E2E = { get avatar() { return avatar; }, player, puzzle, race, voice, oth
   get mineView() { return mineView; }, setRenderer, applyQuality, scene, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
 const errors = [];
-async function open(name, saved, { phone = false, clock = false } = {}) {
+async function open(name, saved, { phone = false, clock = false, world = true } = {}) {
   const browser = await chromium.launch({
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--disable-features=WebRtcHideLocalIpsWithMdns"],
   });
   const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 960, height: 540 }, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
-  await page.route("**/config.js", (r) => r.fulfill({ body: testConfig, contentType: "text/javascript" }));
+  await page.route("**/config.js", (r) => r.fulfill({ body: world ? testConfig : testConfig.replace('"WORLD":{"ENABLED":true}', '"WORLD":{"ENABLED":false}'), contentType: "text/javascript" }));
   await page.route("**/js/main.js", (r) => r.fulfill({ body: readFileSync(join(ROOT, "js/main.js"), "utf8") + hook, contentType: "text/javascript" }));
   if (clock) await page.clock.install();
   await page.addInitScript((data) => {
@@ -540,7 +540,7 @@ try {
 
   // ---------- Grommet's First Walk (verified AI resident) ----------
   check("Human browsers have no agent action API", await a.page.evaluate(() => typeof window.rivetAgent === "undefined"));
-  agentBrowser = await open("Grommet", await agentLogin());
+  agentBrowser = await open("Grommet", await agentLogin(), { world: false }); // the hatch is simply there without the scenario director
   check("Grommet appears to a human browser with an [AI] label", await until(async () => {
     const seen = await a.page.evaluate(() => [...E2E.others.values()].map((o) => ({ name: o.name, kind: o.kind })));
     const self = await agentBrowser.page.evaluate(() => window.rivetAgent?.status());
@@ -586,6 +586,26 @@ try {
   check("Grommet's wave is visible to the human browser", await until(async () =>
     (await a.page.evaluate(() => [...E2E.others.values()].find((o) => o.kind === "agent")?.emote)) === 1,
   6000));
+
+  const act = (input) => agentBrowser.page.evaluate((i) => window.rivetAgent.execute(i), input);
+  const seenGrommet = () => a.page.evaluate(() => { const o = [...E2E.others.values()].find((x) => x.kind === "agent"); return o && { y: o.pos.y, air: o.target?.air, bee: Boolean(o.avatar.wings) }; });
+  await sleep(2700); // let the wave finish
+  await a.page.evaluate(() => { window.hop = { air: false, high: 0 }; window.hopTimer = setInterval(() => { const o = [...E2E.others.values()].find((x) => x.kind === "agent"); if (o?.target) { hop.air ||= o.target.air; hop.high = Math.max(hop.high, o.target.y); } }, 10); });
+  const floor = (await seenGrommet()).y;
+  let hopped = { ok: false };
+  await until(async () => (hopped = await act({ action: "jump" })).ok, 30_000); // refused until the wave is over
+  await sleep(3000);
+  const hop = await a.page.evaluate(() => { clearInterval(hopTimer); return hop; });
+  check("Grommet's one hop is seen by people nearby, bee body and all", hopped.ok && hop.air && hop.high - floor > 0.15 && hop.high - floor < 1.6 && (await seenGrommet()).bee, `rose ${(hop.high - floor).toFixed(2)} m`);
+  check("The hatch is out of reach from across town", (await act({ action: "interact" })).error === "no_target");
+  await at(agentBrowser, 2.2, 0.4, -33.4);
+  await sleep(400);
+  const down = await act({ action: "interact", target: "hatch" });
+  check("Climbing down answers truthfully, at once", down.ok && down.region === "cavern" && down.position.y < -30, JSON.stringify(down));
+  check("People up in town see him go", await until(async () => (await seenGrommet())?.y < -30, 5000));
+  check("Down there he still can't work the mine, the crystals or the vault", (await agentBrowser.page.evaluate(() => { const before = E2E.puzzle.progress.length; E2E.net.broadcast(E2E.net.cave, E2E.puzzle.message("strike", 0)); return before; })) === 0 && (await act({ action: "strike" })).ok === false && (await a.page.evaluate(() => E2E.others.size)) >= 1);
+  const up = await act({ action: "interact", target: "ladder" });
+  check("And the ladder brings him back", up.ok && up.region === "surface" && up.position.y > -1, JSON.stringify(up));
 
   const disabledSay = await agentBrowser.page.evaluate(() => window.rivetAgent.execute({ action: "say", text: "Hello" }));
   check("Grommet's say is disabled until explicitly enabled", disabledSay.error === "say_disabled");

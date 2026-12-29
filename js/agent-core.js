@@ -431,6 +431,7 @@ export class AgentController {
     this.stuckTime = 0;
     this.stuckRepaths = 0;
     this.jumpUntil = 0;
+    this.jumpUnseen = false; // asked for, but no frame has had a chance at it yet
     this.lastJumpAt = -Infinity;
     this.lastInteract = null;
     this.blockedAt = null;
@@ -542,7 +543,11 @@ export class AgentController {
   /** The jump input this frame, if a jump is queued, provisioned and grounded. */
   #jumpInput() {
     if (this.jumpUntil <= 0) return false;
-    if (this.#now() > this.jumpUntil) {
+    // A headless browser can take longer than the window to draw one frame, so
+    // every request is good for at least one.
+    const unseen = this.jumpUnseen;
+    this.jumpUnseen = false;
+    if (!unseen && this.#now() > this.jumpUntil) {
       this.jumpUntil = 0;
       return false;
     }
@@ -558,15 +563,18 @@ export class AgentController {
     if (!this.capabilities.has("jump")) return this.#fail("capability_denied");
     if (this.paused) return this.#fail("agent_paused");
     if (this.ops.player.grounded === false) return this.#fail("not_grounded");
+    // A wave holds him still and would swallow the jump, so say so instead of "ok".
+    if (this.emoteHold > 0) return this.#fail("waving", { retryAfterMs: Math.ceil(this.emoteHold * 1000) });
     const now = this.#now();
     // A jump already queued but not yet applied still counts as pending.
-    if (this.jumpUntil > now) return this.#fail("jump_cooldown", { retryAfterMs: 250 });
+    if (this.jumpUnseen || this.jumpUntil > now) return this.#fail("jump_cooldown", { retryAfterMs: 250 });
     if (now - this.lastJumpAt < this.limits.jumpCooldownMs) {
       return this.#fail("jump_cooldown", {
         retryAfterMs: Math.ceil(this.limits.jumpCooldownMs - (now - this.lastJumpAt)),
       });
     }
     this.jumpUntil = now + 250;
+    this.jumpUnseen = true;
     return { ok: true, action: "jump", region: this.#region() };
   }
 
@@ -639,6 +647,7 @@ export class AgentController {
     if (this.emoteHold > 0) {
       // A wave holds the body still; a queued jump simply expires.
       this.jumpUntil = 0;
+      this.jumpUnseen = false;
       this.emoteHold = Math.max(0, this.emoteHold - dt);
       return ZERO_INPUT;
     }
@@ -678,7 +687,10 @@ export class AgentController {
           this.stuckRepaths += 1;
           // A blocked waypoint gets a fresh grid search from where we actually
           // are, and one grounded jump if that capability is provisioned.
-          if (this.#jumpReady() && this.stuckRepaths === 1) this.jumpUntil = this.#now() + 250;
+          if (this.#jumpReady() && this.stuckRepaths === 1) {
+            this.jumpUntil = this.#now() + 250;
+            this.jumpUnseen = true;
+          }
           const replanned = this.#startPath(goal, target, true);
           if (replanned) return { ...ZERO_INPUT, jump: this.#jumpInput() };
           // No fresh route exists: stop here rather than pushing into the same wall.
