@@ -64,6 +64,7 @@ route plus per-resident fixed windows. `idempotency` records expire (default
 | `POST /world/construction/undo` | `construction-undo` | Undo own last placement/removal |
 | `POST /world/scenario/interact` | `scenario-interact` | Discover the hidden hatch / submit allowlisted cooperative clues |
 | `POST /world/mine/act` | `mine-act` | Cavern mining, off by default; see [`cavern-mining.md`](cavern-mining.md) |
+| `POST /world/pit/act` | `pit-act` | Blast Pit throws and refills, off by default; see [`blast-pit.md`](blast-pit.md) |
 
 `GET /world` is not exposed; weather/state is fetched through the signed state
 route so private self data cannot leak. When `WORLD_STATE_ENABLED=false`

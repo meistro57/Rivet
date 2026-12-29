@@ -50,6 +50,16 @@ export function describeWorldError(code) {
       token_limit: "You can't carry any more dynamite. Sensible, really.",
       cannot_afford: "You don't have enough for that trade yet.",
       stale_action: "Your bag changed in another tab. Try that again.",
+      pit_disabled: "The pit is shut: the town service hasn't switched blasting on.",
+      live_pit_disabled: "The pit is shut on the live town until the owner opens it.",
+      pit_cooldown: "Finding another stick. Give it a second.",
+      pit_worked_out: "Nothing left to blow up. Refill the pit to start again.",
+      pit_crowded: "That's plenty of fuses for now. Let some go off.",
+      pit_changed: "Someone refilled the pit just then. Take another look.",
+      pit_already_full: "It's as full as it gets.",
+      pit_live: "Not while there's a fuse burning.",
+      pit_busy: "Someone's still digging. Give them a few seconds.",
+      outside_pit: "Keep it inside the railing.",
       invalid_idempotency_key: "That action could not be prepared; try again.",
     }[code] ?? `World action failed (${code || "unknown error"}).`
   );

@@ -250,6 +250,18 @@ export function loadConfig(env = process.env) {
     bagLimit: integerEnv(env, "WORLD_MINING_BAG_LIMIT", 60, { min: 20, max: 1000 }),
   };
 
+  // The Blast Pit (issue #72). Needs the world store, and is off until asked for.
+  const worldAllowLiveBlastPit = booleanEnv(env, "WORLD_ALLOW_LIVE_BLAST_PIT", false);
+  const blastPitEnabled = booleanEnv(env, "WORLD_BLAST_PIT_ENABLED", false);
+  if (blastPitEnabled && !worldEnabled) {
+    throw new ConfigError("WORLD_BLAST_PIT_ENABLED requires WORLD_STATE_ENABLED");
+  }
+  const blastPit = {
+    enabled: blastPitEnabled,
+    cooldownMs: integerEnv(env, "WORLD_BLAST_PIT_COOLDOWN_MS", 3000, { min: 1000, max: 60_000 }),
+    maxBlasts: integerEnv(env, "WORLD_BLAST_PIT_MAX_BLASTS", 160, { min: 5, max: 160 }),
+  };
+
   const https = publicUrl.protocol === "https:";
   const secureCookies = booleanEnv(env, "COOKIE_SECURE", https);
   if (https && !secureCookies) {
@@ -434,11 +446,13 @@ export function loadConfig(env = process.env) {
       filePath: worldFileRaw ? resolve(worldFileRaw) : null,
       allowLiveMutations: worldAllowLiveMutations,
       allowLiveMining: worldAllowLiveMining,
+      allowLiveBlastPit: worldAllowLiveBlastPit,
       weatherSegmentSeconds,
       feedbackRetentionDays,
       mutationRatePerMinute: worldMutationRatePerMinute,
       journalRatePerTenMinutes: worldJournalRatePerTenMinutes,
       mining,
+      blastPit,
     },
     agents: {
       enabled: agentsEnabled,

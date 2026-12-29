@@ -36,7 +36,7 @@ import {
   createTownHallView,
   describeWorldError,
 } from "./world-kiosk.js";
-import { World } from "./world.js";
+import { World, terrain } from "./world.js";
 import { Train } from "./train.js";
 import { Player } from "./player.js";
 import { Ball } from "./ball.js";
@@ -73,6 +73,9 @@ import { RaceView } from "./race.js";
 import { LAB, RENEW_MS, STAND, VIEWPOINT, VortexControl, plausibleOperator } from "./vortex-core.js";
 import { VORTEX_VENUE, VortexView } from "./vortex-lab.js";
 import { createVortexPanel } from "./vortex-panel.js";
+import { PitView, pitVenue } from "./blast-pit.js";
+import { FINDS, PIT, PIT_GATE, PIT_RING, PitField, PitTimeline, aimAlong, aimAt, aimSpot, pitCamera, pitStatus, someoneThere } from "./pit-core.js";
+import { createPitPanel } from "./pit-panel.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
@@ -212,7 +215,7 @@ let pixelRatio = governor.pixelRatio;
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(58, 1, 0.1, 600);
-let deskOpen = false;
+let deskOpen = ""; // "vortex" or "pit" while someone works one of the desks
 function resize() {
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight, false);
@@ -222,10 +225,11 @@ function resize() {
   camera.updateProjectionMatrix();
   onResized();
 }
-/** While someone works the Vortex Lab's desk, the chamber sits in the part of the screen the desk leaves free. */
+/** While someone works a desk, what they're working on sits in the part of the screen the desk leaves free. */
 function frameDesk() {
   if (!deskOpen) return camera.clearViewOffset();
   const tall = innerWidth <= 700 && innerHeight > innerWidth;
+  if (deskOpen === "pit") return camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * (tall ? 0.14 : 0.13), innerWidth, innerHeight);
   camera.setViewOffset(innerWidth, innerHeight, tall ? 0 : Math.min(180, innerWidth * 0.2), tall ? innerHeight * 0.22 : 0, innerWidth, innerHeight);
 }
 // Filled in once the renderers exist; the first resize happens before that.
@@ -240,7 +244,8 @@ await Promise.race([
 ]).catch(() => {});
 
 // Optional places open before anything is built, so the town and the map agree on them.
-const VENUES = { "vortex-lab": VORTEX_VENUE };
+const pitField = featureEnabled(config, "BLAST_PIT") ? new PitField(terrain) : null;
+const VENUES = { "vortex-lab": VORTEX_VENUE, "blast-pit": pitField && pitVenue(pitField) };
 const optionalPlaces = openAttractions((feature) => featureEnabled(config, feature));
 includeOnMap(optionalPlaces.map((a) => a.entrance));
 
@@ -256,6 +261,7 @@ for (const [id, ms] of Object.entries(save.races)) board.record(id, "me", "You",
 const raceView = new RaceView(scene);
 raceView.group.visible = featureEnabled(config, "RACES");
 const vortexView = featureEnabled(config, "VORTEX_LAB") ? new VortexView(scene, { touch }) : null;
+const pitView = pitField ? new PitView(scene, { touch, field: pitField, material: world.mats.matte, ground: world.physics.terrain, winter: world.winter }) : null;
 world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
@@ -1217,6 +1223,7 @@ async function enter() {
   const discord = discordEnabled() && discordSession;
   const agent = discord && discord.payload?.kind === "agent";
   agentMode = Boolean(agent);
+  if (agentMode) shutPitGate();
   if (discord) {
     if (credentialExpired(discord.payload)) throw new AuthClientError("credential_expired");
     myPass = {
@@ -1368,6 +1375,7 @@ async function enter() {
     cave: receiveCave,
     race: receiveRace,
     lab: receiveLab,
+    pit: receivePit,
     voice: (id, d) =>
       others.has(id) &&
       others.get(id).kind !== "agent" &&
@@ -2231,9 +2239,10 @@ function applySyncedProfile(synced) {
 
 function handleWorldState(state) {
   worldState = state;
-  const told = Math.max(state.serverTime ?? 0, state.mine?.at ?? 0);
+  const told = Math.max(state.serverTime ?? 0, state.mine?.at ?? 0, state.pit?.at ?? 0);
   if (told > 0) serviceAhead = told - Date.now();
   weatherView?.setWeather(state.weather);
+  if (pitTimeline?.sync(state.pit) === "refilled") pitRefilled();
   world.setConstructionObjects(state.construction?.objects ?? []);
   world.setHatchVisible(hatchAvailable());
   if (!profileApplied) {
@@ -2559,15 +2568,16 @@ let labWas = { on: false, lit: false };
 let deskView = 0; // 0 is the usual camera, 1 is the lab's
 const deskEye = new T.Vector3();
 const deskLook = new T.Vector3();
-/** Swings the camera out to where the whole chamber fits, and back again after. */
+let deskShown = "vortex"; // which desk the camera is at, or on its way back from
+/** Swings the camera out to where the whole chamber or pit fits, and back again after. */
 function placeDeskCamera(dt) {
   deskView = Math.min(1, Math.max(0, deskView + (deskOpen ? dt : -dt) / (calmEffects() ? 0.01 : 0.9)));
   if (!deskView) return;
   const k = deskView * deskView * (3 - 2 * deskView);
   camera.getWorldDirection(deskLook).multiplyScalar(10).add(camera.position);
-  deskEye.set(VIEWPOINT.x, VIEWPOINT.y, VIEWPOINT.z);
-  camera.position.lerp(deskEye, k);
-  camera.lookAt(deskLook.lerp(deskEye.set(LAB.x, VIEWPOINT.lookY, LAB.z), k));
+  const v = deskShown === "pit" ? pitCamera(camera.fov, camera.aspect) : { ...VIEWPOINT, lookX: LAB.x, lookZ: LAB.z };
+  camera.position.lerp(deskEye.set(v.x, v.y, v.z), k);
+  camera.lookAt(deskLook.lerp(deskEye.set(v.lookX, v.lookY, v.lookZ), k));
 }
 const vortexPanel = vortexView
   ? createVortexPanel({
@@ -2592,24 +2602,28 @@ const vortexPanel = vortexView
 
 const labHolder = () => (vortex.free ? null : vortex.mine ? "You" : (others.get(vortex.holder)?.name ?? "Someone"));
 function refreshDesk() {
-  if (deskOpen) vortexPanel.refresh({ controls: vortex.controls, mine: vortex.mine, locked: vortex.locked, holder: labHolder() });
+  if (deskOpen === "vortex") vortexPanel.refresh({ controls: vortex.controls, mine: vortex.mine, locked: vortex.locked, holder: labHolder() });
 }
 function labNews(text) {
   if (vortexView && Math.hypot(player.pos.x - STAND.x, player.pos.z - STAND.z) < 40) toast(text, false, 5000);
 }
 
-function openDesk() {
-  if (!vortexPanel || deskOpen || agentMode) return;
+/** Hands the screen over to a desk. `which` is the id of its panel. */
+function takeDesk(which, yaw) {
   if (openPanel) closePanel();
   document.exitPointerLock?.();
   input.cancel();
   input.enabled = false;
-  deskOpen = true;
-  player.yaw = player.cam.yaw = Math.PI * 1.25;
-  $("vortex").hidden = false;
+  deskOpen = deskShown = which;
+  player.yaw = player.cam.yaw = yaw;
+  $(which).hidden = false;
   $("hud").classList.add("at-desk");
   $("prompt").hidden = true;
   resize();
+}
+function openDesk() {
+  if (!vortexPanel || deskOpen || agentMode) return;
+  takeDesk("vortex", Math.PI * 1.25);
   const message = vortex.claim();
   if (message) net?.broadcast(net.lab, message);
   labRenewedAt = performance.now();
@@ -2618,11 +2632,13 @@ function openDesk() {
 }
 function closeDesk() {
   if (!deskOpen) return;
-  const message = vortex.release();
-  labMessage = null;
-  if (message) net?.broadcast(net.lab, message);
-  deskOpen = false;
-  $("vortex").hidden = true;
+  if (deskOpen === "vortex") {
+    const message = vortex.release();
+    labMessage = null;
+    if (message) net?.broadcast(net.lab, message);
+  } else pitPanel.reset();
+  $(deskOpen).hidden = true;
+  deskOpen = "";
   $("hud").classList.remove("at-desk");
   resize();
   if (inTown) input.enabled = true;
@@ -2647,7 +2663,7 @@ function tickVortex(dt, now, night) {
     labNews(why === "lost" ? "Nobody's at the controls. The lab shut itself down." : "The lab has wound itself down.");
     refreshDesk();
   }
-  if (deskOpen) {
+  if (deskOpen === "vortex") {
     if (vortex.mine ? at - labRenewedAt > RENEW_MS : vortex.free && at - labRenewedAt > 1000) {
       labRenewedAt = at;
       labMessage = vortex.claim() ?? labMessage;
@@ -2679,9 +2695,175 @@ function tickVortex(dt, now, night) {
   }
   labWas = { on, lit };
   sound.rush(sound.muted ? 0 : wind * Math.max(0, 1 - off / 60) ** 2, heat);
-  if (cine) cine.extraLamps = vortexView.lamps;
 }
 let deskLookAt = 0;
+
+// ---------- The Blast Pit ----------
+// The world service decides who throws and when each stick goes off. Every
+// browser digs the same hole from its list, so nothing about the shape is sent.
+
+const pitTimeline = pitField ? new PitTimeline(pitField) : null;
+let aim = { x: 0, z: 0 }; // tenths of a metre from the middle
+let pitBusy = false;
+let pitPainted = 0;
+let pitDusty = false;
+let pitHorn = false;
+let pitVersion = -1;
+const pitFound = new Set();
+const pitState = () => (inTown ? (worldState?.pit ?? null) : null);
+const pitClosedReason = () => pitState()?.reason ?? (config.WORLD?.ENABLED !== true ? "pit_disabled" : "service_offline");
+const fromPit = (p) => Math.hypot(p.x - PIT.x, p.z - PIT.z);
+
+const pitPanel = pitView
+  ? createPitPanel({
+      root: $("pit"),
+      touch,
+      onThrow: () => actPit({ act: "throw", ...aim }),
+      onRefill: () => actPit({ act: "refill" }),
+      onClose: () => closeDesk(),
+    })
+  : null;
+
+/** Who's standing where the stick would land, in words, or null. */
+function inTheWay() {
+  if (someoneThere(aim, [player.pos])) return "You're standing there";
+  for (const o of others.values()) if (o.pos && someoneThere(aim, [o.pos])) return `${o.name} is standing there`;
+  return null;
+}
+const pitNow = () => pitStatus(pitState(), serviceNow(), { busy: pitBusy, blocked: inTheWay(), reason: describeWorldError(pitClosedReason()) });
+function refreshPit() {
+  if (deskOpen !== "pit") return;
+  pitPanel.refresh({ state: pitNow(), field: pitField, most: pitState()?.rules?.maxBlasts ?? 0 });
+}
+
+async function actPit(action) {
+  const state = pitNow();
+  if (pitBusy || !(action.act === "throw" ? state.canThrow : state.canRefill)) return;
+  pitBusy = true;
+  try {
+    await worldClient.pitAct(action);
+    net?.broadcast(net.pit, { k: "look" });
+    if (action.act === "throw") {
+      avatar.play(SWING);
+      sendState(true);
+      sound.play("toss");
+    }
+  } catch (error) {
+    toast(describeWorldError(error?.code), true, 4000);
+  } finally {
+    pitBusy = false;
+    refreshPit();
+  }
+}
+
+function openPit() {
+  if (!pitPanel || deskOpen || agentMode) return;
+  takeDesk("pit", -Math.PI / 4);
+  refreshPit();
+  pitPanel.focus();
+}
+
+// Aim by touching the ground. Only the canvas listens, so the desk's buttons stay buttons.
+const aimRay = new T.Raycaster();
+const aimPoint = new T.Vector2();
+function aimFrom(e) {
+  if (deskOpen !== "pit" || deskView < 0.9) return;
+  aimPoint.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
+  aimRay.setFromCamera(aimPoint, camera);
+  const at = aimAlong(pitField, aimRay.ray.origin, aimRay.ray.direction);
+  if (!at) return;
+  aim = aimAt(at.x, at.z);
+  refreshPit();
+}
+if (pitView) {
+  canvas.addEventListener("pointerdown", (e) => {
+    if (deskOpen === "pit") canvas.setPointerCapture(e.pointerId);
+    aimFrom(e);
+  });
+  canvas.addEventListener("pointermove", (e) => e.buttons && aimFrom(e));
+  // Up is away from the platform, across the pit.
+  const NUDGE = { ArrowUp: [-1, 1], KeyW: [-1, 1], ArrowDown: [1, -1], KeyS: [1, -1], ArrowLeft: [1, 1], KeyA: [1, 1], ArrowRight: [-1, -1], KeyD: [-1, -1] };
+  addEventListener("keydown", (e) => {
+    const step = NUDGE[e.code];
+    if (deskOpen !== "pit" || !step || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const s = aimSpot(aim);
+    aim = aimAt(s.x + step[0] * 0.3, s.z + step[1] * 0.3);
+    refreshPit();
+  });
+}
+
+// As in the mine, a peer can only make us look again, and not often.
+let pitLookAt = 0;
+let pitLookTimer = null;
+function receivePit(id, d) {
+  const o = others.get(id);
+  if (agentMode || !pitView || !o || d?.k !== "look" || !pitState()?.available || !allowed(o, "pit", 1, 4)) return;
+  if (pitLookTimer || fromPit(player.pos) > 90 || !o.seenAt || isUnderground(o.seenAt.y) || fromPit(o.seenAt) > 30) return;
+  pitLookTimer = setTimeout(() => {
+    pitLookTimer = null;
+    pitLookAt = performance.now();
+    if (inTown) void worldClient.refreshState();
+  }, Math.max(60, pitLookAt + 900 - performance.now()));
+}
+
+function pitRefilled() {
+  pitFound.clear();
+  if (fromPit(player.pos) > 60 || isBelow()) return;
+  sound.play("tip");
+  toast("The pit has been refilled. Back to square one.", false, 5000);
+}
+
+function pitBoom(b) {
+  pitView.boom(b, { calm: calmEffects() });
+  const near = Math.hypot(player.pos.x - (PIT.x + b.x / 10), player.pos.z - (PIT.z + b.z / 10));
+  if (isBelow() || near > 130) return;
+  sound.play(near < 45 ? "blast" : "farblast");
+  if (near < 26 && !calmEffects()) shake = Math.max(shake, 1.1 - near / 30);
+  const dusty = near < PIT_RING;
+  if (dusty && !pitDusty) toast("Not a scratch on you, just a lot of dirt.", false, 5000);
+  pitDusty = dusty;
+}
+
+/** Shut to AI residents: they aren't told how deep it is, so they'd walk on air. */
+let pitGateShut = false;
+function shutPitGate() {
+  if (!pitView || pitGateShut) return;
+  pitGateShut = true;
+  const r = PIT.radius + 0.42;
+  for (let a = PIT_GATE.angle - PIT_GATE.half; a <= PIT_GATE.angle + PIT_GATE.half; a += 0.03) {
+    const x = PIT.x + Math.cos(a) * r;
+    const z = PIT.z + Math.sin(a) * r;
+    world.physics.box(x - 0.25, x + 0.25, -1, 3, z - 0.25, z + 0.25);
+  }
+}
+
+function tickPit(dt, now, night) {
+  if (!pitView) return;
+  const at = serviceNow();
+  // Digging carries on wherever you are, so the ground is right when you get there.
+  const booms = pitTimeline.tick(at);
+  for (const b of booms) pitBoom(b);
+  if (pitVersion !== pitField.version) {
+    pitVersion = pitField.version;
+    for (const id of pitField.found()) {
+      if (pitFound.has(id)) continue;
+      pitFound.add(id);
+      if (booms.length && fromPit(player.pos) < 60) toast(`You've dug up ${FINDS.find((f) => f.id === id).name}!`, false, 7000);
+    }
+  }
+  if (wasBelow) return;
+  const live = pitTimeline.live(at);
+  const aiming = deskOpen === "pit";
+  pitView.setQuality(cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode));
+  pitView.update(dt, { camera, now, night, calm: calmEffects(), live, aim: aiming ? { ...aimSpot(aim), ok: pitNow().canThrow } : null, sun: world.sun, hemi: world.hemi });
+  if (live.length && !pitHorn && fromPit(player.pos) < 45) sound.play("horn");
+  pitHorn = live.length > 0;
+  if (aiming && (booms.length || performance.now() - pitPainted > 200)) {
+    pitPainted = performance.now();
+    refreshPit();
+  }
+}
 
 // ---------- Races ----------
 
@@ -2928,6 +3110,7 @@ function updatePoiHud() {
 function openKiosk(attraction) {
   if (!inTown || !attraction || kioskModal.isOpen || mapModal.isOpen) return;
   if (attraction.kind === "lab") return openDesk();
+  if (attraction.kind === "pit") return openPit();
   if (openPanel) closePanel();
   document.exitPointerLock?.();
   input.enabled = false;
@@ -3178,7 +3361,7 @@ function tick(dt) {
     avatar.animate(dt, player.speed, !player.grounded);
     if (!agentMode) tickRace();
     player.placeCamera(camera, dt);
-    if (vortexView) placeDeskCamera(dt);
+    if (vortexView || pitView) placeDeskCamera(dt);
     if (shake > 0) {
       shake = Math.max(0, shake - dt * 1.6);
       camera.position.y += Math.sin(performance.now() / 28) * 0.07 * shake;
@@ -3232,6 +3415,8 @@ function tick(dt) {
   const { day, night } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
   nightNow = night;
   tickVortex(dt, now, night);
+  tickPit(dt, now, night);
+  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");

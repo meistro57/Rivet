@@ -396,10 +396,33 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 #vortex .vortex-tints { display: flex; gap: 8px; }
 #vortex .vortex-tints button { width: 36px; height: 36px; border-radius: 50%; border: 2px solid #0005; }
 #vortex .vortex-tints button[aria-pressed=true] { box-shadow: 0 0 0 2px #1d272b, 0 0 0 5px var(--cream); }
-#hud.at-desk > :not(#vortex):not(#toasts) { visibility: hidden; }
+#hud.at-desk > :not(#vortex):not(#pit):not(#toasts) { visibility: hidden; }
 @media (max-width: 700px) and (orientation: portrait) {
   #vortex { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 46dvh; padding: 12px var(--safe-r) calc(var(--safe-b) + 6px) var(--safe-l); border-width: 2px 0 0; border-radius: 0; }
   #vortex .gauge { display: none; } /* the console in the chamber view has the real ones */
   #vortex .vortex-levers { grid-template-columns: 1fr 1fr; gap: 8px 16px; }
   #vortex .lever small { display: none; }
+}
+
+/* ---------- The Blast Pit ---------- */
+#pit { position: absolute; left: 50%; bottom: var(--safe-b); transform: translateX(-50%); width: min(620px, calc(100vw - 28px)); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; align-items: center; padding: 12px 16px; background: #2b1c14f2; color: var(--cream); border: 2px solid #c98a35; border-radius: 6px; box-shadow: 0 14px 44px #0009; z-index: 6; }
+#pit h2 { margin: 0; font: 700 26px/1 "Barlow Condensed", sans-serif; }
+#pit .pit-head { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#pit .pit-status { margin: 0; font-weight: 600; color: #ffd58a; min-height: 2.6em; line-height: 1.3; display: flex; align-items: center; }
+#pit .note { display: none; }
+#pit .pit-buttons { grid-column: 1 / -1; display: grid; grid-template-columns: 1.7fr 1fr; gap: 10px; }
+#pit .big { min-height: 52px; border: 0; border-radius: 6px; padding: 0 10px; font: 600 17px Barlow, sans-serif; box-shadow: inset 0 -4px 0 #0003; }
+#pit .big.fire { background: #d8402a; color: #fff; font-size: 20px; }
+#pit .big.refill { background: #7d5a3c; color: #fff3d6; font-size: 16px; }
+#pit .big:active { box-shadow: none; transform: translateY(2px); }
+#pit .big:disabled, #pit .big[aria-disabled=true] { opacity: .45; }
+#pit .pit-stats { display: flex; justify-content: flex-end; gap: 20px; }
+#pit .pit-buttons { order: 1; }
+#pit .pit-stats div { display: grid; text-align: right; }
+#pit .pit-stats span { font-size: 13px; color: #d9c3a5; }
+#pit .pit-stats b { font: 700 24px/1.1 "Barlow Condensed", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 700px) and (orientation: portrait) {
+  #pit { left: 0; right: 0; bottom: 0; transform: none; width: auto; grid-template-columns: 1fr; padding: 12px var(--safe-r) calc(var(--safe-b) + 6px) var(--safe-l); border-width: 2px 0 0; border-radius: 0; }
+  #pit .pit-stats { justify-content: space-between; }
+  #pit .pit-stats div { text-align: left; }
 }

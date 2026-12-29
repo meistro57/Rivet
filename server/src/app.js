@@ -78,6 +78,7 @@ const API_ROUTES = new Set([
   "/world/construction/undo",
   "/world/scenario/interact",
   "/world/mine/act",
+  "/world/pit/act",
 ]);
 const PRESENCE_PROOF_WINDOW_MS = 120_000;
 
@@ -1221,6 +1222,8 @@ export function createAuthService(config, deps = {}) {
           );
         } else if (path === "/world/mine/act") {
           await handleWorld(req, res, "mine-act", (credential, payload) => world.mineAct(credential.sub, payload));
+        } else if (path === "/world/pit/act") {
+          await handleWorld(req, res, "pit-act", (credential, payload) => world.pitAct(credential.sub, payload));
         }
         return;
       }

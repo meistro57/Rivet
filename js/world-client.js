@@ -13,8 +13,8 @@ export class WorldClientError extends Error {
   }
 }
 
-/** Is `held` a later look at the mine than `incoming`? Both are stamped by the service's clock. */
-const newerMine = (held, incoming) =>
+/** Is `held` a later look at the mine (or the pit) than `incoming`? Both are stamped by the service's clock. */
+const newer = (held, incoming) =>
   Boolean(held?.available && incoming?.available) &&
   (held.at > incoming.at || (held.at === incoming.at && held.revision > incoming.revision));
 
@@ -88,7 +88,8 @@ export class WorldClient {
     try {
       const state = await this.request({ action: "state", path: "/world/state", payload: {} });
       // A poll that set off before our last swing must not wind the mine back.
-      if (newerMine(this.state?.mine, state.mine)) state.mine = this.state.mine;
+      if (newer(this.state?.mine, state.mine)) state.mine = this.state.mine;
+      if (newer(this.state?.pit, state.pit)) state.pit = this.state.pit;
       this.state = state;
       this.onState(state);
       return state;
@@ -239,8 +240,34 @@ export class WorldClient {
       void this.refreshState(); // we were wrong about something, so look again
       throw error;
     }
-    if (this.state && !newerMine(this.state.mine, result.mine)) {
+    if (this.state && !newer(this.state.mine, result.mine)) {
       this.state = { ...this.state, mine: result.mine };
+      this.onState(this.state);
+    }
+    return result.outcome;
+  }
+
+  /**
+   * One Blast Pit action: { act: "throw", x, z } in tenths of a metre, or
+   * { act: "refill" }. A lost answer is asked for once more with the same key,
+   * and the service won't carry it out twice.
+   */
+  async pitAct(action) {
+    const turn = this.state?.pit?.turn;
+    if (!Number.isSafeInteger(turn)) throw new WorldClientError(this.state?.pit?.reason ?? "world_unavailable");
+    const send = { action: "pit-act", path: "/world/pit/act", payload: { ...action, turn, idempotencyKey: this.#key() } };
+    let result;
+    try {
+      result = await this.request(send).catch((error) => {
+        if (error.code !== "service_offline") throw error;
+        return this.request(send);
+      });
+    } catch (error) {
+      void this.refreshState();
+      throw error;
+    }
+    if (this.state && !newer(this.state.pit, result.pit)) {
+      this.state = { ...this.state, pit: result.pit };
       this.onState(this.state);
     }
     return result.outcome;
