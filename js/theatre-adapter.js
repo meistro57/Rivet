@@ -7,7 +7,9 @@
 // caption/expression/lighting synchronization and director show state.
 
 import {
+  CURTAIN_SPEED,
   DEFAULT_CUE,
+  theatreCurtainTarget,
   THEATRE_CAST,
   THEATRE_CAST_IDS,
   THEATRE_CUES,
@@ -316,6 +318,9 @@ export class TheatreShow {
     this.adapterCheck = validateTheatreAdapter(adapter);
     this.castIds = cleanCastIds(castIds) ?? [...THEATRE_CAST_IDS];
     this.cueOverride = typeof cue === "string" && CUES.has(cue) ? cue : null;
+    this.curtainOverride = null;
+    this.curtainSpeed = CURTAIN_SPEED.initial;
+    this.stageLevel = 1;
     this.#reset();
   }
 
@@ -473,6 +478,35 @@ export class TheatreShow {
     return true;
   }
 
+  setCurtain(position) {
+    if (position === null || position === "auto") {
+      this.curtainOverride = null;
+      return true;
+    }
+    if (typeof position !== "number" || !Number.isFinite(position) || position < 0 || position > 1) return false;
+    this.curtainOverride = position;
+    return true;
+  }
+
+  setCurtainSpeed(speed) {
+    if (typeof speed !== "number" || !Number.isFinite(speed) || speed < CURTAIN_SPEED.min || speed > CURTAIN_SPEED.max) return false;
+    this.curtainSpeed = speed;
+    return true;
+  }
+
+  setStageLevel(level) {
+    if (typeof level !== "number" || !Number.isFinite(level) || level < 0 || level > 1) return false;
+    this.stageLevel = level;
+    return true;
+  }
+
+  resetStageControls() {
+    this.curtainOverride = null;
+    this.curtainSpeed = CURTAIN_SPEED.initial;
+    this.stageLevel = 1;
+    this.cueOverride = null;
+  }
+
   setAdapter(adapter) {
     this.adapter = adapter;
     this.adapterCheck = validateTheatreAdapter(adapter);
@@ -510,6 +544,10 @@ export class TheatreShow {
       cue: this.cue,
       eventCue: this.eventCue,
       cueOverride: this.cueOverride,
+      curtainOverride: this.curtainOverride,
+      curtainTarget: theatreCurtainTarget(this.status, this.curtainOverride),
+      curtainSpeed: this.curtainSpeed,
+      stageLevel: this.stageLevel,
       recentLines: this.recentLines.map((line) => ({ ...line })),
       error: this.error,
     };

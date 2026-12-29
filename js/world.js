@@ -82,6 +82,7 @@ export class World {
     this.lamps = [];
     this.signs = [];
     this.panes = []; // clear shop glass, drawn as one mesh
+    this.dryTheatre = null;
     this.dry = null; // indoor space you can see into, where snow must not fall
     this.rand = seeded(1871);
 
@@ -113,6 +114,9 @@ export class World {
     for (const venue of venues) venue.build(this.#kit());
     if (this.interiorsEnabled && this.theatreEnabled) {
       this.interiorPhysics.set(THEATRE_INTERIOR.id, installRoomPhysics(this.physics, THEATRE_INTERIOR));
+      const room = THEATRE_INTERIOR, b = room.interiorBounds;
+      const place = new T.Matrix4().makeRotationY(room.origin.yaw).setPosition(room.origin.x, room.origin.y, room.origin.z);
+      this.dryTheatre = new T.Box3(new T.Vector3(b.x0, room.floorY - 0.6, b.z0), new T.Vector3(b.x1, room.ceilingY + 0.2, b.z1)).applyMatrix4(place);
     }
     this.#finish();
     this.#sky(touch);
@@ -1047,8 +1051,8 @@ export class World {
     this.snowMat = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { t: { value: 0 }, eye: { value: new T.Vector3() }, shade: { value: 1 }, dryMin: { value: this.dry.min }, dryMax: { value: this.dry.max } },
-      vertexShader: `uniform float t; uniform vec3 eye, dryMin, dryMax; varying float a;
+      uniforms: { t: { value: 0 }, eye: { value: new T.Vector3() }, shade: { value: 1 }, dryMin: { value: this.dry.min }, dryMax: { value: this.dry.max }, dryTheatreMin: { value: this.dryTheatre?.min ?? this.dry.min }, dryTheatreMax: { value: this.dryTheatre?.max ?? this.dry.min } },
+      vertexShader: `uniform float t; uniform vec3 eye, dryMin, dryMax, dryTheatreMin, dryTheatreMax; varying float a;
         void main(){
           vec3 size = vec3(60., 30., 60.);
           vec3 p = position * size;
@@ -1057,7 +1061,7 @@ export class World {
           p = mod(p - eye, size) - size * .5 + eye;
           vec4 v = modelViewMatrix * vec4(p, 1.);
           a = smoothstep(32., 10., -v.z);
-          if (all(greaterThan(p, dryMin)) && all(lessThan(p, dryMax))) a = 0.;
+          if ((all(greaterThan(p, dryMin)) && all(lessThan(p, dryMax))) || (all(greaterThan(p, dryTheatreMin)) && all(lessThan(p, dryTheatreMax)))) a = 0.;
           gl_PointSize = clamp(90. / -v.z, 1.5, 9.);
           gl_Position = projectionMatrix * v;
         }`,

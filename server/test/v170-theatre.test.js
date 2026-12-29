@@ -45,6 +45,7 @@ import {
   theatreBudget,
   theatreCaptionLine,
   theatreContains,
+  theatreCurtainStep,
   theatreLocal,
   theatreLocalToWorld,
 } from "../../js/theatre-core.js";
@@ -59,6 +60,7 @@ import {
   validateTheatreAdapter,
 } from "../../js/theatre-adapter.js";
 import { createInteriorSystem } from "../../js/interior-view.js";
+import { createTheatrePanel } from "../../js/theatre-panel.js";
 import { TheatreView, theatreVenue } from "../../js/theatre-view.js";
 import { FOUNDRY, FOUNDRY_ASSETS } from "../../js/foundry-core.js";
 import { validateManifest } from "../../js/asset-core.js";
@@ -637,7 +639,8 @@ test("the stage view builds five performers, moving gears, curtains, cues, culli
   assert.equal(diag.budget.performerDetails, false);
   assert.equal(view.motes.visible, false);
   assert.equal(view.detailGroups.every((g) => g.visible === false), true);
-  assert.equal(view.curtainFolds.filter((f) => f.mesh.visible).length, 2 * diag.budget.curtainFolds);
+  assert.equal(view.curtainPanels.length, 2);
+  assert.ok(view.curtainPanels.every(({ mesh }) => mesh.geometry.userData.folds === diag.budget.curtainFolds));
   view.setQuality("high", { touch: true });
   diag = view.diagnostics();
   assert.equal(diag.touch, true);
@@ -740,4 +743,142 @@ test("the theatre coexists with Grommet's Grooves, the trail and Asset Foundry w
   assert.equal(theatreRoom.id, ROOM.id);
   assert.equal(theatreLocal(localToWorld(ROOM, { x: 1.5, z: -2.5 })).x, 1.5);
   assert.equal(theatreLocalToWorld({ x: 1.5, z: -2.5 }).x, ROOM.origin.x + 1.5);
+});
+
+test("continuous velvet curtains occlude the full stage and retract at every quality tier", () => {
+  const world = theatreWorld();
+  const view = new TheatreView({ scene: world.scene, world, tier: "high" });
+  const show = new TheatreShow({ adapter: createMockChatBridgeAdapter() });
+  const camera = { position: new T.Vector3(73, 2, -29.7) };
+  const update = () => {
+    view.update(0.1, { active: true, camera, now: 1, night: 0.5, calm: true, show: show.snapshot() });
+    view.group.updateMatrixWorld(true);
+  };
+  const hit = (x, y) => {
+    const start = theatreLocalToWorld({ x, y, z: THEATRE.stageFrontZ + 2 });
+    return new T.Raycaster(new T.Vector3(start.x, start.y, start.z), new T.Vector3(0, 0, -1))
+      .intersectObjects(view.curtainPanels.map((p) => p.mesh)).length > 0;
+  };
+  let disposed = false;
+  view.curtainPanels[0].mesh.geometry.addEventListener("dispose", () => { disposed = true; });
+  for (const touch of [false, true]) for (const tier of ["low", "medium", "high"]) {
+    view.setQuality(tier, { touch });
+    show.setCurtain(0);
+    update();
+    assert.equal(view.curtainOpen, 0);
+    for (let x = -7; x <= 7; x += 0.2) for (const y of [THEATRE.stageY + 0.1, 2, 4, 6.5]) {
+      assert.ok(hit(x, y), `gap at ${x},${y} (${tier}, touch=${touch})`);
+    }
+    assert.ok(hit(0, 3), "center seam overlaps");
+    show.setCurtain(0.5);
+    update();
+    assert.equal(view.curtainOpen, 0.5);
+    assert.equal(hit(0, 3), false);
+    assert.ok(hit(-6.7, 3) && hit(6.7, 3), "edges remain at the wings");
+    show.setCurtain(1);
+    update();
+    for (const x of [-5, -2, 0, 2, 5]) assert.equal(hit(x, 3), false);
+    assert.ok(view.curtainTieBacks.every((tie) => tie.visible));
+  }
+  assert.ok(disposed, "old LOD geometry is disposed");
+  show.setCue("spotlight");
+  show.setStageLevel(0);
+  update();
+  assert.ok([...view.washLights, ...view.spotLights].filter((l) => l.visible).every((l) => l.intensity === 0));
+  assert.equal(view.lamps.length, 1, "house light stays on");
+  show.setStageLevel(0.6);
+  update();
+  assert.ok(view.washLights.some((l) => l.visible && l.intensity > 0));
+  assert.ok(view.lamps.length > 1);
+  view.dispose();
+});
+
+test("manual curtain and dimmer controls are independent of the show and bounded", () => {
+  const show = new TheatreShow({ adapter: createMockChatBridgeAdapter() });
+  assert.equal(show.snapshot().curtainTarget, 0);
+  for (const bad of [-1, 1.1, NaN, Infinity, "0.5", {}]) {
+    assert.equal(show.setCurtain(bad), false);
+    assert.equal(show.setStageLevel(bad), false);
+  }
+  for (const bad of [-1, 0.49, 2.01, NaN, Infinity, "1"]) assert.equal(show.setCurtainSpeed(bad), false);
+  assert.ok(show.setCurtain(0.42));
+  assert.ok(show.setCurtainSpeed(1.8));
+  assert.ok(show.setStageLevel(0.3));
+  show.start(); show.pause(); show.resume(); show.stop();
+  assert.equal(show.snapshot().curtainTarget, 0.42);
+  assert.equal(show.snapshot().curtainSpeed, 1.8);
+  assert.equal(show.snapshot().stageLevel, 0.3);
+  show.setCue("blackout");
+  show.resetStageControls();
+  assert.equal(show.snapshot().curtainOverride, null);
+  assert.equal(show.snapshot().curtainSpeed, 1);
+  assert.equal(show.snapshot().stageLevel, 1);
+  assert.equal(show.snapshot().cueOverride, null);
+  show.start();
+  assert.equal(show.snapshot().curtainTarget, 1);
+  show.stop();
+  assert.equal(show.snapshot().curtainTarget, 0);
+  assert.ok(theatreCurtainStep(0, 1, 0.1, 2) > theatreCurtainStep(0, 1, 0.1, 0.5));
+  assert.equal(theatreCurtainStep(0, 1, 0, 1, true), 1);
+  let x = 0;
+  for (let i = 0; i < 200; i++) x = theatreCurtainStep(x, 1, 0.016);
+  assert.equal(x, 1);
+});
+
+test("stage desk exposes working preset, position, speed, dimmer and reset controls", () => {
+  class Node {
+    constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.attrs = {}; this.value = ""; this.checked = false; this.textContent = ""; }
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
+    addEventListener(type, cb) { this.events[type] = cb; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    querySelector(tag) { return this.find((n) => n.tag === tag); }
+    find(predicate) {
+      if (predicate(this)) return this;
+      for (const c of this.children) if (c instanceof Node) { const n = c.find(predicate); if (n) return n; }
+      return null;
+    }
+  }
+  const previous = globalThis.document;
+  globalThis.document = { createElement: (tag) => new Node(tag) };
+  try {
+    const show = new TheatreShow({ adapter: createMockChatBridgeAdapter() });
+    const panel = createTheatrePanel({
+      onCurtain: (v) => show.setCurtain(v),
+      onCurtainSpeed: (v) => show.setCurtainSpeed(v),
+      onStageLevel: (v) => show.setStageLevel(v),
+      onReset: () => show.resetStageControls(),
+    });
+    panel.refresh(show.snapshot(), 0);
+    const button = (label) => panel.node.find((n) => n.tag === "button" && n.children.includes(label));
+    const slider = (label) => panel.node.find((n) => n.tag === "label" && n.children.some((c) => c instanceof Node && c.children.includes(label))).querySelector("input");
+    button("Open").events.click();
+    panel.refresh(show.snapshot(), 0.25);
+    assert.equal(button("Open").attrs["aria-pressed"], "true");
+    assert.equal(slider("Curtain position").value, "100");
+    const pos = slider("Curtain position"); pos.value = "37"; pos.events.input();
+    const speed = slider("Travel speed"); speed.value = "1.5"; speed.events.input();
+    const light = slider("Stage lights"); light.value = "25"; light.events.input();
+    assert.equal(show.snapshot().curtainTarget, 0.37);
+    assert.equal(show.snapshot().curtainSpeed, 1.5);
+    assert.equal(show.snapshot().stageLevel, 0.25);
+    button("Reset stage controls").events.click();
+    panel.refresh(show.snapshot(), 0.37);
+    assert.equal(button("Auto").attrs["aria-pressed"], "true");
+    assert.equal(light.value, "100");
+  } finally { globalThis.document = previous; }
+});
+
+test("winter snow excludes the theatre interior only when enabled", () => {
+  const world = theatreWorld({ month: 11 });
+  const center = theatreLocalToWorld({ x: 0, y: 3, z: -12 });
+  assert.ok(world.dryTheatre.containsPoint(new T.Vector3(center.x, center.y, center.z)));
+  assert.equal(world.dryTheatre.containsPoint(new T.Vector3(0, 3, 0)), false);
+  assert.equal(world.dryTheatre.containsPoint(new T.Vector3(center.x, 20, center.z)), false);
+  assert.equal(world.snowMat.uniforms.dryTheatreMin.value, world.dryTheatre.min);
+  assert.equal(world.snowMat.uniforms.dryTheatreMax.value, world.dryTheatre.max);
+  assert.match(world.snowMat.vertexShader, /greaterThan\(p, dryTheatreMin\)/);
+  const off = new World(new T.Scene(), { touch: true, month: 11, interiors: true, theatre: false });
+  assert.equal(off.dryTheatre, null);
+  assert.equal(off.snowMat.uniforms.dryTheatreMin.value, off.snowMat.uniforms.dryTheatreMax.value);
 });

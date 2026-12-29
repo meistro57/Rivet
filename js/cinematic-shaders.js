@@ -369,7 +369,7 @@ void main(){
 
 export const FIELD_VERTEX = `
 uniform sampler2D tPos;
-uniform vec3 eye, box, wind, ambient, sunColor, flashColor, dryMin, dryMax;
+uniform vec3 eye, box, wind, ambient, sunColor, flashColor, dryMin, dryMax, dryTheatreMin, dryTheatreMax;
 uniform float side, fall, size, stretch, time, pixel, kind, flash;
 uniform highp sampler2DShadow tShadow;
 uniform mat4 sunMatrix;
@@ -419,7 +419,7 @@ void main(){
   else if (kind < 1.5) { tone = vec4(light, .92 * a); }
   else if (kind < 2.5) { tone = vec4(sunColor * sunny * 1.2 + light * .2, a * (.05 + .4 * s * s) * (.6 + .4 * sin(time * 2. + s * 50.))); }
   else { tone = vec4(light * mix(vec3(.75, .32, .08), vec3(.8, .6, .15), fract(s * 7.)), a); }
-  if (all(greaterThan(w, dryMin)) && all(lessThan(w, dryMax))) tone.a = 0.;
+  if ((all(greaterThan(w, dryMin)) && all(lessThan(w, dryMax))) || (all(greaterThan(w, dryTheatreMin)) && all(lessThan(w, dryTheatreMax)))) tone.a = 0.;
   gl_Position = tone.a < .004 ? vec4(2., 2., 2., 1.) : projectionMatrix * v;
 }`;
 

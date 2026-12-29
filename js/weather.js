@@ -79,6 +79,7 @@ export class WeatherView {
     this.lastPulse = 0;
     this.flashNow = 0; // 0 to 1, for a renderer that lights the sky itself
     this.overlay = true;
+    this.sheltered = false;
     this.resize();
     addEventListener("resize", () => this.resize());
   }
@@ -129,8 +130,19 @@ export class WeatherView {
   /** Off when the renderer draws the weather in 3D. Thunder and its timing carry on either way. */
   setOverlay(on) {
     this.overlay = on === true;
-    if (this.canvas) this.canvas.hidden = !this.overlay;
-    if (!this.overlay && this.flash) this.flash.style.opacity = "0";
+    this.#syncOverlay();
+  }
+
+  setSheltered(on) {
+    if (this.sheltered === (on === true)) return;
+    this.sheltered = on === true;
+    this.#syncOverlay();
+  }
+
+  #syncOverlay() {
+    const visible = this.overlay && !this.sheltered;
+    if (this.canvas) this.canvas.hidden = !visible;
+    if (!visible && this.flash) this.flash.style.opacity = "0";
   }
 
   #clear() {
@@ -150,7 +162,7 @@ export class WeatherView {
     const h = this.height;
     const intensity = Math.max(0.15, Math.min(1, Number(weather.intensity) || 0.5));
     const wind = (weather.wind?.speed ?? 0) * 8;
-    if (!this.overlay) {
+    if (!this.overlay || this.sheltered) {
       /* drawn in 3D */
     } else if (weather.type === "rain" || weather.type === "thunder") {
       ctx.strokeStyle = weather.type === "thunder" ? "rgba(200,220,255,0.45)" : "rgba(205,225,245,0.38)";
@@ -188,7 +200,7 @@ export class WeatherView {
       const reduced = this.getReducedFlash() === true;
       const level = now < this.flashUntil ? reducedFlashOpacity(weather.intensity, reduced) : 0;
       this.flashNow = level;
-      if (this.flash) this.flash.style.opacity = this.overlay ? String(level) : "0";
+      if (this.flash) this.flash.style.opacity = this.overlay && !this.sheltered ? String(level) : "0";
     } else {
       this.flashNow = 0;
       if (this.flash) this.flash.style.opacity = "0";

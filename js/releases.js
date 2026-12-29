@@ -2,6 +2,17 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.20.0",
+    date: "2026-12-29",
+    title: "Mechanical Theatre: stage manager",
+    changes: [
+      "The crimson velvet curtains are now two continuous pleated panels with overlapping centre seams, a scalloped valance and brass tiebacks. They gather at the sides rather than leaving see-through gaps.",
+      "Press E or tap at the theatre desk for a side-mounted stage console (bottom sheet on phones). Open, close or set any curtain position, adjust travel speed and dim stage lighting independently of the mock show. Auto follows the show; Reset restores the defaults.",
+      "Shows now start only when the stage manager presses Start. Lighting cues, cast, captions and reduced-motion support remain available.",
+      "The auditorium excludes outdoor snow and screen-space weather in both renderers. Stage dust motes stay indoors. No changes to live config, permissions or external providers.",
+    ],
+  },
+  {
     version: "0.19.2",
     date: "2026-12-29",
     title: "All-venues rendering hotfix",
