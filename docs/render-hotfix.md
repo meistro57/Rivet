@@ -11,6 +11,9 @@ The all-enabled client exposed two independent defects:
   Foam coverage now stays scalar and the lighting tint is applied to its RGB
   contribution separately.
 * Football geometry is already non-indexed in the vendored Three.js version.
+* The trailhead fell through to the GitHub issue kiosk. It opens a local trail
+  guide now; only the Rivet Works attraction can open the issue kiosk, and
+  unknown attraction kinds restore input without opening a panel.
 
 The client config is unchanged. No service changes, real provider calls, or
 deployment steps are needed beyond normal static publishing if this is merged.
