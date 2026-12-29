@@ -155,7 +155,8 @@ performance claims about new content.
   `{ touch, month }` so tests/benchmarks can fix season/time.
 - **Contracts drift risk:** duplicate constants live in several places
   (`plot.js` vs `world-format.js`, `contract.js` vs `discord-auth.js`,
-  `releases.js` version vs `server/package.json`). Update both and run tests.
+  `releases.js` version vs `server/package.json`, and the agent capability list in
+  `agent-core.js`, `server/src/agents.js` and `discord-auth.js`). Update both and run tests.
 - **Identity is from signed data only:** never trust a display name, query
   parameter, or request body field for identity/role/kind. Server derives kind
   and ids from the verified credential; client derives labels from verified

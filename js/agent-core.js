@@ -5,8 +5,18 @@
 // without waiting for an LLM.
 
 import { ATTRACTIONS } from "./attractions.js";
+import { ARRIVAL, CAVERN_ORIGIN, LADDER, cavernDistance, cavernFloor, isUnderground, toWorld } from "./cavern-core.js";
+import { CAVERN_HATCH } from "./plot.js";
 
-export const AGENT_ACTIONS = Object.freeze(["look", "self", "map", "walk_to", "stop", "wave", "say"]);
+export const AGENT_ACTIONS = Object.freeze(["look", "self", "map", "walk_to", "stop", "wave", "say", "jump", "interact"]);
+
+/** Actions an operator must provision explicitly; everything else is default-on. */
+export const AGENT_OPT_IN_ACTIONS = Object.freeze(["say", "jump", "interact"]);
+
+/** What a new resident gets without any extra grant. */
+export const AGENT_DEFAULT_CAPABILITIES = Object.freeze(
+  AGENT_ACTIONS.filter((action) => !AGENT_OPT_IN_ACTIONS.includes(action)),
+);
 
 export const AGENT_LABEL_SUFFIX = " [AI]";
 
@@ -32,7 +42,15 @@ export const AGENT_LIMITS = Object.freeze({
   landmarkRadius: 25,
   lookMaxPlayers: 10,
   emoteHoldMs: 2600,
-  stuckSeconds: 2.5,
+  stuckSeconds: 0.75,
+  // The cavern sits 40 m below the test plot, so it needs its own bounds and
+  // walkability band; surface limits (walkRadius, walkableAt's -0.5..2.5) do
+  // not describe it.
+  cavernRadius: 80,
+  cavernFloorMin: -50,
+  cavernFloorMax: -30,
+  jumpCooldownMs: 1200,
+  interactRadius: 2.7,
 });
 
 export const AGENT_LANDMARKS = Object.freeze({
@@ -90,16 +108,44 @@ const round = (value, digits = 2) => {
   return Math.round(value * scale) / scale;
 };
 
-function walkableAt(physics, x, z, limits = AGENT_LIMITS) {
+/** Which floor a point belongs to: the cavern is more than 20 m under the town. */
+export function regionOf(y) {
+  return Number.isFinite(y) && isUnderground(y) ? "cavern" : "surface";
+}
+
+/** Radius and feet-height band for a region. Never loosened: each region has its own. */
+export function regionLimits(region, limits = AGENT_LIMITS) {
+  if (region === "cavern") {
+    return {
+      radius: limits.cavernRadius ?? AGENT_LIMITS.cavernRadius,
+      minY: limits.cavernFloorMin ?? AGENT_LIMITS.cavernFloorMin,
+      maxY: limits.cavernFloorMax ?? AGENT_LIMITS.cavernFloorMax,
+      origin: CAVERN_ORIGIN,
+    };
+  }
+  return { radius: limits.walkRadius, minY: -0.5, maxY: 2.5, origin: { x: 0, z: 0 } };
+}
+
+function walkableAt(physics, x, z, limits = AGENT_LIMITS, region = "surface") {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-  if (Math.hypot(x, z) > limits.walkRadius) return null;
+  const bounds = regionLimits(region, limits);
+  if (Math.hypot(x - bounds.origin.x, z - bounds.origin.z) > bounds.radius) return null;
   let y;
   try {
-    y = physics.ground(x, z, 0.25);
+    // Feet at 0.25 (or 0.25 below the cavern ceiling band) so the probe asks the
+    // right floor's ground() and collide() rules, exactly as a player on it.
+    y = physics.ground(x, z, region === "cavern" ? -39.75 : 0.25);
   } catch {
     return null;
   }
-  if (!Number.isFinite(y) || y < -0.5 || y > 2.5) return null;
+  if (!Number.isFinite(y) || y < bounds.minY || y > bounds.maxY) return null;
+  if (region === "cavern") {
+    // Must still be in the cavern's own air: off the rock, under the roof.
+    const lx = x - CAVERN_ORIGIN.x;
+    const lz = z - CAVERN_ORIGIN.z;
+    if (cavernDistance(lx, lz) > -0.6) return null;
+    if (y - CAVERN_ORIGIN.y > cavernFloor(lx, lz) + 6) return null;
+  }
   const probe = { x, y, z };
   let hit = true;
   try {
@@ -110,17 +156,21 @@ function walkableAt(physics, x, z, limits = AGENT_LIMITS) {
   return hit ? null : y;
 }
 
-function cellPoint(cell) {
-  return { x: cell.cx * AGENT_LIMITS.gridCell, z: cell.cz * AGENT_LIMITS.gridCell };
+function cellPoint(cell, origin = { x: 0, z: 0 }) {
+  return {
+    x: origin.x + cell.cx * AGENT_LIMITS.gridCell,
+    z: origin.z + cell.cz * AGENT_LIMITS.gridCell,
+  };
 }
 
-function pointToCell(x, z) {
+function pointToCell(x, z, origin = { x: 0, z: 0 }) {
   const cell = AGENT_LIMITS.gridCell;
-  return { cx: Math.round(x / cell), cz: Math.round(z / cell) };
+  return { cx: Math.round((x - origin.x) / cell), cz: Math.round((z - origin.z) / cell) };
 }
 
-function snapFreeCell(physics, start, limits, isFree) {
-  const max = Math.ceil(limits.walkRadius / AGENT_LIMITS.gridCell) + limits.gridPaddingCells;
+function snapFreeCell(physics, start, limits, isFree, origin = { x: 0, z: 0 }, region = "surface") {
+  const reach = regionLimits(region, limits).radius;
+  const max = Math.ceil(reach / AGENT_LIMITS.gridCell) + limits.gridPaddingCells;
   const pad = limits.gridPaddingCells;
   for (let radius = 0; radius <= pad; radius += 1) {
     let best = null;
@@ -132,8 +182,11 @@ function snapFreeCell(physics, start, limits, isFree) {
         const cz = start.cz + dcz;
         if (Math.abs(cx) > max || Math.abs(cz) > max) continue;
         if (!isFree(cx, cz)) continue;
-        const p = cellPoint({ cx, cz });
-        const distance = Math.hypot(p.x - start.cx * limits.gridCell, p.z - start.cz * limits.gridCell);
+        const p = cellPoint({ cx, cz }, origin);
+        const distance = Math.hypot(
+          p.x - (origin.x + start.cx * limits.gridCell),
+          p.z - (origin.z + start.cz * limits.gridCell),
+        );
         if (distance < bestDistance) {
           best = { cx, cz };
           bestDistance = distance;
@@ -210,24 +263,32 @@ export function findPath(physics, from, to, options = {}) {
   const limits = { ...AGENT_LIMITS, ...options };
   if (!physics || !from || !to) return { ok: false, error: "invalid_path" };
   if (!Number.isFinite(to.x) || !Number.isFinite(to.z)) return { ok: false, error: "invalid_target" };
-  if (Math.hypot(to.x, to.z) > limits.walkRadius) return { ok: false, error: "out_of_bounds" };
   if (!Number.isFinite(from.x) || !Number.isFinite(from.z)) return { ok: false, error: "invalid_position" };
+  // One path never crosses between floors: the surface grid and the cavern
+  // grid are separate walkability problems, joined only by the hatch.
+  const region = options.region ?? regionOf(from.y ?? 0.25);
+  const bounds = regionLimits(region, limits);
+  const origin = bounds.origin;
+  if (Math.hypot(to.x - origin.x, to.z - origin.z) > bounds.radius) return { ok: false, error: "out_of_bounds" };
+  if (options.region === undefined && Number.isFinite(to.y) && regionOf(to.y) !== region) {
+    return { ok: false, error: "out_of_bounds" };
+  }
 
   const freeCache = new Map();
   const isFree = (cx, cz) => {
     const key = keyOf(cx, cz);
     if (freeCache.has(key)) return freeCache.get(key);
-    const p = cellPoint({ cx, cz });
-    const free = walkableAt(physics, p.x, p.z, limits) !== null;
+    const p = cellPoint({ cx, cz }, origin);
+    const free = walkableAt(physics, p.x, p.z, limits, region) !== null;
     freeCache.set(key, free);
     return free;
   };
-  const maxCell = Math.ceil(limits.walkRadius / limits.gridCell) + limits.gridPaddingCells;
+  const maxCell = Math.ceil(bounds.radius / limits.gridCell) + limits.gridPaddingCells;
   const inside = (cx, cz) => Math.abs(cx) <= maxCell && Math.abs(cz) <= maxCell;
   const free = (cx, cz) => inside(cx, cz) && isFree(cx, cz);
 
-  const startCell = snapFreeCell(physics, pointToCell(from.x, from.z), limits, isFree);
-  const goalCell = snapFreeCell(physics, pointToCell(to.x, to.z), limits, isFree);
+  const startCell = snapFreeCell(physics, pointToCell(from.x, from.z, origin), limits, isFree, origin, region);
+  const goalCell = snapFreeCell(physics, pointToCell(to.x, to.z, origin), limits, isFree, origin, region);
   if (!startCell || !goalCell) return { ok: false, error: "no_path" };
 
   let cells;
@@ -301,25 +362,26 @@ export function findPath(physics, from, to, options = {}) {
     const last = points[points.length - 1];
     if (!last || Math.hypot(last.x - point.x, last.z - point.z) > 0.05) points.push(point);
   };
-  const startFree = walkableAt(physics, from.x, from.z, limits) !== null;
-  pushPoint(startFree ? { x: from.x, z: from.z } : cellPoint(startCell));
-  for (const cell of cells) pushPoint(cellPoint(cell));
-  const goalFree = walkableAt(physics, to.x, to.z, limits) !== null;
+  const startFree = walkableAt(physics, from.x, from.z, limits, region) !== null;
+  pushPoint(startFree ? { x: from.x, z: from.z } : cellPoint(startCell, origin));
+  for (const cell of cells) pushPoint(cellPoint(cell, origin));
+  const goalFree = walkableAt(physics, to.x, to.z, limits, region) !== null;
   const last = points[points.length - 1];
-  if (goalFree && last && segmentWalkable(physics, last, to, limits)) {
+  if (goalFree && last && segmentWalkable(physics, last, to, limits, region)) {
     pushPoint({ x: to.x, z: to.z });
   } else if (last && Math.hypot(last.x - to.x, last.z - to.z) <= 0.05) {
     // Already standing on the snapped target cell.
   } else if (goalFree && !last) {
     pushPoint({ x: to.x, z: to.z });
   }
-  const smoothed = smoothPath(physics, points, limits);
+  const smoothed = smoothPath(physics, points, limits, region);
   let length = 0;
   for (let i = 1; i < smoothed.length; i += 1) {
     length += Math.hypot(smoothed[i].x - smoothed[i - 1].x, smoothed[i].z - smoothed[i - 1].z);
   }
   return {
     ok: true,
+    region,
     points: smoothed,
     length: round(length),
     expanded: cells.length,
@@ -368,6 +430,11 @@ export class AgentController {
     this.stuckAt = null;
     this.stuckTime = 0;
     this.stuckRepaths = 0;
+    this.jumpUntil = 0;
+    this.jumpUnseen = false; // asked for, but no frame has had a chance at it yet
+    this.lastJumpAt = -Infinity;
+    this.lastInteract = null;
+    this.blockedAt = null;
     this.current = "idle";
     this.lastError = null;
   }
@@ -385,19 +452,36 @@ export class AgentController {
     return { x: pos.x, y: pos.y, z: pos.z };
   }
 
-  #startPath(goal, target) {
-    const result = findPath(this.ops.physics, this.#position(), target, this.limits);
+  /** The floor this resident is actually on, judged from its measured height. */
+  #region() {
+    const pos = this.#position();
+    return regionOf(this.ops.physics.ground(pos.x, pos.z, pos.y + 0.2));
+  }
+
+  /**
+   * Plan a fresh path. `keepProgress` is for replans: a failed search must not
+   * wipe the goal or the stall budget, or the resident would silently forget
+   * what it was asked to do and start the count again.
+   */
+  #startPath(goal, target, keepProgress = false) {
+    const region = this.#region();
+    const result = findPath(this.ops.physics, this.#position(), target, { ...this.limits, region });
     if (!result.ok) {
       this.lastError = result.error;
+      if (keepProgress) {
+        this.path = null;
+        this.pathIndex = 0;
+      }
       return false;
     }
     this.path = result.points;
     this.pathIndex = 0;
     this.goal = goal;
+    this.target = target ? { x: target.x, z: target.z } : null;
     this.current = goal?.type === "patrol" ? "patrol" : "walk_to";
     this.stuckAt = null;
     this.stuckTime = 0;
-    this.stuckRepaths = 0;
+    if (!keepProgress) this.stuckRepaths = 0;
     this.lastError = null;
     return true;
   }
@@ -406,6 +490,8 @@ export class AgentController {
     if (!this.patrolEnabled || !this.capabilities.has("walk_to") || this.patrolRoute.length === 0) {
       return false;
     }
+    // Patrol is a surface route; underground the resident needs walk_to or interact.
+    if (this.#region() !== "surface") return false;
     const total = this.patrolRoute.length;
     for (let offset = 0; offset < total; offset += 1) {
       const index = (this.patrolIndex + offset) % total;
@@ -424,9 +510,11 @@ export class AgentController {
 
   #arrive() {
     const goal = this.goal;
+    this.lastInteract = null;
     this.path = null;
     this.pathIndex = 0;
     this.goal = null;
+    this.target = null;
     this.stuckAt = null;
     this.stuckTime = 0;
     this.stuckRepaths = 0;
@@ -442,21 +530,131 @@ export class AgentController {
     this.path = null;
     this.pathIndex = 0;
     this.goal = null;
+    this.target = null;
     this.stuckAt = null;
     this.stuckTime = 0;
     this.stuckRepaths = 0;
   }
 
-  /** Called once per animation frame before Player.update; returns move input. */
-  tick(dt) {
-    if (!Number.isFinite(dt) || dt <= 0) return ZERO_INPUT;
+  #jumpReady() {
+    return this.capabilities.has("jump") && this.ops.player.grounded !== false;
+  }
+
+  /** The jump input this frame, if a jump is queued, provisioned and grounded. */
+  #jumpInput() {
+    if (this.jumpUntil <= 0) return false;
+    // A headless browser can take longer than the window to draw one frame, so
+    // every request is good for at least one.
+    const unseen = this.jumpUnseen;
+    this.jumpUnseen = false;
+    if (!unseen && this.#now() > this.jumpUntil) {
+      this.jumpUntil = 0;
+      return false;
+    }
+    if (!this.#jumpReady()) return false;
+    // Consume on the frame it is actually applied, so one request is one jump.
+    this.jumpUntil = 0;
+    this.lastJumpAt = this.#now();
+    return true;
+  }
+
+  /** One bounded jump request; same grounded/cooldown rules as the keyboard. */
+  #jump() {
+    if (!this.capabilities.has("jump")) return this.#fail("capability_denied");
+    if (this.paused) return this.#fail("agent_paused");
+    if (this.ops.player.grounded === false) return this.#fail("not_grounded");
+    // A wave holds him still and would swallow the jump, so say so instead of "ok".
+    if (this.emoteHold > 0) return this.#fail("waving", { retryAfterMs: Math.ceil(this.emoteHold * 1000) });
+    const now = this.#now();
+    // A jump already queued but not yet applied still counts as pending.
+    if (this.jumpUnseen || this.jumpUntil > now) return this.#fail("jump_cooldown", { retryAfterMs: 250 });
+    if (now - this.lastJumpAt < this.limits.jumpCooldownMs) {
+      return this.#fail("jump_cooldown", {
+        retryAfterMs: Math.ceil(this.limits.jumpCooldownMs - (now - this.lastJumpAt)),
+      });
+    }
+    this.jumpUntil = now + 250;
+    this.jumpUnseen = true;
+    return { ok: true, action: "jump", region: this.#region() };
+  }
+
+  /** The hatch at world coordinates: scenario override if present, else the plot hatch. */
+  #hatch() {
+    const scenario = this.ops.getScenario?.() ?? null;
+    const spot = scenario?.hatch ?? CAVERN_HATCH;
+    return { x: spot.x, z: spot.z };
+  }
+
+  #ladder() {
+    return toWorld(LADDER, 0.05);
+  }
+
+  /** What, if anything, the resident can actually interact with from where it is. */
+  #interactionTarget() {
+    const pos = this.#position();
+    const region = this.#region();
+    if (region === "surface") {
+      if (this.ops.hatchAvailable?.() === false) return null;
+      if (pos.y > 3) return null;
+      const hatch = this.#hatch();
+      const r = this.ops.getDiscoveryRadius?.() ?? this.limits.interactRadius;
+      if (Math.hypot(hatch.x - pos.x, hatch.z - pos.z) <= r) {
+        return { kind: "hatch", action: "enter", label: "climb down the strange hatch" };
+      }
+      return null;
+    }
+    const ladder = this.#ladder();
+    if (Math.hypot(ladder.x - pos.x, ladder.z - pos.z) <= this.limits.interactRadius) {
+      return { kind: "ladder", action: "leave", label: "climb back up" };
+    }
+    return null;
+  }
+
+  #interact(input) {
+    if (!this.capabilities.has("interact")) return this.#fail("capability_denied");
+    if (this.paused) return this.#fail("agent_paused");
+    const wanted = input.target ?? "auto";
+    if (wanted !== "auto" && wanted !== "hatch" && wanted !== "ladder") {
+      return this.#fail("unknown_target");
+    }
+    const target = this.#interactionTarget();
+    if (!target || (wanted !== "auto" && target.kind !== wanted)) {
+      this.lastInteract = null;
+      return this.#fail("no_target", { region: this.#region() });
+    }
+    this.emoteHold = 0;
+    if (target.kind === "hatch") {
+      const result = this.ops.enterCavern?.();
+      if (result && result.ok === false) return this.#fail(result.error ?? "interact_failed", { target: "hatch" });
+    } else {
+      const result = this.ops.leaveCavern?.();
+      if (result && result.ok === false) return this.#fail(result.error ?? "interact_failed", { target: "ladder" });
+    }
+    this.#holdMovement();
+    const post = this.#position();
+    this.lastInteract = { kind: target.kind, action: target.action, at: this.#now() };
+    return {
+      ok: true,
+      target: target.kind,
+      action: target.action,
+      region: this.#region(),
+      position: { x: round(post.x), y: round(post.y), z: round(post.z) },
+    };
+  }
+
+  /** One frame's movement input for the real Player.update. */
+  #move(dt) {
     if (this.emoteHold > 0) {
+      // A wave holds the body still; a queued jump simply expires.
+      this.jumpUntil = 0;
+      this.jumpUnseen = false;
       this.emoteHold = Math.max(0, this.emoteHold - dt);
       return ZERO_INPUT;
     }
     if (this.paused) return ZERO_INPUT;
     if (!this.path && this.patrolEnabled) this.#nextPatrol();
-    if (!this.path) return ZERO_INPUT;
+    // No path: the body stays put, but a queued jump still goes through once.
+    if (!this.path) return { ...ZERO_INPUT, jump: this.#jumpInput() };
 
     const pos = this.ops.player.pos;
     while (this.path && this.pathIndex < this.path.length) {
@@ -470,9 +668,11 @@ export class AgentController {
         this.pathIndex += 1;
         continue;
       }
-      if (this.stuckAt && Math.hypot(pos.x - this.stuckAt.x, pos.z - this.stuckAt.z) > 0.35) {
+      if (this.stuckAt && Math.hypot(pos.x - this.stuckAt.x, pos.z - this.stuckAt.z) > 0.25) {
+        // Real progress: forget the stall and allow fresh replans next time.
         this.stuckAt = { x: pos.x, z: pos.z };
         this.stuckTime = 0;
+        this.stuckRepaths = 0;
       } else if (!this.stuckAt) {
         this.stuckAt = { x: pos.x, z: pos.z };
       } else {
@@ -481,24 +681,40 @@ export class AgentController {
       if (this.stuckTime >= this.limits.stuckSeconds) {
         this.stuckTime = 0;
         const goal = this.goal;
-        const target = { x: this.path[this.path.length - 1].x, z: this.path[this.path.length - 1].z };
+        // Replan to the original goal, never to the waypoint we are stuck on.
+        const target = this.target ?? { x: this.path[this.path.length - 1].x, z: this.path[this.path.length - 1].z };
         if (goal && this.stuckRepaths < 2) {
           this.stuckRepaths += 1;
-          this.#startPath(goal, target);
-          return ZERO_INPUT;
+          // A blocked waypoint gets a fresh grid search from where we actually
+          // are, and one grounded jump if that capability is provisioned.
+          if (this.#jumpReady() && this.stuckRepaths === 1) {
+            this.jumpUntil = this.#now() + 250;
+            this.jumpUnseen = true;
+          }
+          const replanned = this.#startPath(goal, target, true);
+          if (replanned) return { ...ZERO_INPUT, jump: this.#jumpInput() };
+          // No fresh route exists: stop here rather than pushing into the same wall.
         }
         this.#holdMovement();
         this.patrolEnabled = false;
-        this.current = "stuck";
-        this.lastError = "stuck";
+        this.current = "blocked";
+        this.lastError = "blocked";
+        this.lastInteract = null;
+        this.blockedAt = { x: round(pos.x), z: round(pos.z) };
         return ZERO_INPUT;
       }
       this.ops.player.cam.yaw = Math.atan2(dx, dz);
       this.current = this.goal?.type === "patrol" ? "patrol" : "walk_to";
-      return { x: 0, y: 1, run: false, jump: false };
+      return { x: 0, y: 1, run: false, jump: this.#jumpInput() };
     }
     if (this.path) this.#arrive();
-    return ZERO_INPUT;
+    return { ...ZERO_INPUT, jump: this.#jumpInput() };
+  }
+
+  /** Called once per animation frame before Player.update; returns move input. */
+  tick(dt) {
+    if (!Number.isFinite(dt) || dt <= 0) return ZERO_INPUT;
+    return this.#move(dt);
   }
 
   setPaused(paused) {
@@ -529,6 +745,7 @@ export class AgentController {
       label: this.label,
       kind: "agent",
       position: { x: round(pos.x), y: round(pos.y), z: round(pos.z) },
+      region: this.#region(),
       yaw: round(Number.isFinite(player.yaw) ? player.yaw : 0, 3),
       speed: round(Number.isFinite(player.speed) ? player.speed : 0),
       grounded: player.grounded !== false,
@@ -536,6 +753,8 @@ export class AgentController {
       paused: this.paused,
       state: this.current,
       lastError: this.lastError,
+      blockedAt: this.blockedAt ? { ...this.blockedAt } : null,
+      lastInteract: this.lastInteract ? { ...this.lastInteract } : null,
       sayEnabled: this.sayEnabled && this.capabilities.has("say"),
       capabilities: [...this.capabilities],
       patrol: {
@@ -596,9 +815,23 @@ export class AgentController {
 
   #map() {
     const attractions = this.ops.attractions ?? ATTRACTIONS;
+    const region = this.#region();
+    const bounds = regionLimits(region, this.limits);
     return {
-      bounds: { radius: this.limits.walkRadius },
+      region,
+      bounds: { radius: bounds.radius, minY: bounds.minY, maxY: bounds.maxY },
       current: this.status().position,
+      interactions:
+        region === "surface"
+          ? [{ target: "hatch", action: "enter", x: round(this.#hatch().x), z: round(this.#hatch().z) }]
+          : [
+              {
+                target: "ladder",
+                action: "leave",
+                x: round(this.#ladder().x),
+                z: round(this.#ladder().z),
+              },
+            ],
       landmarks: Object.values(this.landmarks).map((landmark) => ({
         id: landmark.id,
         name: landmark.name,
@@ -618,13 +851,16 @@ export class AgentController {
   #walkTo(input) {
     let target = null;
     let goal = null;
+    const region = this.#region();
     if (typeof input.landmark === "string") {
+      if (region !== "surface") return this.#fail("wrong_region", { region });
       const landmark = this.landmarks[input.landmark];
       if (!landmark) return this.#fail("unknown_landmark");
       target = { x: landmark.x, z: landmark.z };
       goal = { type: "landmark", landmark: landmark.id };
     } else if (Number.isFinite(input.x) && Number.isFinite(input.z)) {
-      if (Math.hypot(input.x, input.z) > this.limits.walkRadius) {
+      const bounds = regionLimits(region, this.limits);
+      if (Math.hypot(input.x - bounds.origin.x, input.z - bounds.origin.z) > bounds.radius) {
         return this.#fail("out_of_bounds");
       }
       target = { x: input.x, z: input.z };
@@ -716,6 +952,10 @@ export class AgentController {
         return { ok: true, emote: "wave" };
       case "say":
         return this.#say(input);
+      case "jump":
+        return this.#jump();
+      case "interact":
+        return this.#interact(input);
       default:
         return this.#fail("unknown_action");
     }

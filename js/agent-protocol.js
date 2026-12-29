@@ -3,7 +3,13 @@
 // future MCP adapters. The controller in agent-core.js enforces the same
 // allowlist and limits; this module describes the public tool surface.
 
-import { AGENT_ACTIONS, AGENT_LIMITS, AGENT_LANDMARKS, AGENT_PATROL } from "./agent-core.js";
+import {
+  AGENT_ACTIONS,
+  AGENT_LIMITS,
+  AGENT_LANDMARKS,
+  AGENT_OPT_IN_ACTIONS,
+  AGENT_PATROL,
+} from "./agent-core.js";
 
 export const AGENT_PROTOCOL_VERSION = 1;
 
@@ -15,6 +21,8 @@ const DESCRIPTIONS = {
   stop: "Stop moving and disable deterministic patrol until walk_to or operator resume.",
   wave: "Play the visible wave animation and broadcast the normal player animation state.",
   say: "Broadcast one public chat line. Disabled by default; operator must provision and enable say, text is capped, and messages are rate limited.",
+  jump: "Request one grounded jump using the same physics, cooldown and ceiling rules as a human pressing jump. Provisioned off by default; no flight, teleport or gate bypass.",
+  interact: "Use one supported nearby interaction target: the cavern hatch to climb down, or the ladder to climb back up, when actually within the same range a human needs. None by default; returns truthful success or failure and the current region.",
 };
 
 const INPUTS = {
@@ -43,6 +51,16 @@ const INPUTS = {
     required: ["action", "text"],
     additionalProperties: false,
   },
+  jump: { type: "object", properties: { action: { const: "jump" } }, additionalProperties: false },
+  interact: {
+    type: "object",
+    properties: {
+      action: { const: "interact" },
+      target: { type: "string", enum: ["auto", "hatch", "ladder"] },
+    },
+    required: ["action"],
+    additionalProperties: false,
+  },
 };
 
 export const AGENT_TOOL_MANIFEST = Object.freeze({
@@ -59,11 +77,15 @@ export const AGENT_TOOL_MANIFEST = Object.freeze({
   ),
   limits: Object.freeze({
     walkRadius: AGENT_LIMITS.walkRadius,
+    cavernRadius: AGENT_LIMITS.cavernRadius,
+    jumpCooldownMs: AGENT_LIMITS.jumpCooldownMs,
+    interactRadius: AGENT_LIMITS.interactRadius,
     sayMaxChars: AGENT_LIMITS.sayMaxChars,
     sayMinIntervalMs: AGENT_LIMITS.sayMinIntervalMs,
     sayPerMinute: AGENT_LIMITS.sayPerMinute,
     lookRadius: AGENT_LIMITS.lookRadius,
   }),
+  optInActions: Object.freeze([...AGENT_OPT_IN_ACTIONS]),
   landmarks: Object.freeze(Object.values(AGENT_LANDMARKS)),
   patrol: AGENT_PATROL,
 });

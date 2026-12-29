@@ -1394,6 +1394,19 @@ async function enter() {
             z: other.pos.z,
           })),
         getWeather: () => worldState?.weather?.type ?? null,
+        getScenario: () => worldState?.scenario ?? null,
+        getDiscoveryRadius: () => worldState?.scenario?.discoveryRadius ?? null,
+        hatchAvailable: () => hatchAvailable(),
+        enterCavern: () => {
+          if (!nearHatch()) return { ok: false, error: "no_target" };
+          enterCavern();
+          return { ok: true };
+        },
+        leaveCavern: () => {
+          if (!isBelow()) return { ok: false, error: "no_target" };
+          leaveCavern();
+          return { ok: true };
+        },
         say: (text) => {
           avatar.say(text);
           line(myPass.name, text);
@@ -2213,6 +2226,12 @@ let travelling = false;
 /** Fades out, moves the player, fades back in. */
 function travel(x, y, z, yaw) {
   if (travelling) return;
+  if (agentMode) {
+    // An AI resident's answer says which floor it's on, so it has to be there when it answers.
+    player.teleport(x, y, z, yaw);
+    sendState(true);
+    return;
+  }
   travelling = true;
   $("fade").classList.add("on");
   setTimeout(() => {
