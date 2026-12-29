@@ -12,7 +12,7 @@ import { track, turn, trackDistance, LOOP, DECK, RAIL } from "./train.js";
 import { ATTRACTIONS } from "./attractions.js";
 import { CAVERN_HATCH, CONSTRUCTION_PLOT, cellCenter } from "./plot.js";
 import { RECORD_SHOP, buildRecordShop, shopGlassMaterial, shopInteriorMaterial, spinningRecord } from "./record-shop.js";
-import { GROMMET_GROOVES_INTERIOR, THEATRE_INTERIOR, installRoomPhysics } from "./interior-core.js";
+import { GROMMET_GROOVES_INTERIOR, THEATRE_INTERIOR, ARCADE_INTERIOR, installRoomPhysics } from "./interior-core.js";
 
 export const EDGE = 128; // how far you can walk from the middle
 export const CHUNK_SIZE = 64; // static mesh chunk size for frustum culling
@@ -65,11 +65,12 @@ export class World {
    * One that digs also has `dig: { x0, x1, z0, z1, height(x, z) }` on whole ground
    * squares. The town leaves that square out of its own mesh and asks height() there.
    */
-  constructor(scene, { touch, month = new Date().getMonth(), venues = [], interiors = false, theatre = false }) {
+  constructor(scene, { touch, month = new Date().getMonth(), venues = [], interiors = false, theatre = false, arcade = false }) {
     this.scene = scene;
     this.venues = venues;
     this.interiorsEnabled = interiors === true;
     this.theatreEnabled = theatre === true;
+    this.arcadeEnabled = arcade === true;
     this.interiorPhysics = new Map();
     this.surfaceLayer = null;
     this.digs = venues.map((v) => v.dig).filter(Boolean);
@@ -117,6 +118,9 @@ export class World {
       const room = THEATRE_INTERIOR, b = room.interiorBounds;
       const place = new T.Matrix4().makeRotationY(room.origin.yaw).setPosition(room.origin.x, room.origin.y, room.origin.z);
       this.dryTheatre = new T.Box3(new T.Vector3(b.x0, room.floorY - 0.6, b.z0), new T.Vector3(b.x1, room.ceilingY + 0.2, b.z1)).applyMatrix4(place);
+    }
+    if (this.arcadeEnabled) {
+      this.interiorPhysics.set(ARCADE_INTERIOR.id, installRoomPhysics(this.physics, ARCADE_INTERIOR));
     }
     this.#finish();
     this.#sky(touch);

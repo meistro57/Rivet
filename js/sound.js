@@ -216,6 +216,22 @@ const SOUNDS = {
     tone(480, t + 0.16, 0.28, "triangle", 0.045, 0.85);
     tone(760, t + 0.3, 0.16, "sine", 0.03, 1.2);
   },
+  arcadeBlip: (t) => {
+    tone(660, t, 0.06, "square", 0.06, 1.35);
+    tone(990, t + 0.05, 0.08, "triangle", 0.08, 1.1);
+  },
+  arcadeChime: (t) => {
+    [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.055, 0.18, "triangle", 0.1));
+  },
+  arcadeLaunch: (t) => {
+    tone(392, t, 0.1, "square", 0.05, 1.5);
+    tone(587, t + 0.07, 0.12, "triangle", 0.09, 1.35);
+    tone(880, t + 0.14, 0.22, "sine", 0.11, 1.2);
+  },
+  arcadeMiss: (t) => {
+    tone(260, t, 0.12, "sawtooth", 0.06, 0.7);
+    tone(190, t + 0.1, 0.18, "square", 0.05, 0.75);
+  },
 };
 
 export function play(name) {
@@ -449,4 +465,115 @@ export function theatre(levels = {}) {
   if (any) theatreAudio.quiet = 0;
   else if (!theatreAudio.quiet) theatreAudio.quiet = t;
   else if (t - theatreAudio.quiet > 4) clearTheatreAudio();
+}
+
+let arcadeAudio = null;
+const ARCADE_NOTES = [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0];
+
+function clearArcadeAudio() {
+  if (!arcadeAudio) return;
+  for (const voice of Object.values(arcadeAudio.voices)) {
+    try {
+      voice.source.stop();
+    } catch {
+      /* already stopped */
+    }
+    voice.node.disconnect();
+  }
+  for (const osc of [arcadeAudio.pad, arcadeAudio.arp]) {
+    if (!osc) continue;
+    try {
+      osc.source.stop();
+    } catch {
+      /* already stopped */
+    }
+    osc.node.disconnect();
+  }
+  arcadeAudio = null;
+}
+
+/**
+ * Positional retro-futuristic ambience for Meistro's Circus Arcade: soft
+ * cabinet power hum on effects and a gentle synth/arpeggio shimmer on music.
+ * Reuses voices across frames, respects Sound Off & sliders, and never plays
+ * before the shared gesture-unlocked AudioContext exists.
+ */
+export function arcade(levels = {}) {
+  if (!ctx || !mixer) return;
+  const effectsQuiet = muted || settings.masterVolume <= 0 || settings.effectsVolume <= 0;
+  const musicQuiet = muted || settings.masterVolume <= 0 || settings.musicVolume <= 0;
+  const ambience = effectsQuiet ? 0 : clamp01(levels.ambience);
+  const synth = musicQuiet ? 0 : clamp01(levels.synth);
+  const pulse = effectsQuiet ? 0 : clamp01(levels.pulse);
+  const any = Math.max(ambience, synth, pulse) > 0.004;
+  const t = ctx.currentTime;
+  if (!any && !arcadeAudio) return;
+  if (!arcadeAudio) {
+    if (ctx.state === "suspended") return;
+    let pad = null;
+    let arp = null;
+    if (typeof ctx.createOscillator === "function") {
+      const pOsc = ctx.createOscillator();
+      pOsc.type = "triangle";
+      if (pOsc.frequency?.setValueAtTime) pOsc.frequency.setValueAtTime(130.81, t);
+      else if (pOsc.frequency) pOsc.frequency.value = 130.81;
+      const pGain = ctx.createGain();
+      pGain.gain.value = 0;
+      pOsc.connect(pGain).connect(mixer.music);
+      if (pOsc.start) pOsc.start();
+      pad = { source: pOsc, node: pGain };
+
+      const aOsc = ctx.createOscillator();
+      aOsc.type = "sine";
+      if (aOsc.frequency?.setValueAtTime) aOsc.frequency.setValueAtTime(261.63, t);
+      else if (aOsc.frequency) aOsc.frequency.value = 261.63;
+      const aGain = ctx.createGain();
+      aGain.gain.value = 0;
+      aOsc.connect(aGain).connect(mixer.music);
+      if (aOsc.start) aOsc.start();
+      arp = { source: aOsc, node: aGain };
+    }
+    arcadeAudio = {
+      voices: {
+        hum: trailVoice("lowpass", 180, 0.5, 0),
+      },
+      pad,
+      arp,
+      step: 0,
+      nextNote: t + 0.35,
+      nextBlip: t + 1.8,
+      quiet: any ? 0 : t,
+    };
+  }
+  arcadeAudio.voices.hum.node.gain.setTargetAtTime(ambience * 0.22, t, 0.35);
+  if (arcadeAudio.pad) {
+    arcadeAudio.pad.node.gain.setTargetAtTime(synth * 0.14, t, 0.35);
+  }
+  if (arcadeAudio.arp) {
+    arcadeAudio.arp.node.gain.setTargetAtTime(synth * 0.085, t, 0.25);
+    if (synth > 0.02 && t >= arcadeAudio.nextNote) {
+      const note = ARCADE_NOTES[arcadeAudio.step % ARCADE_NOTES.length];
+      arcadeAudio.step += 1;
+      const freq = arcadeAudio.arp.source.frequency;
+      if (freq?.setTargetAtTime) freq.setTargetAtTime(note, t, 0.08);
+      else if (freq) freq.value = note;
+      arcadeAudio.nextNote = t + 0.55;
+    }
+  }
+  if (pulse > 0.04 && t >= arcadeAudio.nextBlip) {
+    const f = 520 + (arcadeAudio.step % 5) * 140;
+    tone(f, t + 0.02, 0.065, "triangle", 0.024 * pulse, 1.22, mixer.effects);
+    arcadeAudio.nextBlip = t + 1.9 + (arcadeAudio.step % 3) * 0.7;
+  }
+  if (any) arcadeAudio.quiet = 0;
+  else if (!arcadeAudio.quiet) arcadeAudio.quiet = t;
+  else if (t - arcadeAudio.quiet > 4) clearArcadeAudio();
+}
+
+/** Play one tonal note for the optional Neon Sequence Sprint challenge. */
+export function playArcadePad(freq) {
+  if (!ctx || !mixer || muted || settings.masterVolume <= 0 || settings.effectsVolume <= 0) return;
+  if (ctx.state === "suspended") ctx.resume();
+  const f = Number.isFinite(freq) ? Math.max(180, Math.min(2000, freq)) : 523.25;
+  tone(f, ctx.currentTime, 0.16, "triangle", 0.12, 1.02);
 }

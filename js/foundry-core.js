@@ -97,6 +97,30 @@ export const FOUNDRY_ASSETS = Object.freeze({
     colors: Object.freeze({ timber: 0x4a2d23, velvet: 0x8f2f2e, brass: 0xc08a35 }),
     builder: "theatre_seat",
   }),
+  arcade_cabinet: Object.freeze({
+    ...ORIGINAL,
+    id: "arcade_cabinet",
+    name: "Arcade Cabinet",
+    collider: Object.freeze({ type: "box", halfX: 0.42, halfZ: 0.44, height: 1.92 }),
+    colors: Object.freeze({ cabinet: 0x1b2242, trim: 0xd85aa0, screen: 0x38e8ff, marquee: 0xffc766 }),
+    builder: "arcade_cabinet",
+  }),
+  pinball_table: Object.freeze({
+    ...ORIGINAL,
+    id: "pinball_table",
+    name: "Pinball Table",
+    collider: Object.freeze({ type: "box", halfX: 0.45, halfZ: 0.72, height: 1.82 }),
+    colors: Object.freeze({ body: 0x241d4a, chrome: 0xcbd6e2, playfield: 0x2ee6d6, backglass: 0xff5cb8 }),
+    builder: "pinball_table",
+  }),
+  arcade_stool: Object.freeze({
+    ...ORIGINAL,
+    id: "arcade_stool",
+    name: "Arcade Stool",
+    collider: Object.freeze({ type: "box", halfX: 0.32, halfZ: 0.32, height: 0.88 }),
+    colors: Object.freeze({ chrome: 0xc8d4e0, cushion: 0xb83878, neon: 0x38e8ff }),
+    builder: "arcade_stool",
+  }),
 });
 export const FOUNDRY_ASSET_IDS = Object.freeze(Object.keys(FOUNDRY_ASSETS));
 

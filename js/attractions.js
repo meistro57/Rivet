@@ -8,6 +8,7 @@ import { LAB, STAND } from "./vortex-core.js";
 import { TRAIL } from "./trail-core.js";
 import { FOUNDRY } from "./foundry-core.js";
 import { THEATRE } from "./theatre-core.js";
+import { ARCADE } from "./arcade-core.js";
 import { HIVE_VENUES } from "./hive-venues-core.js";
 import { PUBLIC_WORKS, publicWorksAttraction } from "./public-works-core.js";
 import { GROMMET_GROOVES_INTERIOR, localToWorld } from "./interior-core.js";
@@ -152,6 +153,17 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     }),
     promptRadius: 3.2,
     arrivalRadius: 1.5,
+  }),
+  Object.freeze({
+    id: ARCADE.id,
+    feature: ARCADE.feature,
+    name: ARCADE.name,
+    purpose: "Step into the retro-futuristic arcade, browse approved games and meet up with friends.",
+    prompt: "open Meistro's Circus Arcade catalog",
+    kind: ARCADE.kind,
+    color: ARCADE.color,
+    entrance: Object.freeze({ ...ARCADE.entrance }),
+    arrivalRadius: ARCADE.arrivalRadius,
   }),
 ]);
 

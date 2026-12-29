@@ -243,6 +243,22 @@ into Cinematic; the creek water shader separates foam coverage from coloured
 illumination. Neither fix changes feature flags or service-side permissions.
 For the isolated regression commands, see [rendering hotfix verification](docs/render-hotfix.md).
 
+### Meistro's Circus Arcade (v0.20.1 integration, proposed)
+
+Set `FEATURES: { ARCADE: true }` in a test `config.js` to open an original
+walkable retro-futuristic arcade pavilion on the south-east side of the East
+Bridge boulevard: neon signage, animated CRT cabinet screens, marquee chaser
+bulbs, original CC0 Asset Foundry cabinets, pinball tables and lounge stools,
+a local multiplayer Meetup Lounge, optional friendly challenges, positional
+electronic audio and a dedicated Places/map waypoint. Interactive cabinets open
+a touch-friendly configurable game catalog with local placeholders by default;
+external HTTPS listings require operator approval, creator permission and an
+allowlisted origin, open in a separate browser tab with explicit notice and
+preserve the Rivet session. `rivet-arcade-catalog/1` prepares for future
+creator-approved Project963 integration without shipping any external assets or
+requests. No server change or live config edit is needed. See
+[docs/arcade.md](docs/arcade.md).
+
 ### Cooperative Public Works (v0.19.0, proposed)
 
 Set `FEATURES: { CAVERN: true, MINING: true, PUBLIC_WORKS: true }` with

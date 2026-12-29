@@ -70,6 +70,25 @@ function doorLeaf(room) {
     add(new T.BoxGeometry(0.12, 0.42, 0.06), brass, w - 0.28, 1.7, 0.12, false);
     return { pivot, materials: [wood, dark, brass, velvet, glass] };
   }
+  if (room.door.style === "arcade") {
+    const indigo = new T.MeshStandardMaterial({ color: 0x1b203d, roughness: 0.48, metalness: 0.22 });
+    const chrome = new T.MeshStandardMaterial({ color: 0xc5d2df, roughness: 0.24, metalness: 0.78 });
+    const cyan = new T.MeshStandardMaterial({ color: 0x38e8ff, emissive: 0x1ac8e8, emissiveIntensity: 0.9, roughness: 0.2 });
+    const magenta = new T.MeshStandardMaterial({ color: 0xff4ea8, emissive: 0xe03a96, emissiveIntensity: 0.85, roughness: 0.2 });
+    const glass = new T.MeshStandardMaterial({ color: 0x62d9ff, emissive: 0x194d66, emissiveIntensity: 0.45, roughness: 0.16, transparent: true, opacity: 0.48, depthWrite: false });
+    add(new T.BoxGeometry(w, 0.78, 0.1), indigo, w / 2, 0.39, 0);
+    add(new T.BoxGeometry(0.16, h, 0.1), indigo, 0.08, h / 2, 0);
+    add(new T.BoxGeometry(0.16, h, 0.1), indigo, w - 0.08, h / 2, 0);
+    add(new T.BoxGeometry(w - 0.32, 0.18, 0.1), indigo, w / 2, h - 0.09, 0);
+    add(new T.BoxGeometry(0.08, h - 0.96, 0.08), chrome, w / 2, 0.78 + (h - 0.96) / 2, 0.04);
+    add(new T.BoxGeometry(w - 0.34, h - 0.98, 0.03), glass, w / 2, 0.78 + (h - 0.98) / 2, 0, false);
+    add(new T.BoxGeometry(w - 0.12, 0.16, 0.04), chrome, w / 2, 0.12, 0.055);
+    add(new T.BoxGeometry(w - 0.4, 0.05, 0.04), cyan, w / 2, 0.8, 0.06, false);
+    add(new T.BoxGeometry(w - 0.4, 0.05, 0.04), magenta, w / 2, h - 0.22, 0.06, false);
+    add(new T.TorusGeometry(0.32, 0.04, 6, 20), cyan, w / 2, h * 0.62, 0.075, false);
+    add(new T.BoxGeometry(0.08, 0.64, 0.08), chrome, w - 0.26, 1.38, 0.09, false);
+    return { pivot, materials: [indigo, chrome, cyan, magenta, glass] };
+  }
   const wood = new T.MeshStandardMaterial({ color: DOOR_WOOD, roughness: 0.74, metalness: 0.02 });
   const dark = new T.MeshStandardMaterial({ color: DOOR_DARK, roughness: 0.8 });
   const brass = new T.MeshStandardMaterial({ color: BRASS, roughness: 0.36, metalness: 0.55 });

@@ -135,6 +135,7 @@ performance claims about new content.
 | `js/hive-venues-core.js`, `hive-venue-session.js`, `hive-venue-panel.js`, `hive-venue-view.js` | Spatial Hive venue registry and contract, in-memory private session state machine, responsive conversation panel, world counter indicator |
 | `js/public-works-core.js`, `public-works-view.js`, `public-works-panel.js` | Cooperative Public Works: declarative project manifests/recipes/stages, geometry/collision validation, construction site and animated pyramid view, delivery/noticeboard panel |
 | `server/src/public-works.js` + `docs/public-works.md` | Server-authoritative atomic material deliveries from mined bags, shared milestones, acknowledgements, reset/rollback and future agent contract boundary |
+| `js/arcade-core.js`, `arcade-view.js`, `arcade-panel.js` | Meistro's Circus Arcade: retro-futuristic room/catalog/HTTPS-allowlist/Project963-contract/meetup/challenge/audio rules, animated neon venue view, touch-friendly launcher & meetup panel |
 | `assets/foundry/`, `scripts/build-foundry-assets.mjs`, `scripts/validate-assets.mjs` | Original CC0 GLBs and manifest, offline asset builder, manifest/hash/GLB validator |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |

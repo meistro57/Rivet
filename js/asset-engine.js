@@ -257,6 +257,53 @@ function fallbackPrimitives(spec) {
       { geometry: mergeOrFirst(brass), material: fallbackMaterial(colors.brass ?? 0xc08a35, { metalness: 0.6, roughness: 0.35 }) },
     ];
   }
+  if (builder === "arcade_cabinet") {
+    const cabinet = [
+      new T.BoxGeometry(0.76, 0.88, 0.68).translate(0, 0.44, -0.02),
+      new T.BoxGeometry(0.74, 0.98, 0.52).translate(0, 1.36, -0.1),
+      new T.BoxGeometry(0.76, 0.12, 0.36).translate(0, 0.93, 0.25),
+    ];
+    const screen = [new T.BoxGeometry(0.62, 0.5, 0.05).translate(0, 1.34, 0.18)];
+    const marquee = [new T.BoxGeometry(0.68, 0.19, 0.05).translate(0, 1.77, 0.31)];
+    return [
+      { geometry: mergeOrFirst(cabinet), material: fallbackMaterial(colors.cabinet ?? 0x1b2242, { metalness: 0.15, roughness: 0.45 }) },
+      { geometry: mergeOrFirst(screen), material: fallbackMaterial(colors.screen ?? 0x38e8ff, { emissive: 0x1ac8e8, roughness: 0.22 }) },
+      { geometry: mergeOrFirst(marquee), material: fallbackMaterial(colors.marquee ?? 0xffc766, { emissive: 0xff9a3c, roughness: 0.28 }) },
+    ];
+  }
+  if (builder === "pinball_table") {
+    const body = [
+      new T.BoxGeometry(0.76, 0.32, 1.32).translate(0, 0.94, 0.02),
+      new T.BoxGeometry(0.82, 0.76, 0.26).translate(0, 1.44, -0.58),
+    ];
+    const chrome = [
+      ...[-0.35, 0.35].flatMap((x) => [-0.54, 0.56].map((z) => new T.CylinderGeometry(0.03, 0.022, 0.82, 6).translate(x, 0.41, z))),
+    ];
+    const playfield = [new T.BoxGeometry(0.68, 0.05, 1.2).translate(0, 1.11, 0.02)];
+    const backglass = [new T.BoxGeometry(0.72, 0.62, 0.04).translate(0, 1.46, -0.44)];
+    return [
+      { geometry: mergeOrFirst(body), material: fallbackMaterial(colors.body ?? 0x241d4a, { metalness: 0.18, roughness: 0.42 }) },
+      { geometry: mergeOrFirst(chrome), material: fallbackMaterial(colors.chrome ?? 0xcbd6e2, { metalness: 0.8, roughness: 0.24 }) },
+      { geometry: mergeOrFirst(playfield), material: fallbackMaterial(colors.playfield ?? 0x2ee6d6, { emissive: 0x18b4c8, roughness: 0.22 }) },
+      { geometry: mergeOrFirst(backglass), material: fallbackMaterial(colors.backglass ?? 0xff5cb8, { emissive: 0xe03a96, roughness: 0.26 }) },
+    ];
+  }
+  if (builder === "arcade_stool") {
+    const chrome = [
+      new T.CylinderGeometry(0.22, 0.26, 0.05, 6).translate(0, 0.025, 0),
+      new T.CylinderGeometry(0.042, 0.055, 0.54, 6).translate(0, 0.3, 0),
+    ];
+    const cushion = [
+      new T.CylinderGeometry(0.23, 0.24, 0.11, 6).translate(0, 0.63, 0),
+      new T.BoxGeometry(0.34, 0.16, 0.07).translate(0, 0.8, -0.22),
+    ];
+    const neon = [new T.CylinderGeometry(0.245, 0.245, 0.036, 6).translate(0, 0.56, 0)];
+    return [
+      { geometry: mergeOrFirst(chrome), material: fallbackMaterial(colors.chrome ?? 0xc8d4e0, { metalness: 0.8, roughness: 0.24 }) },
+      { geometry: mergeOrFirst(cushion), material: fallbackMaterial(colors.cushion ?? 0xb83878, { roughness: 0.55 }) },
+      { geometry: mergeOrFirst(neon), material: fallbackMaterial(colors.neon ?? 0x38e8ff, { emissive: 0x1ac8e8, roughness: 0.25 }) },
+    ];
+  }
   const box = new T.BoxGeometry(1.2, 1.0, 1.2).translate(0, 0.5, 0);
   return [{ geometry: box, material: fallbackMaterial(0x8d8a7c) }];
 }

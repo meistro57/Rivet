@@ -8,6 +8,7 @@ import { RECORD_SHOP } from "./record-shop.js";
 import { INTERIOR_ACOUSTICS, interiorAcousticLevel } from "./spatial-audio.js";
 import { THEATRE_INTERIOR } from "./theatre-core.js";
 import { hiveVenueAnchorsForRoom } from "./hive-venues-core.js";
+import { ARCADE_INTERIOR } from "./arcade-core.js";
 
 const DOOR_X0 = 0.36;
 const DOOR_X1 = 1.54;
@@ -145,10 +146,11 @@ function withVenueAnchors(room) {
 }
 
 /** Feature-gated room selection for the runtime. The Theatre and Hive venues need INTERIORS. */
-export function interiorRoomsFor({ interiors = false, theatre = false, hiveVenues = false } = {}) {
+export function interiorRoomsFor({ interiors = false, theatre = false, hiveVenues = false, arcade = false } = {}) {
   const rooms = [];
   if (interiors === true) rooms.push(hiveVenues === true ? withVenueAnchors(GROMMET_GROOVES_INTERIOR) : GROMMET_GROOVES_INTERIOR);
   if (interiors === true && theatre === true) rooms.push(THEATRE_INTERIOR);
+  if (arcade === true) rooms.push(ARCADE_INTERIOR);
   return Object.freeze(rooms);
 }
 
@@ -156,9 +158,10 @@ export function interiorRoomsFor({ interiors = false, theatre = false, hiveVenue
 export const ALL_INTERIOR_ROOMS = Object.freeze({
   ...INTERIOR_ROOMS,
   [THEATRE_INTERIOR.id]: THEATRE_INTERIOR,
+  [ARCADE_INTERIOR.id]: ARCADE_INTERIOR,
 });
 
-export { THEATRE_INTERIOR };
+export { THEATRE_INTERIOR, ARCADE_INTERIOR };
 
 export function localToWorld(room, local) {
   const { x: ox, y: oy, z: oz, yaw } = room.origin;
@@ -399,6 +402,8 @@ export function interiorInteraction(point, { rooms = INTERIOR_ROOMS, door = null
           kind: anchor.kind,
           roomId: room.id,
           anchorId: anchor.id,
+          station: anchor.station ?? null,
+          tab: anchor.tab ?? null,
           venueId: anchor.venueId ?? null,
           operation: anchor.operation ?? null,
           action: anchor.action,

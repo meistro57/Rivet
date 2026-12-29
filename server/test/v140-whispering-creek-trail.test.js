@@ -408,7 +408,7 @@ test("the real kiosk dispatcher opens a local trail guide and never loads GitHub
   const { readFileSync } = await import("node:fs");
   const { runInNewContext } = await import("node:vm");
   const main = readFileSync(new URL("../../js/main.js", import.meta.url), "utf8");
-  const start = main.indexOf("function openKiosk(attraction) {");
+  const start = main.indexOf("function openKiosk(");
   const end = main.indexOf("\nfunction closeKiosk()", start);
   assert.ok(start >= 0 && end > start);
   let modal = null;
@@ -422,6 +422,9 @@ test("the real kiosk dispatcher opens a local trail guide and never loads GitHub
     closeKiosk: () => { input.enabled = true; modal = null; },
     updatePoiHud() {}, config: {}, myPass: null, APP_VERSION: "test",
     createWorksKioskView: () => ({ node: {}, loadIssues() { issues++; } }),
+    arcadeCatalog: {}, ARCADE: { name: "Meistro’s Circus Arcade" },
+    arcadePanelView: null, arcadePanelTimer: null, setInterval: () => 1, clearInterval() {},
+    createArcadePanel: (options) => ({ node: { station: options.initialStation }, refresh() {} }),
   };
   const open = runInNewContext("(" + main.slice(start, end) + ")", ctx);
   places.openAttractions((f) => f === "TRAIL");
@@ -433,6 +436,16 @@ test("the real kiosk dispatcher opens a local trail guide and never loads GitHub
   assert.equal(input.enabled, true);
   open({ id: "future-place", kind: "unknown", name: "Future place" });
   assert.equal(modal, null);
+  assert.equal(input.enabled, true);
+  assert.equal(issues, 0);
+  open({ id: "circus-arcade", kind: "arcade", name: ctx.ARCADE.name }, { station: "pinball" });
+  assert.equal(modal.title, ctx.ARCADE.name);
+  assert.equal(modal.content.station, "pinball");
+  assert.equal(issues, 0);
+  modal.onClose();
+  ctx.arcadeCatalog = null;
+  open({ id: "circus-arcade", kind: "arcade", name: ctx.ARCADE.name });
+  assert.equal(modal, null, "unconfigured arcade does not strand input or open Works");
   assert.equal(input.enabled, true);
   assert.equal(issues, 0);
   open(places.getAttraction("rivet-works"));

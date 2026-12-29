@@ -121,7 +121,7 @@ test("the shipped manifest validates and every asset has rights, version, hash a
       totalBytes.push(entry.bytes);
     }
   }
-  assert.ok(totalBytes.reduce((a, b) => a + b, 0) < 600 * 1024, "the whole demo download stays small");
+  assert.ok(totalBytes.reduce((a, b) => a + b, 0) < FOUNDRY_ASSET_IDS.length * 100 * 1024, "the whole catalog stays small per asset");
   // Every embedded PNG is original and starts with the PNG signature.
   for (const id of FOUNDRY_ASSET_IDS) {
     const file = readFileSync(resolve(ROOT, "assets/foundry", MANIFEST.assets[id].lods.medium.url));

@@ -22,7 +22,7 @@ const DESCRIPTIONS = {
   wave: "Play the visible wave animation and broadcast the normal player animation state.",
   say: "Broadcast one public chat line. Disabled by default; operator must provision and enable say, text is capped, and messages are rate limited.",
   jump: "Request one grounded jump using the same physics, cooldown and ceiling rules as a human pressing jump. Provisioned off by default; no flight, teleport or gate bypass.",
-  interact: "Use one supported nearby interaction target: the cavern hatch/ladder, or an enabled interior door, browse, listen, seat or stand anchor, when actually within the same range a human needs. A venue converse anchor is human-only and returns human_only. None by default; returns truthful success or failure and the current region.",
+  interact: "Use one supported nearby interaction target: the cavern hatch/ladder, or an enabled interior door, browse, listen, seat or stand anchor, when actually within the same range a human needs. Venue converse and arcade anchors are human-only and return human_only. None by default; returns truthful success or failure and the current region.",
 };
 
 const INPUTS = {

@@ -76,5 +76,16 @@ export default {
     THEATRE: true, // The Mechanical Theatre (also needs INTERIORS); mock ChatBridge show only
     HIVE_VENUES: true, // Grommet's counter private conversation (also needs INTERIORS and service HIVE_VENUES_ENABLED=true)
     PUBLIC_WORKS: true, // Cooperative Public Works (also needs WORLD above and service WORLD_PUBLIC_WORKS_ENABLED=true)
+    ARCADE: true, // Meistro's Circus Arcade; configurable external HTTPS game launcher & meetup lounge
+  },
+
+  // Meistro's Circus Arcade catalog settings. Leave ALLOWLIST_ORIGINS empty and
+  // PROJECT963_ENABLED false until operator approval and creator permission are
+  // confirmed; empty mode shows original local placeholders only.
+  ARCADE: {
+    ALLOWLIST_ORIGINS: [],
+    PROJECT963_ENABLED: false,
+    MEETUP_NOTICE: "",
+    CATALOG: [],
   },
 };
