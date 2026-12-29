@@ -74,5 +74,16 @@ export default {
     ASSET_FOUNDRY: true, // opt-in Asset Foundry demonstration area and glTF/LOD streaming
     INTERIORS: true, // walkable shop interiors, starting with Grommet's Grooves
     THEATRE: true, // The Mechanical Theatre (also needs INTERIORS); mock ChatBridge show only
+    ARCADE: true, // Meistro's Circus Arcade; configurable external HTTPS game launcher & meetup lounge
+  },
+
+  // Meistro's Circus Arcade catalog settings. Leave ALLOWLIST_ORIGINS empty and
+  // PROJECT963_ENABLED false until operator approval and creator permission are
+  // confirmed; empty mode shows original local placeholders only.
+  ARCADE: {
+    ALLOWLIST_ORIGINS: [],
+    PROJECT963_ENABLED: false,
+    MEETUP_NOTICE: "",
+    CATALOG: [],
   },
 };

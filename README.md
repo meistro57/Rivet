@@ -224,6 +224,22 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### Meistro's Circus Arcade (v0.18.0, proposed)
+
+Set `FEATURES: { ARCADE: true }` in a test `config.js` to open an original
+walkable retro-futuristic arcade pavilion on the south-east side of the East
+Bridge boulevard: neon signage, animated CRT cabinet screens, marquee chaser
+bulbs, original CC0 Asset Foundry cabinets, pinball tables and lounge stools,
+a local multiplayer Meetup Lounge, optional friendly challenges, positional
+electronic audio and a dedicated Places/map waypoint. Interactive cabinets open
+a touch-friendly configurable game catalog with local placeholders by default;
+external HTTPS listings require operator approval, creator permission and an
+allowlisted origin, open in a separate browser tab with explicit notice and
+preserve the Rivet session. `rivet-arcade-catalog/1` prepares for future
+creator-approved Project963 integration without shipping any external assets or
+requests. No server change or live config edit is needed. See
+[docs/arcade.md](docs/arcade.md).
+
 ### The Mechanical Theatre (v0.17.0, proposed)
 
 Set `FEATURES: { INTERIORS: true, THEATRE: true }` in a test `config.js` to open

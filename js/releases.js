@@ -2,6 +2,20 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.18.0",
+    date: "2026-12-29",
+    title: "Meistro's Circus Arcade",
+    changes: [
+      "With ARCADE switched on, an original walkable retro-futuristic arcade pavilion opens across the East Bridge boulevard from The Mechanical Theatre: neon signage, animated CRT cabinet screens, marquee chaser bulbs, pinball alley starbursts, a glowing circular Meetup Lounge and a dedicated Places and town-map waypoint.",
+      "Added three original CC0 Asset Foundry GLB assets (arcade_cabinet, pinball_table, arcade_stool) with three LODs each, lazy loading, instancing, distance culling and procedural fallbacks.",
+      "Interactive cabinets open a touch-friendly game catalog with strict HTTPS origin allowlisting, explicit operator approval and creator-permission gates, local showcase placeholders, and the versioned rivet-arcade-catalog/1 boundary for future Project963 arcade integration.",
+      "Approved external HTTPS games open in a separate browser tab with explicit notice and no iframes, tracking or shared credentials; returning to the Rivet tab wakes presence, restores focus safely and shows return-to-town confirmation, while reconnect recovery places players safely back inside the arcade.",
+      "Added a local multiplayer Meetup Lounge with sit/stand stools, verified in-arcade peer visibility, an opt-in rate-limited Meet Here prompt, and optional local friendly challenges (Neon Sequence Sprint, Arcade Floor Tour and Lounge Wave).",
+      "Added positional retro-electronic ambience and interaction cues obeying Sound Off and mixer sliders, Classic and Cinematic neon lighting support, mobile quality scaling and reduced-motion calm mode.",
+      "Off by default: set FEATURES.ARCADE in a test config.js. The live config.js is unchanged; no server change or deployment is needed.",
+    ],
+  },
+  {
     version: "0.17.0",
     date: "2026-12-29",
     title: "The Mechanical Theatre",

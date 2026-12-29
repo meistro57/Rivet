@@ -8,6 +8,7 @@ import { LAB, STAND } from "./vortex-core.js";
 import { TRAIL } from "./trail-core.js";
 import { FOUNDRY } from "./foundry-core.js";
 import { THEATRE } from "./theatre-core.js";
+import { ARCADE } from "./arcade-core.js";
 
 const TOWN_ATTRACTIONS = Object.freeze([
   Object.freeze({
@@ -125,6 +126,17 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     color: THEATRE.color,
     entrance: Object.freeze({ ...THEATRE.entrance }),
     arrivalRadius: THEATRE.arrivalRadius,
+  }),
+  Object.freeze({
+    id: ARCADE.id,
+    feature: ARCADE.feature,
+    name: ARCADE.name,
+    purpose: "Step into the retro-futuristic arcade, browse approved games and meet up with friends.",
+    prompt: "open Meistro's Circus Arcade catalog",
+    kind: ARCADE.kind,
+    color: ARCADE.color,
+    entrance: Object.freeze({ ...ARCADE.entrance }),
+    arrivalRadius: ARCADE.arrivalRadius,
   }),
 ]);
 

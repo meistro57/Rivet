@@ -132,6 +132,7 @@ performance claims about new content.
 | `js/asset-core.js`, `glb.js`, `asset-engine.js`, `foundry-core.js`, `foundry.js`, `asset-panel.js` | Asset Foundry: manifest/budget/LOD rules, self-contained GLB reader, async cache/instancing/chunk streaming, demo layout/venue, diagnostics panel |
 | `js/interior-core.js`, `interior-view.js` | Reusable walkable interiors: room/door/collider/anchor/path/spawn rules plus swinging door, lazy Foundry furniture, warm lights and distance culling |
 | `js/theatre-core.js`, `theatre-adapter.js`, `theatre-view.js`, `theatre-panel.js` | The Mechanical Theatre: theatre room/cast/cues/budgets/audio rules, versioned mock ChatBridge adapter and synchronized show controller, stage/venue view, director panel |
+| `js/arcade-core.js`, `arcade-view.js`, `arcade-panel.js` | Meistro's Circus Arcade: retro-futuristic room/catalog/HTTPS-allowlist/Project963-contract/meetup/challenge/audio rules, animated neon venue view, touch-friendly launcher & meetup panel |
 | `assets/foundry/`, `scripts/build-foundry-assets.mjs`, `scripts/validate-assets.mjs` | Original CC0 GLBs and manifest, offline asset builder, manifest/hash/GLB validator |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |

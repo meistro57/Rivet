@@ -480,6 +480,183 @@
           }
         }
       }
+    },
+    "arcade_cabinet": {
+      "name": "Arcade Cabinet",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 0.42,
+        "halfZ": 0.44,
+        "height": 1.92
+      },
+      "lods": {
+        "low": {
+          "url": "arcade_cabinet_low.glb",
+          "hash": "153c9d8608493802fcd6e95f6ea70138b9e294a123ab79b62dfbf905609453e1",
+          "bytes": 17856,
+          "triangles": 132,
+          "vertices": 396,
+          "materials": 4,
+          "textures": 4,
+          "estimate": {
+            "geometryBytes": 12672,
+            "textureBytes": 5460,
+            "gpuBytes": 18132
+          }
+        },
+        "medium": {
+          "url": "arcade_cabinet_medium.glb",
+          "hash": "f6c617e7b7300962a8f8855f7dcb15ad764c57a6cadd23133c55f4508dc32904",
+          "bytes": 31700,
+          "triangles": 276,
+          "vertices": 828,
+          "materials": 4,
+          "textures": 4,
+          "estimate": {
+            "geometryBytes": 26496,
+            "textureBytes": 5460,
+            "gpuBytes": 31956
+          }
+        },
+        "high": {
+          "url": "arcade_cabinet_high.glb",
+          "hash": "3c6db0c0c307e4c00a92d332dd8303050169eee47cccd00db44f779e3cf98ae7",
+          "bytes": 38616,
+          "triangles": 348,
+          "vertices": 1044,
+          "materials": 4,
+          "textures": 4,
+          "estimate": {
+            "geometryBytes": 33408,
+            "textureBytes": 5460,
+            "gpuBytes": 38868
+          }
+        }
+      }
+    },
+    "pinball_table": {
+      "name": "Pinball Table",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 0.45,
+        "halfZ": 0.72,
+        "height": 1.82
+      },
+      "lods": {
+        "low": {
+          "url": "pinball_table_low.glb",
+          "hash": "174d9f7ce251a09bfc36e22a67bcebe865a84d12a8c47ee76f52fb8119abaf63",
+          "bytes": 19752,
+          "triangles": 148,
+          "vertices": 444,
+          "materials": 4,
+          "textures": 4,
+          "estimate": {
+            "geometryBytes": 14208,
+            "textureBytes": 5460,
+            "gpuBytes": 19668
+          }
+        },
+        "medium": {
+          "url": "pinball_table_medium.glb",
+          "hash": "fa85e9507ef6dfd4f56cb8bc7b0afe90d0a55508d4922b9c1931dc8b758b7eb9",
+          "bytes": 30124,
+          "triangles": 256,
+          "vertices": 768,
+          "materials": 4,
+          "textures": 4,
+          "estimate": {
+            "geometryBytes": 24576,
+            "textureBytes": 5460,
+            "gpuBytes": 30036
+          }
+        },
+        "high": {
+          "url": "pinball_table_high.glb",
+          "hash": "b36025263baec65fa84be1eedcb1bb238e25d94c24485f275eac62551fec7c7c",
+          "bytes": 41264,
+          "triangles": 372,
+          "vertices": 1116,
+          "materials": 4,
+          "textures": 4,
+          "estimate": {
+            "geometryBytes": 35712,
+            "textureBytes": 5460,
+            "gpuBytes": 41172
+          }
+        }
+      }
+    },
+    "arcade_stool": {
+      "name": "Arcade Stool",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 0.32,
+        "halfZ": 0.32,
+        "height": 0.88
+      },
+      "lods": {
+        "low": {
+          "url": "arcade_stool_low.glb",
+          "hash": "69387551afdf8abc45aef0f060292939199d3fbd84e02c46fdff7ccd20f783fd",
+          "bytes": 14136,
+          "triangles": 102,
+          "vertices": 306,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 9792,
+            "textureBytes": 4095,
+            "gpuBytes": 13887
+          }
+        },
+        "medium": {
+          "url": "arcade_stool_medium.glb",
+          "hash": "8b3adf41631cef4f995deca913daf2f7cdcbc713813e0be9eba5e957c4a27154",
+          "bytes": 22212,
+          "triangles": 186,
+          "vertices": 558,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 17856,
+            "textureBytes": 4095,
+            "gpuBytes": 21951
+          }
+        },
+        "high": {
+          "url": "arcade_stool_high.glb",
+          "hash": "fdb199365a342601ec5f77b056de52d881c39a82cf985031e15346d51a184ab8",
+          "bytes": 32396,
+          "triangles": 292,
+          "vertices": 876,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 28032,
+            "textureBytes": 4095,
+            "gpuBytes": 32127
+          }
+        }
+      }
     }
   }
 }

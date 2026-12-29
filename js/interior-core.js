@@ -7,6 +7,7 @@
 import { RECORD_SHOP } from "./record-shop.js";
 import { INTERIOR_ACOUSTICS, interiorAcousticLevel } from "./spatial-audio.js";
 import { THEATRE_INTERIOR } from "./theatre-core.js";
+import { ARCADE_INTERIOR } from "./arcade-core.js";
 
 const DOOR_X0 = 0.36;
 const DOOR_X1 = 1.54;
@@ -135,11 +136,12 @@ export const INTERIOR_ROOMS = Object.freeze({
 
 export const INTERIOR_ROOM_LIST = Object.freeze(Object.values(INTERIOR_ROOMS));
 
-/** Feature-gated room selection for the runtime. The Theatre also needs INTERIORS. */
-export function interiorRoomsFor({ interiors = false, theatre = false } = {}) {
+/** Feature-gated room selection for the runtime. The Theatre also needs INTERIORS; the Arcade works whenever ARCADE is on. */
+export function interiorRoomsFor({ interiors = false, theatre = false, arcade = false } = {}) {
   const rooms = [];
   if (interiors === true) rooms.push(GROMMET_GROOVES_INTERIOR);
   if (interiors === true && theatre === true) rooms.push(THEATRE_INTERIOR);
+  if (arcade === true) rooms.push(ARCADE_INTERIOR);
   return Object.freeze(rooms);
 }
 
@@ -147,9 +149,10 @@ export function interiorRoomsFor({ interiors = false, theatre = false } = {}) {
 export const ALL_INTERIOR_ROOMS = Object.freeze({
   ...INTERIOR_ROOMS,
   [THEATRE_INTERIOR.id]: THEATRE_INTERIOR,
+  [ARCADE_INTERIOR.id]: ARCADE_INTERIOR,
 });
 
-export { THEATRE_INTERIOR };
+export { THEATRE_INTERIOR, ARCADE_INTERIOR };
 
 export function localToWorld(room, local) {
   const { x: ox, y: oy, z: oz, yaw } = room.origin;
@@ -386,7 +389,17 @@ export function interiorInteraction(point, { rooms = INTERIOR_ROOMS, door = null
     for (const anchor of room.anchors) {
       const distance = Math.hypot(local.x - anchor.x, local.z - anchor.z);
       if (distance <= anchor.radius && distance < bestDistance) {
-        best = { kind: anchor.kind, roomId: room.id, anchorId: anchor.id, action: anchor.action, label: anchor.label, prompt: anchor.label, accessible: true };
+        best = {
+          kind: anchor.kind,
+          roomId: room.id,
+          anchorId: anchor.id,
+          station: anchor.station ?? null,
+          tab: anchor.tab ?? null,
+          action: anchor.action,
+          label: anchor.label,
+          prompt: anchor.label,
+          accessible: true,
+        };
         bestDistance = distance;
       }
     }

@@ -386,6 +386,139 @@ function buildTheatreSeat(lod) {
   ];
 }
 
+function buildArcadeCabinet(lod) {
+  const cabinet = [];
+  const trim = [];
+  const screen = [];
+  const marquee = [];
+  // Lower pedestal body and angled upright back.
+  cabinet.push(place(new T.BoxGeometry(0.76, 0.88, 0.68), { y: 0.44, z: -0.02 }));
+  cabinet.push(place(new T.BoxGeometry(0.74, 0.98, 0.52), { y: 1.36, z: -0.1 }));
+  // Side wing cheeks & front neon T-molding.
+  for (const s of [-1, 1]) {
+    cabinet.push(place(new T.BoxGeometry(0.06, 1.88, 0.72), { x: s * 0.39, y: 0.94, z: -0.02 }));
+    trim.push(place(new T.BoxGeometry(0.035, 1.86, 0.05), { x: s * 0.41, y: 0.94, z: 0.34 }));
+    if (lod !== "low") {
+      trim.push(place(new T.BoxGeometry(0.035, 0.05, 0.74), { x: s * 0.41, y: 1.88, z: -0.02 }));
+    }
+  }
+  // Control deck.
+  cabinet.push(place(new T.BoxGeometry(0.76, 0.12, 0.36), { y: 0.93, z: 0.25, rx: 0.12 }));
+  trim.push(place(new T.BoxGeometry(0.78, 0.04, 0.05), { y: 0.91, z: 0.43 }));
+  // Recessed CRT screen & glowing marquee header.
+  screen.push(place(new T.BoxGeometry(0.62, 0.5, 0.05), { y: 1.34, z: 0.18, rx: -0.22 }));
+  cabinet.push(place(new T.BoxGeometry(0.78, 0.24, 0.34), { y: 1.78, z: 0.14 }));
+  marquee.push(place(new T.BoxGeometry(0.68, 0.19, 0.045), { y: 1.77, z: 0.31, rx: 0.12 }));
+  if (lod !== "low") {
+    // Joysticks and glowing arcade buttons (crisp low-poly prisms).
+    for (const x of [-0.18, 0.18]) {
+      trim.push(place(new T.BoxGeometry(0.026, 0.09, 0.026), { x, y: 1.03, z: 0.26 }));
+      marquee.push(place(new T.BoxGeometry(0.055, 0.055, 0.055), { x, y: 1.09, z: 0.26, ry: Math.PI / 4 }));
+    }
+    for (const [bx, bz] of [[-0.04, 0.25], [0.03, 0.28], [0.27, 0.27]]) {
+      screen.push(place(new T.BoxGeometry(0.044, 0.026, 0.044), { x: bx, y: 0.995, z: bz }));
+    }
+    trim.push(place(new T.BoxGeometry(0.32, 0.36, 0.04), { y: 0.48, z: 0.33 }));
+    marquee.push(place(new T.BoxGeometry(0.06, 0.08, 0.05), { x: -0.07, y: 0.52, z: 0.34 }));
+    marquee.push(place(new T.BoxGeometry(0.06, 0.08, 0.05), { x: 0.07, y: 0.52, z: 0.34 }));
+  }
+  if (lod === "high") {
+    for (let i = 0; i < 3; i++) {
+      trim.push(place(new T.BoxGeometry(0.56, 0.018, 0.02), { y: 1.63 + i * 0.03, z: 0.23 }));
+    }
+    screen.push(place(new T.BoxGeometry(0.66, 0.05, 0.03), { y: 0.08, z: 0.33 }));
+    for (const s of [-1, 1]) {
+      trim.push(place(new T.BoxGeometry(0.035, 0.88, 0.05), { x: s * 0.41, y: 1.44, z: -0.37 }));
+    }
+  }
+  return [
+    { material: "cabinet", geoms: cabinet },
+    { material: "trim", geoms: trim },
+    { material: "screen", geoms: screen },
+    { material: "marquee", geoms: marquee },
+  ];
+}
+
+function buildPinballTable(lod) {
+  const body = [];
+  const chrome = [];
+  const playfield = [];
+  const backglass = [];
+  const legSides = lod === "high" ? 6 : 4;
+  // Four tapered chrome legs (back slightly taller for sloped playfield).
+  for (const [x, z, h] of [[-0.35, 0.56, 0.78], [0.35, 0.56, 0.78], [-0.35, -0.54, 0.88], [0.35, -0.54, 0.88]]) {
+    chrome.push(place(new T.CylinderGeometry(0.032, 0.022, h, legSides), { x, y: h / 2, z }));
+  }
+  // Main sloped cabinet box & playfield deck.
+  body.push(place(new T.BoxGeometry(0.76, 0.32, 1.32), { y: 0.94, z: 0.02, rx: 0.085 }));
+  playfield.push(place(new T.BoxGeometry(0.68, 0.05, 1.2), { y: 1.11, z: 0.02, rx: 0.085 }));
+  // Tall retro-futuristic backbox and glowing backglass.
+  body.push(place(new T.BoxGeometry(0.82, 0.76, 0.26), { y: 1.44, z: -0.58 }));
+  backglass.push(place(new T.BoxGeometry(0.72, 0.62, 0.04), { y: 1.46, z: -0.44 }));
+  // Chrome side rails and front lockdown bar.
+  for (const s of [-1, 1]) {
+    chrome.push(place(new T.BoxGeometry(0.045, 0.055, 1.34), { x: s * 0.38, y: 1.12, z: 0.02, rx: 0.085 }));
+  }
+  chrome.push(place(new T.BoxGeometry(0.8, 0.07, 0.09), { y: 1.06, z: 0.68 }));
+  if (lod !== "low") {
+    // Plunger, flipper buttons, and pop-bumper caps.
+    chrome.push(place(new T.BoxGeometry(0.042, 0.042, 0.14), { x: 0.24, y: 0.96, z: 0.73 }));
+    backglass.push(place(new T.BoxGeometry(0.06, 0.06, 0.06), { x: 0.24, y: 0.96, z: 0.81 }));
+    for (const s of [-1, 1]) {
+      backglass.push(place(new T.BoxGeometry(0.04, 0.045, 0.045), { x: s * 0.4, y: 0.97, z: 0.52 }));
+    }
+    for (const [bx, bz] of [[-0.14, -0.18], [0.14, -0.18], [0, -0.02]]) {
+      backglass.push(place(new T.CylinderGeometry(0.075, 0.085, 0.06, legSides), { x: bx, y: 1.16 - bz * 0.085, z: bz }));
+    }
+    chrome.push(place(new T.BoxGeometry(0.86, 0.05, 0.3), { y: 1.84, z: -0.58 }));
+  }
+  if (lod === "high") {
+    for (const s of [-1, 1]) {
+      chrome.push(place(new T.BoxGeometry(0.16, 0.03, 0.035), { x: s * 0.11, y: 1.11, z: 0.4, ry: s * 0.38 }));
+      playfield.push(place(new T.BoxGeometry(0.025, 0.06, 1.12), { x: s * 0.4, y: 0.93, z: 0.02, rx: 0.085 }));
+    }
+    playfield.push(place(new T.BoxGeometry(0.54, 0.1, 0.05), { y: 1.24, z: -0.43 }));
+  }
+  return [
+    { material: "body", geoms: body },
+    { material: "chrome", geoms: chrome },
+    { material: "playfield", geoms: playfield },
+    { material: "backglass", geoms: backglass },
+  ];
+}
+
+function buildArcadeStool(lod) {
+  const chrome = [];
+  const cushion = [];
+  const neon = [];
+  const sides = lod === "high" ? 10 : lod === "medium" ? 7 : 5;
+  // Weighted pedestal base and center shaft.
+  chrome.push(place(new T.CylinderGeometry(0.22, 0.26, 0.05, sides), { y: 0.025 }));
+  chrome.push(place(new T.CylinderGeometry(0.042, 0.055, 0.54, sides), { y: 0.3 }));
+  // Footrest ring.
+  chrome.push(place(new T.CylinderGeometry(0.2, 0.2, 0.028, sides, 1, true), { y: 0.22 }));
+  // Padded circular cushion and glowing neon collar.
+  neon.push(place(new T.CylinderGeometry(0.245, 0.245, 0.036, sides), { y: 0.56 }));
+  cushion.push(place(new T.CylinderGeometry(0.23, 0.24, 0.11, sides), { y: 0.63 }));
+  // Curved low backrest.
+  cushion.push(place(new T.BoxGeometry(0.34, 0.16, 0.07), { y: 0.8, z: -0.22, rx: -0.1 }));
+  if (lod !== "low") {
+    for (const s of [-1, 1]) {
+      chrome.push(place(new T.BoxGeometry(0.03, 0.22, 0.03), { x: s * 0.11, y: 0.72, z: -0.21 }));
+      chrome.push(place(new T.BoxGeometry(0.38, 0.022, 0.022), { y: 0.22, ry: s > 0 ? 0 : Math.PI / 2 }));
+    }
+  }
+  if (lod === "high") {
+    neon.push(place(new T.BoxGeometry(0.36, 0.024, 0.03), { y: 0.88, z: -0.23 }));
+    chrome.push(place(new T.CylinderGeometry(0.11, 0.13, 0.04, sides), { y: 0.06 }));
+  }
+  return [
+    { material: "chrome", geoms: chrome },
+    { material: "cushion", geoms: cushion },
+    { material: "neon", geoms: neon },
+  ];
+}
+
 const BUILDERS = {
   rock: buildRock,
   tree: buildTree,
@@ -395,6 +528,9 @@ const BUILDERS = {
   chair: buildChair,
   crate: buildCrate,
   theatre_seat: buildTheatreSeat,
+  arcade_cabinet: buildArcadeCabinet,
+  pinball_table: buildPinballTable,
+  arcade_stool: buildArcadeStool,
 };
 
 // Material recipes per asset (all original, flat PBR factors + tiny PNG variation).
@@ -433,6 +569,23 @@ const MATERIALS = {
     timber: { color: 0x4a2d23, metallic: 0.04, roughness: 0.72, pattern: "wood" },
     velvet: { color: 0x8f2f2e, metallic: 0, roughness: 0.94, pattern: "stone" },
     brass: { color: 0xc08a35, metallic: 0.62, roughness: 0.34, pattern: "stone" },
+  },
+  arcade_cabinet: {
+    cabinet: { color: 0x1b2242, metallic: 0.15, roughness: 0.45, pattern: "stone" },
+    trim: { color: 0xd85aa0, metallic: 0.55, roughness: 0.32, pattern: "roof" },
+    screen: { color: 0x38e8ff, metallic: 0.1, roughness: 0.18, pattern: "glow", emissive: 0x1ac8e8 },
+    marquee: { color: 0xffc766, metallic: 0, roughness: 0.26, pattern: "glow", emissive: 0xff9a3c },
+  },
+  pinball_table: {
+    body: { color: 0x241d4a, metallic: 0.18, roughness: 0.42, pattern: "stone" },
+    chrome: { color: 0xcbd6e2, metallic: 0.82, roughness: 0.22, pattern: "stone" },
+    playfield: { color: 0x2ee6d6, metallic: 0.08, roughness: 0.2, pattern: "glow", emissive: 0x18b4c8 },
+    backglass: { color: 0xff5cb8, metallic: 0, roughness: 0.25, pattern: "glow", emissive: 0xe03a96 },
+  },
+  arcade_stool: {
+    chrome: { color: 0xc8d4e0, metallic: 0.82, roughness: 0.24, pattern: "stone" },
+    cushion: { color: 0xb83878, metallic: 0.04, roughness: 0.55, pattern: "stone" },
+    neon: { color: 0x38e8ff, metallic: 0.1, roughness: 0.25, pattern: "glow", emissive: 0x1ac8e8 },
   },
 };
 

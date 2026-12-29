@@ -87,6 +87,9 @@ import { THEATRE, theatreCaptionLine, theatreAudioLevels, theatreContains } from
 import { TheatreShow, createMockChatBridgeAdapter } from "./theatre-adapter.js";
 import { TheatreView, theatreVenue } from "./theatre-view.js";
 import { createTheatrePanel } from "./theatre-panel.js";
+import { ARCADE, arcadeAudioLevels, arcadeContains, arcadeMeetupSummary, arcadeZoneAt, buildArcadeCatalog } from "./arcade-core.js";
+import { ArcadeView, arcadeVenue } from "./arcade-view.js";
+import { createArcadePanel } from "./arcade-panel.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
@@ -260,6 +263,7 @@ const trailVenueObj = featureEnabled(config, "TRAIL") ? trailVenue(terrain) : nu
 const foundryOn = featureEnabled(config, "ASSET_FOUNDRY");
 const interiorsOn = featureEnabled(config, "INTERIORS");
 const theatreOn = interiorsOn && featureEnabled(config, "THEATRE");
+const arcadeOn = featureEnabled(config, "ARCADE");
 const featureOn = (feature) => featureEnabled(config, feature) && (feature !== "THEATRE" || theatreOn);
 const VENUES = {
   "vortex-lab": VORTEX_VENUE,
@@ -267,11 +271,12 @@ const VENUES = {
   "whispering-creek-trail": trailVenueObj,
   "asset-foundry": foundryOn ? foundryVenue() : null,
   [THEATRE.id]: theatreOn ? theatreVenue() : null,
+  [ARCADE.id]: arcadeOn ? arcadeVenue() : null,
 };
 const optionalPlaces = openAttractions(featureOn);
 includeOnMap(optionalPlaces.flatMap((a) => [a.entrance, ...(a.mapPoints ?? [])]));
 
-const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]), interiors: interiorsOn, theatre: theatreOn });
+const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]), interiors: interiorsOn, theatre: theatreOn, arcade: arcadeOn });
 world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
 const train = new Train(scene);
 const player = new Player(world.physics, train);
@@ -289,12 +294,15 @@ world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const foundry = foundryOn ? createFoundryArea({ scene, ground: world.physics.terrain, touch }) : null;
 foundry?.setLayer(world.surfaceLayer);
-const activeInteriorRooms = interiorRoomsFor({ interiors: interiorsOn, theatre: theatreOn });
-const interiors = interiorsOn ? createInteriorSystem({ scene, world, touch, rooms: activeInteriorRooms }) : null;
+const activeInteriorRooms = interiorRoomsFor({ interiors: interiorsOn, theatre: theatreOn, arcade: arcadeOn });
+const interiors = activeInteriorRooms.length ? createInteriorSystem({ scene, world, touch, rooms: activeInteriorRooms }) : null;
 interiors?.setLayer(world.surfaceLayer);
 const theatreShow = theatreOn ? new TheatreShow({ adapter: createMockChatBridgeAdapter() }) : null;
 const theatreView = theatreOn ? new TheatreView({ scene, world, touch, tier: qualityMode === "auto" ? "medium" : qualityMode }) : null;
 theatreView?.setLayer(world.surfaceLayer);
+const arcadeCatalog = arcadeOn ? buildArcadeCatalog(config.ARCADE) : null;
+const arcadeView = arcadeOn ? new ArcadeView({ scene, world, touch, tier: qualityMode === "auto" ? "medium" : qualityMode }) : null;
+arcadeView?.setLayer(world.surfaceLayer);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
 const mining = featureEnabled(config, "CAVERN") && featureEnabled(config, "MINING");
 world.physics.under = cavernPhysics(
@@ -450,6 +458,10 @@ let theatrePanelView = null;
 let theatrePanelTimer = null;
 let theatreAutoStarted = false;
 let theatreCaptionKey = "";
+let arcadePanelView = null;
+let arcadePanelTimer = null;
+let arcadeExternalReturn = null;
+let lastArcadeMeetPost = -1e9;
 let seated = null;
 let interiorRoomId = null;
 let activeKioskKind = null;
@@ -1007,16 +1019,35 @@ async function stopPresence() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && inTown && discordSession) {
-    void presence?.wake();
-    void worldClient?.refreshState();
+  if (!document.hidden && inTown) {
+    input.cancel?.();
+    if (discordSession) {
+      void presence?.wake();
+      void renewDiscordSession();
+      void worldClient?.refreshState();
+    }
+    if (arcadeExternalReturn && !arcadeExternalReturn.returned) {
+      arcadeExternalReturn.returned = true;
+      arcadePanelView?.refresh();
+      toast(`Welcome back to ${ARCADE.name} — your Rivet session is still active.`, false, 5500);
+    }
   }
 });
 addEventListener("online", () => {
   if (inTown && discordSession) void presence?.wake();
+  arcadePanelView?.refresh();
+});
+addEventListener("offline", () => {
+  arcadePanelView?.refresh();
 });
 addEventListener("focus", () => {
   if (inTown && discordSession && presence?.status !== "confirmed") void presence?.wake();
+  if (inTown && arcadeExternalReturn && !arcadeExternalReturn.returned) {
+    arcadeExternalReturn.returned = true;
+    input.cancel?.();
+    arcadePanelView?.refresh();
+    toast(`Welcome back to ${ARCADE.name} — your Rivet session is still active.`, false, 5500);
+  }
 });
 
 /** How long to keep trying an unreachable auth service after the credential lapses. */
@@ -1614,6 +1645,15 @@ $("talk-btn").addEventListener("click", startTalking);
 function emote(i) {
   avatar.play(i);
   sendState(true);
+  if (arcadeOn && i === 1 && arcadeContains(player.pos)) {
+    const progress = arcadeProgress();
+    if (!progress.loungeWaved) {
+      progress.loungeWaved = true;
+      persist();
+      arcadePanelView?.refresh();
+      toast("Arcade challenge unlocked: Lounge Meetup Wave!", false, 4000);
+    }
+  }
 }
 $("emotes").append(
   ...EMOTES.map((name, i) =>
@@ -3022,6 +3062,41 @@ function tickTheatre(dt, now, night, below) {
   updateTheatreCaption(snap, inside, active);
 }
 
+// ---------- Meistro's Circus Arcade ----------
+
+function arcadeProgress() {
+  if (!save.arcade || typeof save.arcade !== "object") {
+    save.arcade = { bestSequence: 0, visitedZones: [], loungeWaved: false };
+  }
+  if (!Array.isArray(save.arcade.visitedZones)) save.arcade.visitedZones = [];
+  if (!Number.isFinite(save.arcade.bestSequence)) save.arcade.bestSequence = 0;
+  return save.arcade;
+}
+
+function tickArcade(dt, now, night, below) {
+  if (!arcadeView) return;
+  const tier = cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode);
+  arcadeView.setQuality(tier, { touch });
+  const active = inTown && !below;
+  const inside = active && arcadeContains(player.pos);
+  if (inside && !agentMode) {
+    const zone = arcadeZoneAt(player.pos);
+    if (zone) {
+      const progress = arcadeProgress();
+      if (!progress.visitedZones.includes(zone.id)) {
+        progress.visitedZones.push(zone.id);
+        persist();
+        arcadePanelView?.refresh();
+      }
+    }
+  }
+  arcadeView.update(dt, { camera, night, active, inside, calm: calmEffects() });
+  const levels = active
+    ? arcadeAudioLevels(camera.position, { inside, muted: sound.muted, calm: calmEffects() })
+    : { ambience: 0, synth: 0, pulse: 0, inside: false, distance: Infinity };
+  sound.arcade(levels);
+}
+
 // ---------- Walkable interiors ----------
 
 function sitAtSeat(roomId, seatId) {
@@ -3070,6 +3145,11 @@ function handleInteriorInteraction(action) {
     if (attraction) openKiosk(attraction);
     return Boolean(attraction);
   }
+  if (action.kind === "arcade" && action.roomId === ARCADE.id) {
+    const attraction = getAttraction(ARCADE.id);
+    if (attraction) openKiosk(attraction, { station: action.station ?? "all", tab: action.tab ?? "catalog" });
+    return Boolean(attraction);
+  }
   if (action.kind === "seat") {
     return sitAtSeat(action.roomId, action.seatId ?? action.anchorId);
   }
@@ -3099,6 +3179,7 @@ function interactInteriorForAgent(target) {
     return { ok: true, activity: target.kind, roomId: target.roomId };
   }
   if (target.kind === "director") return { ok: false, error: "director_only" };
+  if (target.kind === "arcade") return { ok: false, error: "human_only" };
   return { ok: false, error: "no_target" };
 }
 
@@ -3384,7 +3465,7 @@ function updatePoiHud() {
   }
 }
 
-function openKiosk(attraction) {
+function openKiosk(attraction, options = {}) {
   if (!inTown || !attraction || kioskModal.isOpen || mapModal.isOpen) return;
   if (attraction.kind === "lab") return openDesk();
   if (attraction.kind === "pit") return openPit();
@@ -3484,6 +3565,78 @@ function openKiosk(attraction) {
       onClose: () => closeKiosk(),
     });
     refreshTheatrePanel();
+  } else if (attraction.kind === "arcade") {
+    if (!arcadeCatalog) return;
+    const view = createArcadePanel({
+      catalog: arcadeCatalog,
+      initialStation: options.station ?? "all",
+      initialTab: options.tab ?? "catalog",
+      getMeetup: () => {
+        const players = [];
+        if (inTown && player?.pos) players.push({ name: myPass?.name ? `${myPass.name} (you)` : "You", pos: player.pos });
+        for (const o of others.values()) if (o?.pos) players.push({ name: o.name, pos: o.pos });
+        return arcadeMeetupSummary({ players, notice: arcadeCatalog.meetupNotice });
+      },
+      getProgress: () => arcadeProgress(),
+      getReturnStatus: () => arcadeExternalReturn,
+      calm: () => calmEffects(),
+      onLaunch: (plan, game) => {
+        input.cancel?.();
+        try {
+          const opened = window.open(plan.url, plan.target, plan.features);
+          if (!opened) {
+            return { ok: false, reason: "popup_blocked", message: "Your browser blocked opening the new tab. Allow pop-ups for this town and click again." };
+          }
+          arcadeExternalReturn = { title: game.title, host: plan.host, launchedAt: Date.now(), returned: false };
+          return { ok: true };
+        } catch {
+          return { ok: false, reason: "launch_failed", message: "Could not open the external tab right now." };
+        }
+      },
+      onMeetHere: (message) => {
+        const now = performance.now();
+        if (now - lastArcadeMeetPost < 10_000) {
+          return { ok: false, message: "Please wait a few seconds before posting another Meet Here note." };
+        }
+        if (!net) return { ok: false, message: "Town chat is not connected yet." };
+        lastArcadeMeetPost = now;
+        avatar?.say(message);
+        line("You", message);
+        net.broadcast(net.say, message);
+        return { ok: true };
+      },
+      onShareScore: (best) => {
+        const now = performance.now();
+        if (now - lastArcadeMeetPost < 10_000) {
+          return { ok: false, message: "Please wait a few seconds before sharing again." };
+        }
+        if (!net || best <= 0) return { ok: false, message: "Play a round first to share a friendly streak." };
+        const text = `Hit a ${best}-round streak on Neon Sequence Sprint at ${ARCADE.name}!`;
+        lastArcadeMeetPost = now;
+        avatar?.say(text);
+        line("You", text);
+        net.broadcast(net.say, text);
+        return { ok: true };
+      },
+      onSaveBest: (best) => {
+        const progress = arcadeProgress();
+        if (best > progress.bestSequence) {
+          progress.bestSequence = best;
+          persist();
+        }
+      },
+      onPadTone: (freq) => sound.playArcadePad(freq),
+      onSound: (name) => sound.play(name),
+    });
+    activeWorldView = view;
+    arcadePanelView = view;
+    if (arcadePanelTimer) clearInterval(arcadePanelTimer);
+    arcadePanelTimer = setInterval(() => arcadePanelView?.refresh(), 1000);
+    kioskModal.open({
+      title: ARCADE.name,
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
   } else {
     const worksView = createWorksKioskView({
       config,
@@ -3517,6 +3670,11 @@ function closeKiosk() {
     theatrePanelTimer = null;
   }
   theatrePanelView = null;
+  if (arcadePanelTimer) {
+    clearInterval(arcadePanelTimer);
+    arcadePanelTimer = null;
+  }
+  arcadePanelView = null;
   activeWorldView?.dispose?.();
   activeWorldView = null;
   activeKioskKind = null;
@@ -3756,7 +3914,8 @@ function tick(dt) {
   tickTrail(dt, now, night, below);
   tickFoundry(dt, now, night, below);
   tickTheatre(dt, now, night, below);
-  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? [])];
+  tickArcade(dt, now, night, below);
+  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? []), ...(arcadeView?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
