@@ -426,3 +426,19 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   #pit .pit-stats { justify-content: space-between; }
   #pit .pit-stats div { text-align: left; }
 }
+/* Asset Foundry diagnostics */
+.foundry-panel { display: grid; gap: 12px; }
+.foundry-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; }
+.foundry-stats div { display: grid; gap: 2px; padding: 8px 10px; background: var(--paper); border-radius: 6px; }
+.foundry-stats span { font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.foundry-stats b { font: 700 22px/1.1 "Barlow Condensed", sans-serif; font-variant-numeric: tabular-nums; }
+.foundry-budget { display: grid; gap: 5px; }
+.foundry-meter { height: 10px; border-radius: 5px; background: #d9c89d; overflow: hidden; }
+.foundry-meter i { display: block; height: 100%; width: 0; background: #2f6f5c; transition: width .2s ease; }
+.foundry-meter i.warn { background: #c8452c; }
+.foundry-table-wrap { overflow: auto; max-height: 240px; border: 1px solid #d9c89d; border-radius: 6px; }
+.foundry-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.foundry-table th, .foundry-table td { padding: 6px 8px; text-align: left; border-top: 1px solid #d9c89d; white-space: nowrap; }
+.foundry-table thead th { border-top: 0; color: var(--ink-2); font-weight: 600; }
+.foundry-table td.warn { color: #a83412; font-weight: 600; }
+.foundry-errors { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; color: #7a2f1c; }

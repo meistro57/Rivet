@@ -70,5 +70,6 @@ export default {
     VOICE: true,
     VORTEX_LAB: true, // Ohm's Vortex Lab, beyond the north-west corner
     BLAST_PIT: true, // also needs WORLD above and WORLD_BLAST_PIT_ENABLED=true on the service
+    ASSET_FOUNDRY: true, // opt-in Asset Foundry demonstration area and glTF/LOD streaming
   },
 };

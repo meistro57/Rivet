@@ -2,6 +2,19 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.15.0",
+    date: "2026-12-29",
+    title: "Asset Foundry",
+    changes: [
+      "There's an opt-in Asset Foundry glade beyond the south-east houses: original woodland rocks, trees, a timber pavilion, benches and lanterns, built from small self-contained GLB files.",
+      "A reusable asset engine loads them asynchronously, shares geometry, materials and textures, picks low/medium/high LODs by distance and instances repeated scenery in spatial chunks.",
+      "Loaded chunks and unused GPU resources are released as you walk away. GPU memory and triangle budgets scale with the quality setting, and any failed load falls back to an original procedural stand-in.",
+      "Walk to the entry sign and open the Asset Foundry diagnostics panel to see loaded assets, active LODs, chunks, triangles, draw calls, memory estimates, load times and errors.",
+      "Classic and Cinematic draw the same asset engine scene with PBR materials, shadows and lantern emissive glow. Gameplay collision stays on simple proxies.",
+      "Proposed v0.15.0; coordinates with #73 (Whispering Creek Trail) when both are merged. Off by default and needs FEATURES.ASSET_FOUNDRY in config.js. No server change or external runtime dependency.",
+    ],
+  },
+  {
     version: "0.13.0",
     date: "2026-12-29",
     title: "The Blast Pit",

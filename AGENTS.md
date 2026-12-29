@@ -128,6 +128,8 @@ performance claims about new content.
 | `lab/` | Isolated Graphics Lab page (no auth, no network); `scripts/lab-benchmark.mjs` records it |
 | `js/vortex-core.js`, `vortex-lab.js`, `vortex-panel.js` | Ohm's Vortex Lab: DOM-free controls/lease rules, building and tornado, control desk |
 | `js/pit-core.js`, `blast-pit.js`, `pit-panel.js` | The Blast Pit: deterministic digging and aiming, quarry and explosions, throwing desk. Rules in `server/src/pit.js` |
+| `js/asset-core.js`, `glb.js`, `asset-engine.js`, `foundry-core.js`, `foundry.js`, `asset-panel.js` | Asset Foundry: manifest/budget/LOD rules, self-contained GLB reader, async cache/instancing/chunk streaming, demo layout/venue, diagnostics panel |
+| `assets/foundry/`, `scripts/build-foundry-assets.mjs`, `scripts/validate-assets.mjs` | Original CC0 GLBs and manifest, offline asset builder, manifest/hash/GLB validator |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |
 | `server/src/app.js` | HTTP handler/routes via `createAuthService(config, deps)`; injectable deps for tests |
@@ -137,7 +139,7 @@ performance claims about new content.
 | `server/src/works.js`, `hive.js`, `config.js`, `paths.js` | Integrations and fail-closed env parsing |
 | `server/test/*.test.js` | Full regression suite (server + DOM-free client modules) |
 | `server/scripts/agent-admin.js`, `world-admin.js`, ... | Operator-only CLIs |
-| `scripts/agent-runner.mjs`, `two-browser.mjs`, `benchmark.mjs` | Headless agent runner and browser/benchmark tooling |
+| `scripts/agent-runner.mjs`, `two-browser.mjs`, `benchmark.mjs`, `build-foundry-assets.mjs`, `validate-assets.mjs` | Headless agent runner, browser/benchmark and Asset Foundry offline tooling |
 | `docs/*.md` | Feature contracts, operator/playtest/rollback guides; `docs/evidence/` holds recorded runs |
 | `bench/` | Static benchmark page/scenes and measured JSON results |
 | `ROADMAP.md`, `README.md` | Living roadmap and user/maintainer docs |
@@ -152,6 +154,11 @@ performance claims about new content.
 - **Pure logic separate from rendering:** put rules in a DOM-free module (often
   `*-core.js`) so `server/test` can import it directly. `js/main.js` is the
   integration/glue layer and should stay as small as practical.
+- **Asset pipeline:** only original or verified redistributable assets belong in
+  `assets/`; record rights/hashes in the manifest and run
+  `node scripts/validate-assets.mjs`. Runtime asset loading stays same-origin,
+  uncompressed core glTF 2.0 with procedural fallbacks; no remote URLs, CDNs or
+  decoder packages. Keep collision on simple proxies, never on cosmetic meshes.
 - **Procedural world:** `js/world.js` builds everything from code with a fixed
   seeded PRNG (`seeded(1871)`) so every browser sees the same town. Do not use
   unseeded randomness for shared layout/rules. `World` accepts
