@@ -572,6 +572,48 @@ test("two residents build together; acknowledgements are optional and names come
   assert.ok(!JSON.stringify(store(ctx).snapshot().publicWorks).includes(idOf(alice)));
 });
 
+test("withdrawing acknowledgement clears names from recent deliveries and archived snapshots", async (t) => {
+  const { ctx } = await town(t);
+  const alice = await resident(ctx);
+  give(ctx, idOf(alice), { coal: 8, copper: 8 });
+  const first = await alice.deliver({ material: "coal", amount: 3, acknowledge: true });
+  assert.equal(first.res.status, 200, JSON.stringify(first.data));
+  let project = projectOf(first.data.publicWorks);
+  assert.equal(project.contributors.find((entry) => entry.name === "Alice")?.amount, 3);
+  assert.ok(project.recent.some((entry) => entry.name === "Alice" && entry.material === "coal"));
+
+  // A later anonymous delivery withdraws the name everywhere in the live project.
+  const withdrawn = await alice.deliver({ material: "copper", amount: 2, acknowledge: false });
+  assert.equal(withdrawn.res.status, 200, JSON.stringify(withdrawn.data));
+  project = projectOf(withdrawn.data.publicWorks);
+  assert.ok(project.contributors.every((entry) => entry.name === null));
+  assert.ok(project.recent.every((entry) => entry.name === null), "earlier acknowledged recent deliveries are anonymised");
+  assert.deepEqual(project.recent.map((entry) => entry.amount), [2, 3]);
+  assert.ok(!JSON.stringify(store(ctx).snapshot().publicWorks.projects).includes("Alice"));
+
+  // Acknowledge again, archive via reset, then withdraw: archived snapshots are scrubbed too.
+  const reack = await alice.deliver({ material: "coal", amount: 1, acknowledge: true });
+  assert.equal(reack.res.status, 200, JSON.stringify(reack.data));
+  assert.ok(projectOf(reack.data.publicWorks).contributors.some((entry) => entry.name === "Alice"));
+  world(ctx).adminPublicWorksReset();
+  let stored = store(ctx).snapshot().publicWorks;
+  assert.ok(JSON.stringify(stored.history).includes("Alice"), "snapshot started with the acknowledgement");
+  const finalWithdraw = await alice.deliver({ material: "copper", amount: 1, acknowledge: false });
+  assert.equal(finalWithdraw.res.status, 200, JSON.stringify(finalWithdraw.data));
+  stored = store(ctx).snapshot().publicWorks;
+  assert.ok(!JSON.stringify(stored.history).includes("Alice"), "archived project snapshots lose withdrawn names");
+  assert.ok(!JSON.stringify(stored.projects).includes("Alice"));
+  assert.ok(!JSON.stringify(stored).includes(idOf(alice)), "raw resident ids are still never stored");
+  const publicView = projectOf(finalWithdraw.data.publicWorks);
+  assert.ok(publicView.contributors.every((entry) => entry.name === null));
+  assert.ok(publicView.recent.every((entry) => entry.name === null));
+
+  // Opting back in works after withdrawal.
+  const optedIn = await alice.deliver({ material: "copper", amount: 1, acknowledge: true });
+  assert.equal(optedIn.res.status, 200, JSON.stringify(optedIn.data));
+  assert.ok(projectOf(optedIn.data.publicWorks).contributors.some((entry) => entry.name === "Alice" && entry.amount === 2));
+});
+
 test("concurrent donations and duplicate requests spend each mined unit exactly once", async (t) => {
   const { ctx, time } = await town(t);
   const alice = await resident(ctx, "allowed-code");
@@ -860,6 +902,38 @@ test("operator reset and rollback are audited, bounded and restore milestones", 
   assert.equal(works.history.length, 0);
 });
 
+test("rollback refuses to overwrite materials donated after a reset", async (t) => {
+  const { ctx } = await town(t);
+  const alice = await resident(ctx);
+  give(ctx, idOf(alice), { coal: 12 });
+  assert.equal((await alice.deliver({ material: "coal", amount: 5 })).res.status, 200);
+  world(ctx).adminPublicWorksReset();
+  assert.equal(projectOf(await alice.publicWorks()).delivered.coal, 0);
+  const donated = await alice.deliver({ material: "coal", amount: 4 });
+  assert.equal(donated.res.status, 200, JSON.stringify(donated.data));
+  const before = store(ctx).snapshot().publicWorks;
+  assert.equal(before.projects[PUBLIC_WORKS.id].delivered.coal, 4);
+  assert.equal(before.history.length, 1);
+  assert.throws(
+    () => world(ctx).adminPublicWorksRollback(),
+    (error) => error.code === "rollback_conflict" && error.status === 409,
+  );
+  const after = store(ctx).snapshot().publicWorks;
+  assert.equal(after.projects[PUBLIC_WORKS.id].delivered.coal, 4, "post-reset donation survives");
+  assert.equal(after.history.length, 1, "conflicting snapshot stays archived for review");
+  const view = await alice.publicWorks();
+  assert.equal(projectOf(view).delivered.coal, 4);
+  assert.equal(view.you.bag.coal, 3, "delivered materials remain accounted once");
+  assert.equal(after.history.at(-1).snapshot.delivered.coal, 5);
+
+  // A reset with no deliveries after it can still be rolled back safely.
+  world(ctx).adminPublicWorksReset();
+  const rolled = world(ctx).adminPublicWorksRollback();
+  assert.equal(rolled.ok, true);
+  assert.equal(projectOf(await alice.publicWorks()).delivered.coal, 4);
+  assert.equal(store(ctx).snapshot().publicWorks.history.length, 1);
+});
+
 test("world-admin public-works reset and rollback are confirmed operator commands", async (t) => {
   const { ctx } = await town(t);
   const alice = await resident(ctx);
@@ -1044,25 +1118,30 @@ test("the browser client sends a signed delivery, retries once with the same key
   let fail = 1;
   const client = new WorldClient({ config: { WORLD: { ENABLED: true }, DISCORD_AUTH: {} }, getSession: () => null });
   Object.defineProperty(client, "enabled", { get: () => true });
-  const view = (at, revision, delivered = 0) => ({
+  const view = (at, revision, delivered = 0, seq = 0) => ({
     available: true,
     at,
     revision,
     activeProjectId: PUBLIC_WORKS.id,
     projects: [{ ...publicWorksSnapshot(PUBLIC_WORKS, { delivered: { coal: delivered } }, { now: at }), revision }],
-    you: { seq: delivered, bag: { ...ZERO_BAG, coal: 10 - delivered }, contributed: delivered },
+    you: { seq, bag: { ...ZERO_BAG, coal: 10 - delivered }, contributed: delivered },
     rules: { maxDelivery: 20, materials: [...PUBLIC_WORKS_MATERIALS] },
   });
   client.request = async (request) => {
     sent.push(request);
-    if (request.action === "state") return { publicWorks: view(50, 1, 0), mine: { available: true, at: 50, revision: 1 } };
+    if (request.action === "state") {
+      return {
+        publicWorks: view(50, 1, 0, 0),
+        mine: { available: true, at: 50, revision: 1, you: { seq: 0, bag: { ...ZERO_BAG, coal: 10 } } },
+      };
+    }
     if (fail-- > 0) throw Object.assign(new Error(), { code: "service_offline" });
     return {
       ok: true,
       duplicate: false,
       outcome: { amount: 2, completedNow: false },
       mine: { available: true, at: 100, revision: 2, you: { seq: 1, bag: { ...ZERO_BAG, coal: 8 } } },
-      publicWorks: view(100, 2, 2),
+      publicWorks: view(100, 2, 2, 1),
     };
   };
   client.state = { publicWorks: view(10, 1, 0), mine: { available: true, at: 10, revision: 0, you: { seq: 0, bag: { ...ZERO_BAG, coal: 10 } } } };
@@ -1081,6 +1160,92 @@ test("the browser client sends a signed delivery, retries once with the same key
   await client.refreshState();
   assert.equal(client.state.publicWorks.at, 100, "a slow poll can't undo the delivery");
   assert.equal(client.state.publicWorks.projects[0].delivered.coal, 2);
+  assert.equal(client.state.mine.you.seq, 1);
+  client.dispose();
+});
+
+test("mining and Public Works views keep inventory and sequences synchronized in the client", async () => {
+  const client = new WorldClient({ config: { WORLD: { ENABLED: true }, DISCORD_AUTH: {} }, getSession: () => null });
+  Object.defineProperty(client, "enabled", { get: () => true });
+  const mineView = (at, revision, seq, coal) => ({
+    available: true,
+    at,
+    revision,
+    you: { seq, bag: { ...ZERO_BAG, coal }, tokens: 0, drops: [], strikesLeft: 10 },
+    rules: { strikeCooldownMs: 1500, bagLimit: 60, tokenLimit: 3 },
+  });
+  const worksView = (at, revision, seq, coal) => ({
+    available: true,
+    at,
+    revision,
+    activeProjectId: PUBLIC_WORKS.id,
+    projects: [{ ...publicWorksSnapshot(PUBLIC_WORKS, { delivered: { coal: 10 - coal } }, { now: at }), revision }],
+    you: { seq, bag: { ...ZERO_BAG, coal }, tokens: 0, contributed: 10 - coal },
+    rules: { maxDelivery: 20, materials: [...PUBLIC_WORKS_MATERIALS] },
+  });
+  const requests = [];
+  let stateCalls = 0;
+  let transitions = 0;
+  client.onState = () => {
+    transitions += 1;
+  };
+  client.state = {
+    mine: mineView(10, 1, 0, 10),
+    publicWorks: worksView(10, 1, 0, 10),
+  };
+  client.request = async (request) => {
+    requests.push(request);
+    if (request.action === "mine-act") {
+      return { outcome: { act: "collect", material: "coal", amount: 1 }, mine: mineView(100, 2, 1, 9) };
+    }
+    if (request.action === "public-works-act") {
+      return {
+        ok: true,
+        duplicate: false,
+        outcome: { amount: 2, completedNow: false },
+        mine: mineView(200, 3, 2, 7),
+        publicWorks: worksView(200, 2, 2, 7),
+      };
+    }
+    stateCalls += 1;
+    if (stateCalls === 1) {
+      // Slow poll that started before both mutations.
+      return { mine: mineView(50, 1, 0, 10), publicWorks: worksView(50, 1, 0, 10) };
+    }
+    if (stateCalls === 2) {
+      // Views that disagree on sequence: the later sequence wins for both.
+      return { mine: mineView(300, 4, 3, 6), publicWorks: worksView(100, 1, 1, 8) };
+    }
+    return { mine: mineView(300, 4, 3, 6), publicWorks: worksView(100, 1, 1, 8) };
+  };
+
+  await client.mineAct({ act: "collect", dropId: "coal-1-1" });
+  assert.equal(requests[0].payload.seq, 0);
+  assert.equal(client.state.mine.you.seq, 1);
+  assert.equal(client.state.publicWorks.you.seq, 1, "Public Works follows the mining sequence");
+  assert.equal(client.state.publicWorks.you.bag.coal, 9, "Public Works bag follows the mined bag");
+  assert.equal(transitions, 1);
+
+  await client.publicWorksAct({ projectId: PUBLIC_WORKS.id, material: "coal", amount: 2 });
+  assert.equal(requests[1].payload.seq, 1, "delivery uses the refreshed mining sequence");
+  assert.equal(client.state.mine.you.seq, 2);
+  assert.equal(client.state.mine.you.bag.coal, 7, "mining view sees the delivered bag");
+  assert.equal(client.state.publicWorks.you.seq, 2);
+  assert.equal(client.state.publicWorks.you.bag.coal, 7);
+
+  await client.refreshState();
+  assert.equal(client.state.mine.you.seq, 2, "a stale poll cannot roll the mining sequence back");
+  assert.equal(client.state.publicWorks.you.seq, 2);
+  assert.equal(client.state.mine.you.bag.coal, 7);
+  assert.equal(client.state.publicWorks.you.bag.coal, 7);
+
+  // Even if an incoming poll has one stale view, both public snapshots converge.
+  client.state = { mine: mineView(300, 4, 3, 6), publicWorks: worksView(100, 1, 1, 8) };
+  await client.refreshState();
+  assert.equal(client.state.mine.you.seq, 3);
+  assert.equal(client.state.publicWorks.you.seq, 3);
+  assert.equal(client.state.mine.you.bag.coal, 6);
+  assert.equal(client.state.publicWorks.you.bag.coal, 6);
   client.dispose();
 });
 

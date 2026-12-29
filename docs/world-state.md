@@ -212,7 +212,11 @@ inactive state and existing gameplay works unchanged.
 
 4. Rollback: stop the test service; restore a backup with `restore --from ...
    --confirm` (or revert the test config/disable `WORLD_STATE_ENABLED`); live
-   service/config/store are untouched. The CLI refuses the live profile.
+   service/config/store are untouched. The CLI refuses the live profile. Never
+   run `world-admin.js` against a world file while another service or CLI
+   writer is active: the atomic JSON store serializes within one process only.
+   Cooperative Public Works reset/rollback follow the same backup and
+   single-writer procedure in [`docs/public-works.md`](public-works.md).
 
 ## Limitations / remaining tasks
 

@@ -128,12 +128,18 @@ The service view (`state.publicWorks`) is shared by every browser:
 - Contributors are stored by a short pseudonymous hash. Raw resident ids are
   never stored or shown. A display name is kept only when the resident ticks
   **Acknowledge my contributions with my resident name**; names come from the
-  signed credential, never from a request field. Clearing the box withdraws
-  the name. Deleting a profile removes the acknowledgement and hash while
-  keeping aggregate construction totals.
+  signed credential, never from a request field. A later delivery with the box
+  cleared withdraws the name from the contributor list, earlier recent-delivery
+  entries and archived project snapshots; opting back in on a later delivery
+  works normally. Deleting a profile removes the acknowledgement and hash from
+  live state and archived snapshots while keeping aggregate construction
+  totals.
 - Browsers poll the world service and peers send a rate-limited `works` "look"
   hint after a delivery so everyone sees the same progress quickly. A slow
-  poll cannot wind progress backwards.
+  poll cannot wind progress backwards. The client also synchronises the mining
+  and Public Works bag/sequence views to the later sequence number after every
+  poll, mining action and delivery, so one stale view cannot make the next
+  action stale.
 
 ## 4. Server contract
 
@@ -160,7 +166,9 @@ refreshed personal `mine` view and the shared `publicWorks` view. Only exact
 documented fields are accepted; unknown fields, invalid materials, amounts out
 of bounds and unknown projects fail closed.
 
-Operator controls are test-profile only (`#requireTestMutation` refuses live):
+Operator controls are test-profile only (`#requireTestMutation` refuses live).
+Run them offline with the service stopped and a backup in hand (see the safe
+procedure below):
 
 ```bash
 node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/world-admin.js public-works reset --confirm
@@ -168,11 +176,57 @@ node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/world-admin.j
 ```
 
 Reset stores a bounded snapshot of the previous project state (delivered,
-stages, contributors, completion) before clearing it; rollback restores the
-latest snapshot and bumps revisions. Both write an audit entry with only the
-operator ref and project id. Each project keeps up to five snapshots. Receipts
-are bounded and expire after five minutes; the mining sequence prevents old
-requests from applying after that.
+stages, contributors, completion) plus the reset revision before clearing the
+project; rollback restores the latest snapshot and bumps revisions only if the
+project is still at that reset revision. A rollback is refused with
+`rollback_conflict` (HTTP 409) when any delivery happened after the reset, so
+materials donated after a reset are never silently overwritten or lost. The
+conflicting snapshot stays archived for operator review. Both reset and
+rollback write an audit entry with only the operator ref and project id. Each
+project keeps up to five snapshots. Receipts are bounded and expire after five
+minutes; the mining sequence prevents old requests from applying after that.
+
+### Safe offline operator reset and rollback
+
+`WorldStore` serializes and atomically renames writes within one service
+process, but it has no cross-process lock. Running `world-admin.js` against a
+file that a live service process still holds in memory can let that process
+overwrite the CLI change or let the CLI write from a stale snapshot. Use one
+writer at a time:
+
+1. Confirm this is the isolated test or development profile. `world-admin.js`
+   refuses the live profile, and the live `config.js` stays unchanged.
+2. Stop the auth/world service process that owns `WORLD_STATE_FILE` (and any
+   other process, container or supervisor configured to run it). Wait for it to
+   exit so no writer remains running.
+3. Record status and take a backup outside the repository with private file
+   permissions:
+
+   ```bash
+   node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/world-admin.js status
+   node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/world-admin.js backup \
+     --out /var/lib/rivet-test/backups/world-before-public-works.json
+   ```
+
+4. With the service still stopped, run the reviewed action and verify it:
+
+   ```bash
+   node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/world-admin.js public-works reset --confirm
+   node --env-file="$HOME/.config/rivet-auth/test.env" server/scripts/world-admin.js status
+   ```
+
+5. Restart exactly one service writer and check `/ready` and the panel progress.
+
+Rollback after a reset is only safe while no resident has delivered new
+materials since that reset; otherwise the CLI refuses `rollback_conflict` and
+leaves the new donations in place. Do not delete snapshots or hand-edit the
+JSON file to force it. If an operator must rewind further after new donations,
+stop the service, take a fresh backup, review the earlier backup, and restore
+the whole world store with `world-admin.js restore --from <backup> --confirm`
+(which creates an automatic pre-restore backup and rewinds all world state,
+including mining bags and other world data, to that backup time). Keep backups
+outside the static web root and never run two service or CLI writers against
+the same store.
 
 ## 5. Reusable project engine
 
@@ -227,10 +281,13 @@ existing agent-scope suite:
   concurrent request, idempotency conflict, two-resident concurrency,
   configurable requirements, signed-proof and agent refusal;
 - persistence across restart, old-store loading, profile-deletion privacy,
-  operator reset/rollback and audit;
+  acknowledgement withdrawal from recent deliveries and archived snapshots,
+  operator reset/rollback, rollback conflict refusal with post-reset material
+  accounting preserved and audit;
 - staged block reveal, collision toggling, animation, completion ceremony,
   reduced motion, quality budgets, responsive panel states and browser client
-  retry/race handling.
+  retry/race handling, including synchronized mining and Public Works
+  bag/sequence snapshots.
 
 Geometry and budget evidence is recorded in
 `docs/evidence/v0.19.0/public-works.txt`. Real desktop/mobile browser capture

@@ -68,6 +68,7 @@ export function describeWorldError(code) {
       unknown_project: "That public works project is not registered.",
       invalid_material: "Choose a mined material from the cavern.",
       invalid_amount: "Deliver a whole number from 1 to 20.",
+      rollback_conflict: "New materials were delivered after that reset, so rollback was refused to avoid losing them.",
       invalid_idempotency_key: "That action could not be prepared; try again.",
     }[code] ?? `World action failed (${code || "unknown error"}).`
   );

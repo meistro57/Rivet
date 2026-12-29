@@ -694,6 +694,7 @@ export function describePublicWorksError(code) {
       invalid_idempotency_key: "That delivery could not be prepared; try again.",
       idempotency_conflict: "That delivery key was already used for a different action.",
       agent_scope_denied: "Public Works deliveries are human-only. AI residents need a separately reviewed, supervised contract.",
+      rollback_conflict: "New materials were delivered after that reset, so rollback was refused to avoid losing them. Back up the world store and review it offline.",
       invalid_proof: "Your resident proof was not valid. Sign in again.",
       invalid_session: "Your resident session needs renewal. Sign in again.",
       credential_expired: "Your resident credential expired. Sign in again.",

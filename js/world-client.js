@@ -18,6 +18,33 @@ const newer = (held, incoming) =>
   Boolean(held?.available && incoming?.available) &&
   (held.at > incoming.at || (held.at === incoming.at && held.revision > incoming.revision));
 
+/**
+ * Mining and Public Works share one bag and one sequence number. Whichever
+ * view has the later sequence is authoritative, so a slow poll for one view
+ * cannot desynchronise the other and make the next action stale.
+ */
+function syncInventory(state) {
+  if (!state) return state;
+  const mineYou = state.mine?.available === true ? state.mine.you : null;
+  const worksYou = state.publicWorks?.available === true ? state.publicWorks.you : null;
+  if (!mineYou || !worksYou) return state;
+  if (!Number.isSafeInteger(mineYou.seq) || !Number.isSafeInteger(worksYou.seq)) return state;
+  const source = worksYou.seq > mineYou.seq ? worksYou : mineYou;
+  if (!source.bag) return state;
+  const bag = { ...source.bag };
+  const nextMineYou = { ...mineYou, seq: source.seq, bag };
+  const nextWorksYou = { ...worksYou, seq: source.seq, bag: { ...bag } };
+  if (Number.isSafeInteger(source.tokens)) {
+    nextMineYou.tokens = source.tokens;
+    nextWorksYou.tokens = source.tokens;
+  }
+  return {
+    ...state,
+    mine: { ...state.mine, you: nextMineYou },
+    publicWorks: { ...state.publicWorks, you: nextWorksYou },
+  };
+}
+
 export class WorldClient {
   constructor({
     config,
@@ -91,9 +118,9 @@ export class WorldClient {
       if (newer(this.state?.mine, state.mine)) state.mine = this.state.mine;
       if (newer(this.state?.pit, state.pit)) state.pit = this.state.pit;
       if (newer(this.state?.publicWorks, state.publicWorks)) state.publicWorks = this.state.publicWorks;
-      this.state = state;
-      this.onState(state);
-      return state;
+      this.state = syncInventory(state);
+      this.onState(this.state);
+      return this.state;
     } catch (error) {
       this.onError(error);
       return null;
@@ -228,7 +255,9 @@ export class WorldClient {
    * recognises it and won't pay out twice.
    */
   async mineAct(action) {
-    const seq = this.state?.mine?.you?.seq;
+    const sequences = [this.state?.mine?.you?.seq, this.state?.publicWorks?.you?.seq]
+      .filter((value) => Number.isSafeInteger(value));
+    const seq = sequences.length ? Math.max(...sequences) : undefined;
     if (!Number.isSafeInteger(seq)) throw new WorldClientError(this.state?.mine?.reason ?? "world_unavailable");
     const send = { action: "mine-act", path: "/world/mine/act", payload: { ...action, seq, idempotencyKey: this.#key() } };
     let result;
@@ -242,7 +271,7 @@ export class WorldClient {
       throw error;
     }
     if (this.state && !newer(this.state.mine, result.mine)) {
-      this.state = { ...this.state, mine: result.mine };
+      this.state = syncInventory({ ...this.state, mine: result.mine });
       this.onState(this.state);
     }
     return result.outcome;
@@ -280,7 +309,9 @@ export class WorldClient {
    * service. A lost answer is asked for once more with the same key.
    */
   async publicWorksAct({ projectId, material, amount, acknowledge = false }) {
-    const seq = this.state?.publicWorks?.you?.seq ?? this.state?.mine?.you?.seq;
+    const sequences = [this.state?.publicWorks?.you?.seq, this.state?.mine?.you?.seq]
+      .filter((value) => Number.isSafeInteger(value));
+    const seq = sequences.length ? Math.max(...sequences) : undefined;
     if (!Number.isSafeInteger(seq)) throw new WorldClientError(this.state?.publicWorks?.reason ?? "world_unavailable");
     const send = {
       action: "public-works-act",
@@ -306,16 +337,20 @@ export class WorldClient {
       throw error;
     }
     if (this.state) {
+      let next = this.state;
       let changed = false;
       if (result.mine && !newer(this.state.mine, result.mine)) {
-        this.state = { ...this.state, mine: result.mine };
+        next = { ...next, mine: result.mine };
         changed = true;
       }
       if (result.publicWorks && !newer(this.state.publicWorks, result.publicWorks)) {
-        this.state = { ...this.state, publicWorks: result.publicWorks };
+        next = { ...next, publicWorks: result.publicWorks };
         changed = true;
       }
-      if (changed) this.onState(this.state);
+      if (changed) {
+        this.state = syncInventory(next);
+        this.onState(this.state);
+      }
     }
     return result;
   }

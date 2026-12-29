@@ -54,8 +54,23 @@ disabled motion transition under prefers-reduced-motion.
 Commands run
 ------------
 cd server && node --test test/v190-public-works.test.js
-  tests 19 / pass 19 / fail 0
+  tests 22 / pass 22 / fail 0
 cd server && node --test test/v080-agent-auth.test.js
   includes /world/public-works/act agent scope denial
 cd server && npm test
-  tests 428 / pass 428 / fail 0
+  tests 431 / pass 431 / fail 0
+
+Hardening checks (PR #85 review)
+--------------------------------
+- Acknowledgement withdrawal: a delivery with acknowledge=false scrubs the
+  resident's name from contributors, earlier recent deliveries and archived
+  project snapshots; re-acknowledging later works and raw ids are never stored.
+- Rollback conflict: reset records the reset revision; rollback refuses with
+  rollback_conflict when any delivery happened after reset, leaving the new
+  donations, history snapshot and bag accounting untouched.
+- Client inventory sync: mineAct, publicWorksAct and refreshState reconcile
+  mining and Public Works bag/sequence views to the later sequence, and both
+  action methods send the maximum known sequence.
+- Operator documentation: docs/public-works.md and docs/world-state.md require
+  stopping the single world-store writer, taking a backup outside the repo and
+  restoring reviewed backups rather than hand-editing conflicting snapshots.

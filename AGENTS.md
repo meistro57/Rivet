@@ -227,9 +227,12 @@ performance claims about new content.
   Deliveries reuse the mining bag through `spendMineResource`, are atomic in
   `WorldStore.update`, carry the resident's mining `seq` plus an idempotency
   key, and are bounded human-only proofs (`agent_scope_denied` for agents).
-  Optional acknowledgements use signed credential names; never store raw
-  resident ids in public works state. Reset/rollback are test-profile operator
-  actions via `world-admin.js public-works ... --confirm`. The proposed
+  Optional acknowledgements use signed credential names; withdrawal and
+  profile deletion clear names from live records and archived snapshots.
+  Never store raw resident ids in public works state. Reset/rollback are
+  offline single-writer test-profile operator actions: stop the service and
+  back up the world store first (docs/public-works.md); rollback refuses
+  conflicting post-reset deliveries with `rollback_conflict`. The proposed
   `rivet-public-works-agent/1` contract (issue #63) is documentation/validation
   only and grants no new agent mining, mutation or inventory authority.
 - **Geometries for new places:** run manifest, placement and collider checks

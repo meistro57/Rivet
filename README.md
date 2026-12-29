@@ -243,7 +243,9 @@ monuments, bridges, towers and shops; operator-only audited reset and rollback
 are in `world-admin.js`. Contributions are human-only today: the proposed
 `rivet-public-works-agent/1` contract for issue #63 records supervised Grommet
 participation without granting new agent mutation, mining or inventory
-authority. Off by default; the live `config.js` is unchanged. See
+authority. Operator-only reset and rollback are documented with safe offline
+single-writer backup procedures in [docs/public-works.md](docs/public-works.md).
+Off by default; the live `config.js` is unchanged. See
 [docs/public-works.md](docs/public-works.md).
 
 ### The Spatial Hive — venue conversations (v0.18.0, proposed)

@@ -167,6 +167,10 @@ export function applyPublicWorksDelivery(
   contributor.name = action.acknowledge === true ? sanitizeDisplayName(residentName) : null;
   contributor.lastAt = now;
   project.contributors[ref] = contributor;
+  if (action.acknowledge !== true) {
+    scrubAcknowledgement(project, ref);
+    for (const entry of works.history ?? []) scrubAcknowledgement(entry?.snapshot, ref);
+  }
   const ranked = Object.entries(project.contributors).sort((a, b) => (a[1].lastAt ?? 0) - (b[1].lastAt ?? 0));
   while (ranked.length > PUBLIC_WORKS_LIMITS.contributorsStored) {
     const [key] = ranked.shift();
@@ -256,6 +260,24 @@ export function publicPublicWorksState(works, mine, residentId, now, rules = PUB
   };
 }
 
+/** Clear one resident's acknowledgement from a project or an archived snapshot. */
+function scrubAcknowledgement(record, ref) {
+  if (!record) return;
+  const contributor = record.contributors?.[ref];
+  if (contributor) {
+    contributor.acknowledge = false;
+    contributor.name = null;
+  }
+  if (Array.isArray(record.recent)) {
+    for (const entry of record.recent) {
+      if (entry?.ref === ref) {
+        entry.acknowledge = false;
+        entry.name = null;
+      }
+    }
+  }
+}
+
 /** Remove a deleted resident's acknowledgement and reference, keeping aggregate totals. */
 export function forgetPublicWorksContributor(works, residentId) {
   const ref = refOf(residentId);
@@ -288,13 +310,18 @@ export function resetPublicWorks(works, manifest, requirements, now) {
   works.projects ??= {};
   works.history ??= [];
   const current = works.projects[manifest.id] ?? freshProject(manifest, now);
-  works.history.push({ at: now, projectId: manifest.id, snapshot: copy(current) });
-  if (works.history.length > PUBLIC_WORKS_LIMITS.history) {
-    works.history = works.history.slice(-PUBLIC_WORKS_LIMITS.history);
-  }
   const next = freshProject(manifest, now);
   next.createdAt = current.createdAt ?? now;
   next.revision = (current.revision ?? 0) + 1;
+  works.history.push({
+    at: now,
+    projectId: manifest.id,
+    snapshot: copy(current),
+    resetRevision: next.revision,
+  });
+  if (works.history.length > PUBLIC_WORKS_LIMITS.history) {
+    works.history = works.history.slice(-PUBLIC_WORKS_LIMITS.history);
+  }
   works.projects[manifest.id] = next;
   works.revision = (works.revision ?? 0) + 1;
   return projectPublicSummary(manifest, next, requirements, now);
@@ -310,8 +337,13 @@ export function rollbackPublicWorks(works, manifest, requirements, now) {
     }
   }
   if (index < 0) refuse("nothing_to_rollback");
-  const [entry] = works.history.splice(index, 1);
+  const entry = works.history[index];
   const previous = works.projects?.[manifest.id] ?? freshProject(manifest, now);
+  const expectedRevision = Number.isInteger(entry.resetRevision)
+    ? entry.resetRevision
+    : (entry.snapshot?.revision ?? 0) + 1;
+  if ((previous.revision ?? 0) !== expectedRevision) refuse("rollback_conflict");
+  works.history.splice(index, 1);
   const restored = copy(entry.snapshot);
   restored.revision = (previous.revision ?? 0) + 1;
   restored.updatedAt = now;
