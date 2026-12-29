@@ -4,6 +4,8 @@ Updated **2026-12-29** · **v0.6.0** to **v0.12.0** are on main: Mission 05, foo
 
 Rivet is a human-first shared town. People already meet, ride trains, chat and play on desktop and mobile. The next step is to give that town durable institutions, interactive attractions, weather and construction, then introduce clearly identified AI residents with bounded roles.
 
+**v0.20.0 proposed — Stage manager:** continuous velvet curtains, manual aperture/speed and stage dimmer, desktop side desk/mobile bottom sheet, weather shelter; local mock only. Shared director authority and live StageMind remain future work.
+
 **v0.19.2 rendering hotfix:** Public Works/Cinematic light descriptors, creek foam shader, and football geometry warning; no live flag changes.
 
 ## The Misfits connection
