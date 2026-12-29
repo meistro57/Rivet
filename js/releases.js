@@ -11,7 +11,20 @@ export const RELEASES = [
       "Loaded chunks and unused GPU resources are released as you walk away. GPU memory and triangle budgets scale with the quality setting, and any failed load falls back to an original procedural stand-in.",
       "Walk to the entry sign and open the Asset Foundry diagnostics panel to see loaded assets, active LODs, chunks, triangles, draw calls, memory estimates, load times and errors.",
       "Classic and Cinematic draw the same asset engine scene with PBR materials, shadows and lantern emissive glow. Gameplay collision stays on simple proxies.",
-      "Proposed v0.15.0; coordinates with #73 (Whispering Creek Trail) when both are merged. Off by default and needs FEATURES.ASSET_FOUNDRY in config.js. No server change or external runtime dependency.",
+      "Proposed v0.15.0, built alongside v0.14.0 Whispering Creek Trail. Off by default and needs FEATURES.ASSET_FOUNDRY in config.js. No server change or external runtime dependency.",
+    ],
+  },
+  {
+    version: "0.14.0",
+    date: "2026-12-29",
+    title: "Whispering Creek Trail",
+    changes: [
+      "Follow the creek north from the east bridge along a winding woodland path to a waterfall, plunge pool and overlook.",
+      "A new timber footbridge and the old bridge make a creek-side loop with signs, benches, ferns, boulders and extra forest trees.",
+      "The falls have a moving 3D curtain, ripples, foam and mist. Creek, waterfall, leaves and occasional birdsong fade with distance and obey the effects and Sound Off controls.",
+      "Classic and Cinematic share the same ground, colliders and path. Low quality and reduced motion scale or calm the water, mist and foliage.",
+      "The trail appears on the town map and as a waypoint. It is a quiet walk with no puzzle or score.",
+      "Off by default. It needs FEATURES.TRAIL in config.js, and no server change.",
     ],
   },
   {

@@ -128,6 +128,7 @@ performance claims about new content.
 | `lab/` | Isolated Graphics Lab page (no auth, no network); `scripts/lab-benchmark.mjs` records it |
 | `js/vortex-core.js`, `vortex-lab.js`, `vortex-panel.js` | Ohm's Vortex Lab: DOM-free controls/lease rules, building and tornado, control desk |
 | `js/pit-core.js`, `blast-pit.js`, `pit-panel.js` | The Blast Pit: deterministic digging and aiming, quarry and explosions, throwing desk. Rules in `server/src/pit.js` |
+| `js/trail-core.js`, `whispering-trail.js` | Whispering Creek Trail: DOM-free path/waterfall rules, heightfield, water, mist, foliage and audio distances |
 | `js/asset-core.js`, `glb.js`, `asset-engine.js`, `foundry-core.js`, `foundry.js`, `asset-panel.js` | Asset Foundry: manifest/budget/LOD rules, self-contained GLB reader, async cache/instancing/chunk streaming, demo layout/venue, diagnostics panel |
 | `assets/foundry/`, `scripts/build-foundry-assets.mjs`, `scripts/validate-assets.mjs` | Original CC0 GLBs and manifest, offline asset builder, manifest/hash/GLB validator |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
@@ -191,9 +192,9 @@ performance claims about new content.
   materials belong in `World.mats` so Cinematic can enrich them. Effects are
   cosmetic: never read them back into gameplay, physics or network state.
 - **Optional places:** add to `OPTIONAL_ATTRACTIONS` with a `feature`, and give
-  `World` a venue (`{ clear, build(kit) }`). `openAttractions()` must run before the
-  world and map are built. A venue's trees still consume the seeded random numbers,
-  so the rest of town never moves.
+  `World` a venue (`{ clear, build(kit) }`, or `clearAt(x, z)` for a shape like the
+  trail). `openAttractions()` must run before the world and map are built. A venue's
+  trees still consume the seeded random numbers, so the rest of town never moves.
 - **Ground that changes:** a venue may own a square of terrain (`dig`, on the 2.8 m
   ground grid). Drawing, collision and any score must read the same field. Share the
   list of actions, never the shape, and dig in integers so every browser agrees.

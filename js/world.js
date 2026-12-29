@@ -823,7 +823,12 @@ export class World {
     const pines = this.winter ? [0x5f8576, 0x7f9f94] : [0x2f5f45, 0x3a6d4c];
     // Trees in the way of a venue still take their turn with the random numbers,
     // so every other tree in town stays exactly where it was.
-    const cleared = (x, z) => this.venues.some(({ clear }) => Math.abs(x - clear.x) < clear.half && Math.abs(z - clear.z) < clear.half);
+    const cleared = (x, z) =>
+      this.venues.some(({ clear, clears, clearAt }) =>
+        clearAt?.(x, z) ||
+        (clear && Math.abs(x - clear.x) < clear.half && Math.abs(z - clear.z) < clear.half) ||
+        clears?.some((c) => Math.abs(x - c.x) < c.half && Math.abs(z - c.z) < c.half),
+      );
     for (const [x, y, z, s, pine] of spots) {
       const gone = cleared(x, z);
       const add = (...args) => gone || this.#add(...args);

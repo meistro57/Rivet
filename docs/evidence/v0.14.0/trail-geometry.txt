@@ -1,0 +1,14 @@
+Whispering Creek Trail (issue #73) geometry measurements
+Generated from Node + vendored Three.js r188, month=5, touch=false, desktop world build.
+
+Town without trail: meshes 138, triangles 164180, points 0, build 167.4 ms
+Town with trail:    meshes 140, triangles 170796, points 0, build 123.2 ms
+Static added by trail venue: 2 mesh(es), 6616 triangles (merged into town chunks except ground)
+TrailField build: 1.26 ms; 3445 vertices, 6656 triangles
+TrailView (high, Cinematic): meshes 11, triangles 8576, points draw 64, ferns 225, fall layers 3, sun shafts on
+TrailView (low, Classic): meshes 11, triangles 7766, mist 18, ferns 90, fall layers 1, sun shafts off
+
+Notes: these are CPU-side geometry/draw-object counts, not a GPU frame timing.
+No browser/GPU was available in this environment, so before/after rendered frame times
+and day/night screenshots were not captured. The acceptance test suite exercises the
+real Player/Physics walking code and checks Classic/Cinematic shared materials.
