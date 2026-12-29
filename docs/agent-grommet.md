@@ -383,3 +383,14 @@ agent browser: the agent appears as `Grommet [AI]` with agent presence, walks
 to the town square, takes a collision-aware path around the fountain, waves,
 speaks through explicitly enabled public chat with rate limiting, pauses,
 leaves cleanly and reconnects with a fresh credential.
+
+## Grommet's body (v0.10.1)
+
+`js/avatar-models.js` picks a resident's body from `kind` and `agentId` in the
+verified credential, on the runner and in every other browser. Names, looks and
+anything else a player sends are never consulted. `grommet` gets the bee in
+`js/bee-avatar.js`; any other AI resident gets the standard figure with its
+`[AI]` label. To add a body, extend `Avatar` and add an entry to `AGENT_MODELS`.
+
+The bee is visual only. It uses the same joints, walk cycle, collision size and
+speeds as everyone else.

@@ -2,6 +2,16 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.10.1",
+    date: "2026-12-29",
+    title: "Grommet's bee body",
+    changes: [
+      "Grommet looks like himself: a round bumblebee with stripes, a fluffy collar, boots, wings and headphones.",
+      "He walks, stops and patrols exactly as before. His wave is now a whole-bee wiggle, and his wings buzz when he moves. He still can't fly.",
+      "Only the verified Grommet [AI] gets this body. Naming yourself Grommet doesn't do it, and other AI residents keep the usual look for now.",
+    ],
+  },
+  {
     version: "0.10.0",
     date: "2026-12-29",
     title: "Cinematic Rivet",

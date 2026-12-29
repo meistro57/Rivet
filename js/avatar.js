@@ -31,7 +31,7 @@ const geo = {
   eye: new T.SphereGeometry(0.025, 6, 6),
   scarf: new T.TorusGeometry(0.16, 0.055, 6, 12).rotateX(Math.PI / 2),
 };
-const avatarMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
+export const avatarMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
 const goldMat = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.3, flatShading: true });
 const hardHatMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, flatShading: true });
 const lampMat = new T.MeshBasicMaterial({ vertexColors: true });
@@ -43,14 +43,14 @@ const COLORS = {
   hardHat: new T.Color("#f0a020"),
 };
 
-const placement = (x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) =>
+export const placement = (x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) =>
   new T.Matrix4().compose(
     new T.Vector3(x, y, z),
     new T.Quaternion(),
     new T.Vector3(sx, sy, sz),
   );
 
-function coloredPart(list, geometry, matrix, color) {
+export function coloredPart(list, geometry, matrix, color) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
   g.deleteAttribute("uv");
   g.applyMatrix4(matrix);
@@ -80,6 +80,14 @@ function pickaxe() {
 }
 
 export class Avatar {
+  // Body proportions that other models may override.
+  get tagHeight() {
+    return 2.12;
+  }
+  get sitDrop() {
+    return -0.56;
+  }
+
   constructor(name, look, gilded = false) {
     this.root = new T.Group();
     this.body = new T.Group();
@@ -94,12 +102,12 @@ export class Avatar {
     this.setLook(look, gilded);
     if (name) {
       this.tag = label(name, { size: 40, pad: 14, bg: "rgba(20,28,30,.72)", fg: "#fff8e8" });
-      this.tag.position.y = 2.12;
+      this.tag.position.y = this.tagHeight;
       this.root.add(this.tag);
     }
   }
 
-  #clearGeometries() {
+  clearGeometries() {
     for (const g of this.geometries) g.dispose();
     this.geometries = [];
   }
@@ -107,7 +115,7 @@ export class Avatar {
   setLook(look, gilded = false) {
     look = cleanLook(look);
     this.body.clear();
-    this.#clearGeometries();
+    this.clearGeometries();
     const coat = new T.Color(COATS[look.coat]);
     const skin = new T.Color(SKINS[look.skin]);
     const trim = new T.Color(COATS[look.coat]).offsetHSL(0, 0, -0.14);
@@ -188,7 +196,7 @@ export class Avatar {
   say(text) {
     this.hush();
     this.bubble = label(text, { size: 34, pad: 18, bg: "#fff8e8", fg: "#22292c", wrap: 460 });
-    this.bubble.position.y = 2.32 + this.bubble.scale.y / 2;
+    this.bubble.position.y = this.tagHeight + 0.2 + this.bubble.scale.y / 2;
     this.root.add(this.bubble);
     this.bubbleLeft = 4 + text.length * 0.06;
   }
@@ -204,7 +212,7 @@ export class Avatar {
     if (on === Boolean(this.talkMark)) return;
     if (on) {
       this.talkMark = label("♪ ) )", { size: 34, pad: 12, bg: "#e6a92f", fg: "#16332c" });
-      this.talkMark.position.y = this.name ? 2.42 : 2.1;
+      this.talkMark.position.y = this.tagHeight + (this.name ? 0.3 : -0.02);
       this.root.add(this.talkMark);
     } else {
       this.root.remove(this.talkMark);
@@ -262,7 +270,7 @@ export class Avatar {
       } else if (this.emote === 3) {
         legs = [-1.5, -1.5];
         arms = [-0.55, -0.55];
-        drop = -0.56;
+        drop = this.sitDrop;
       } else if (this.emote === SWING) {
         // Up slowly, down fast.
         const up = Math.min(1, t / 0.42);
@@ -300,7 +308,7 @@ export class Avatar {
     this.hush();
     this.setTalking(false);
     if (this.tag) freeLabel(this.tag);
-    this.#clearGeometries();
+    this.clearGeometries();
     this.root.removeFromParent();
   }
 }

@@ -131,7 +131,7 @@ const testConfig = `export default ${JSON.stringify({
   DISCORD_AUTH: { ENABLED: true, AUTH_BASE_URL: ctx.authServer.url, ISSUER: ctx.config.issuer, AUDIENCE: ctx.config.audience, ISSUER_KEY_ID: ctx.config.signingKeyId, ISSUER_PUBLIC_KEY: issuerKey, RETURN_URL: `${ORIGIN}/` },
 })};`;
 const hook = `
-window.E2E = { player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
+window.E2E = { get avatar() { return avatar; }, player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
   get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace, nearbyPrompt, calmEffects,
   get mineView() { return mineView; }, setRenderer, scene, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
@@ -527,6 +527,8 @@ try {
     const self = await agentBrowser.page.evaluate(() => window.rivetAgent?.status());
     return self?.label === "Grommet [AI]" && seen.some((o) => o.kind === "agent" && o.name === "Grommet [AI]");
   }, 60_000));
+  const bodies = await a.page.evaluate(() => [...E2E.others.values()].map((o) => ({ kind: o.kind, bee: Boolean(o.avatar.wings) })));
+  check("Grommet has his bee body, on his own screen and everyone else's, and people don't", bodies.length === 2 && bodies.every((o) => o.bee === (o.kind === "agent")) && (await agentBrowser.page.evaluate(() => Boolean(E2E.avatar.wings))) && !(await a.page.evaluate(() => Boolean(E2E.avatar.wings))), JSON.stringify(bodies));
   check("Grommet's server presence is kind agent from the hive source", await until(async () =>
     ctx.service.presence.list().some((resident) => resident.kind === "agent" && resident.displayName === "Grommet" && resident.source === "hive"),
   20_000));
