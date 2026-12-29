@@ -80,7 +80,7 @@ export function shopInteriorMaterial() {
   return m;
 }
 
-export function buildRecordShop(kit, { winter = false } = {}) {
+export function buildRecordShop(kit, { winter = false, interiors = false } = {}) {
   const { width: W, height: H, depth: D, room, loft } = RECORD_SHOP;
   const half = W / 2;
   const { rand } = kit;
@@ -280,23 +280,26 @@ export function buildRecordShop(kit, { winter = false } = {}) {
     for (let i = 1; i < bay.bars; i++) box(bay.x0 + (w * i) / bay.bars, rail + 0.08, 0.04, 0.045, head - rail - 0.08, 0.1, TIMBER, "matte");
   }
 
-  // Door: half timber, half glass, with brass furniture.
+  // Door: half timber, half glass, with brass furniture. When interiors are
+  // enabled the leaf is built separately so it can swing open and closed.
   const dx = (door.x0 + door.x1) / 2;
   const dw = door.x1 - door.x0;
   kit.glass(dx, (rail + 0.08 + head) / 2, 0.03, dw, head - rail - 0.08);
-  span(door.x0, door.x1, 0.02, 0.78, -0.02, 0.06, 0x8f3527);
-  span(door.x0, door.x0 + 0.13, 0.78, 2.48, -0.02, 0.06, 0x8f3527);
-  span(door.x1 - 0.13, door.x1, 0.78, 2.48, -0.02, 0.06, 0x8f3527);
-  span(door.x0 + 0.13, door.x1 - 0.13, 2.34, 2.48, -0.02, 0.06, 0x8f3527);
-  kit.glass(dx, 1.56, 0.02, dw - 0.26, 1.56);
-  box(dx, 0.32, 0.07, dw - 0.34, 0.36, 0.02, 0x74281d, "matte");
-  box(dx, 0.05, 0.07, dw - 0.1, 0.18, 0.02, GOLD, "steel");
-  box(door.x0 + 0.075, 1.0, 0.09, 0.05, 0.42, 0.05, GOLD, "steel");
-  box(door.x0 + 0.24, 0.9, 0.11, 0.36, 0.045, 0.045, GOLD, "steel");
   span(door.x0 - 0.12, door.x1 + 0.12, 0, 0.05, 0.06, 0.55, STONE);
-  // The card hanging in the door.
-  box(dx, 1.62, -0.03, 0.62, 0.27, 0.015, 0xb8392c);
-  kit.sign({ text: "OPEN", x: dx, y: 1.755, z: -0.015, w: 0.52, bare: true });
+  if (!interiors) {
+    span(door.x0, door.x1, 0.02, 0.78, -0.02, 0.06, 0x8f3527);
+    span(door.x0, door.x0 + 0.13, 0.78, 2.48, -0.02, 0.06, 0x8f3527);
+    span(door.x1 - 0.13, door.x1, 0.78, 2.48, -0.02, 0.06, 0x8f3527);
+    span(door.x0 + 0.13, door.x1 - 0.13, 2.34, 2.48, -0.02, 0.06, 0x8f3527);
+    kit.glass(dx, 1.56, 0.02, dw - 0.26, 1.56);
+    box(dx, 0.32, 0.07, dw - 0.34, 0.36, 0.02, 0x74281d, "matte");
+    box(dx, 0.05, 0.07, dw - 0.1, 0.18, 0.02, GOLD, "steel");
+    box(door.x0 + 0.075, 1.0, 0.09, 0.05, 0.42, 0.05, GOLD, "steel");
+    box(door.x0 + 0.24, 0.9, 0.11, 0.36, 0.045, 0.045, GOLD, "steel");
+    // The card hanging in the door.
+    box(dx, 1.62, -0.03, 0.62, 0.27, 0.015, 0xb8392c);
+    kit.sign({ text: "OPEN", x: dx, y: 1.755, z: -0.015, w: 0.52, bare: true });
+  }
 
   // ---------- Fascia, awning and street furniture ----------
 
@@ -490,7 +493,10 @@ export function buildRecordShop(kit, { winter = false } = {}) {
   for (let i = 0; i < 15; i++) kit.geo(new T.IcosahedronGeometry(0.035, 0).translate(-3.95 + i * 0.29, 2.42 + Math.abs(Math.sin((i / 14) * Math.PI * 3)) * -0.08, -0.12), 0xffffff, "glow");
 
   // The spinning record, tipped towards the street.
-  return { spinner: { x: 2.37, y: 0.978, z: -0.525, tilt: 0.42, radius: 0.25 } };
+  return {
+    spinner: { x: 2.37, y: 0.978, z: -0.525, tilt: 0.42, radius: 0.25 },
+    door: { hingeX: door.x0, width: dw, height: 2.34, x: dx },
+  };
 }
 
 /** A moving record needs its own mesh; the label is off-centre so you can see it turn. */

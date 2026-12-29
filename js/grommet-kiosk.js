@@ -38,7 +38,7 @@ function artwork(release) {
   return el("span", { className: "track-art fallback", "aria-hidden": "true" }, "♪");
 }
 
-export function createGrommetKioskView({ music }) {
+export function createGrommetKioskView({ music, interiorStatus = null }) {
   const notice = el("p", { className: "note banner", hidden: true });
   const status = el("p", { className: "error", role: "alert", hidden: true });
   const commandStatus = el("p", { className: "note", role: "status", hidden: true });
@@ -177,6 +177,7 @@ export function createGrommetKioskView({ music }) {
   const root = el(
     "div",
     { className: "kiosk-body grommet" },
+    interiorStatus ? el("p", { className: "note interior-status" }, interiorStatus) : null,
     notice,
     status,
     commandStatus,

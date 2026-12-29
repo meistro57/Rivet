@@ -79,6 +79,7 @@ import { createPitPanel } from "./pit-panel.js";
 import { TrailView, trailVenue } from "./whispering-trail.js";
 import { trailAudioLevels } from "./trail-core.js";
 import { createFoundryArea } from "./foundry.js";
+import { createInteriorSystem } from "./interior-view.js";
 import { createFoundryPanel } from "./asset-panel.js";
 import { foundryVenue } from "./foundry-core.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
@@ -95,7 +96,7 @@ import {
   residenceFailureReason,
 } from "./resident-session.js";
 import { PresenceController, describePresenceStatus, presenceStatusDetail } from "./presence.js";
-import { AGENT_LANDMARKS, agentDisplayName, createAgentController } from "./agent-core.js";
+import { AGENT_LANDMARKS, agentDisplayName, createAgentController, findPath } from "./agent-core.js";
 import {
   QUALITY_LABELS,
   QUALITY_MODES,
@@ -252,6 +253,7 @@ await Promise.race([
 const pitField = featureEnabled(config, "BLAST_PIT") ? new PitField(terrain) : null;
 const trailVenueObj = featureEnabled(config, "TRAIL") ? trailVenue(terrain) : null;
 const foundryOn = featureEnabled(config, "ASSET_FOUNDRY");
+const interiorsOn = featureEnabled(config, "INTERIORS");
 const VENUES = {
   "vortex-lab": VORTEX_VENUE,
   "blast-pit": pitField && pitVenue(pitField),
@@ -261,7 +263,7 @@ const VENUES = {
 const optionalPlaces = openAttractions((feature) => featureEnabled(config, feature));
 includeOnMap(optionalPlaces.flatMap((a) => [a.entrance, ...(a.mapPoints ?? [])]));
 
-const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]) });
+const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]), interiors: interiorsOn });
 world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
 const train = new Train(scene);
 const player = new Player(world.physics, train);
@@ -279,6 +281,8 @@ world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const foundry = foundryOn ? createFoundryArea({ scene, ground: world.physics.terrain, touch }) : null;
 foundry?.setLayer(world.surfaceLayer);
+const interiors = interiorsOn ? createInteriorSystem({ scene, world, touch }) : null;
+interiors?.setLayer(world.surfaceLayer);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
 const mining = featureEnabled(config, "CAVERN") && featureEnabled(config, "MINING");
 world.physics.under = cavernPhysics(
@@ -430,6 +434,8 @@ let worldState = null;
 let worldClient = null;
 let activeWorldView = null;
 let foundryPanelTimer = null;
+let seated = null;
+let interiorRoomId = null;
 let activeKioskKind = null;
 let profileApplied = false;
 
@@ -1276,6 +1282,27 @@ async function enter() {
   foundry?.start();
   if (discord) startPresence();
   player.spawn();
+  if (!interiors && save.interior) {
+    delete save.interior;
+    persist();
+  }
+  if (interiors) {
+    const recovered = interiors.recover(save.interior);
+    if (recovered?.x != null) {
+      player.teleport(recovered.x, recovered.y, recovered.z, recovered.yaw);
+      if (recovered.roomId) {
+        save.interior = { roomId: recovered.roomId };
+        interiorRoomId = recovered.roomId;
+      } else {
+        delete save.interior;
+        interiorRoomId = null;
+      }
+    } else if (save.interior) {
+      delete save.interior;
+      interiorRoomId = null;
+    }
+    persist();
+  }
   profileApplied = false;
   worldState = null;
   weatherView.setWeather(null);
@@ -1427,10 +1454,17 @@ async function enter() {
       agentId: discord.agentId,
       capabilities: discordSession?.capabilities ?? [],
       patrolEnabled: startSettings.patrol !== false,
+      landmarks: { ...AGENT_LANDMARKS, ...(interiors?.agentLandmarks() ?? {}) },
       ops: {
         player,
         physics: world.physics,
         attractions: ATTRACTIONS,
+        findPath: (physics, from, to, options) => {
+          const route = interiors?.routePath(physics, from, to, options, (p, f, t, o) => findPath(p, f, t, o));
+          return route ?? findPath(physics, from, to, options);
+        },
+        interiorTarget: (pos) => interiors?.agentTarget(pos) ?? null,
+        interactInterior: (target) => interactInteriorForAgent(target),
         getOthers: () =>
           [...others.values()].map((other) => ({
             name: other.rawName ?? other.name,
@@ -2914,6 +2948,116 @@ function tickFoundry(dt, now, night, below) {
   if (pending && typeof pending.catch === "function") pending.catch(() => {});
 }
 
+// ---------- Walkable interiors ----------
+
+function sitAtSeat(roomId, seatId) {
+  if (!interiors) return false;
+  const pose = interiors.seatPose(roomId, seatId);
+  if (!pose) return false;
+  if (seated) interiors.setSeated(null);
+  seated = { roomId, seatId };
+  interiors.setSeated(seated);
+  player.sitAt(pose.seatWorld.x, pose.seatWorld.y, pose.seatWorld.z, pose.yaw);
+  input.cancel?.();
+  sound.play("step");
+  updatePoiHud();
+  return true;
+}
+
+function standUp({ quiet = false } = {}) {
+  if (!seated || !interiors) return false;
+  const pose = interiors.seatPose(seated.roomId, seated.seatId);
+  interiors.setSeated(null);
+  seated = null;
+  if (pose) {
+    const y = world.physics.ground(pose.standWorld.x, pose.standWorld.z, pose.standWorld.y + 0.25);
+    player.standAt(pose.standWorld.x, Number.isFinite(y) ? y : pose.standWorld.y, pose.standWorld.z, pose.standYaw);
+  }
+  if (!quiet) sound.play("step");
+  updatePoiHud();
+  return true;
+}
+
+function handleInteriorInteraction(action) {
+  if (!interiors || !action) return false;
+  if (action.kind === "stand") return standUp();
+  if (action.kind === "door") {
+    interiors.pressDoor(action.roomId);
+    sound.play("door");
+    return true;
+  }
+  if (action.kind === "browse" || action.kind === "listen") {
+    const attraction = getAttraction("grommet-grooves");
+    if (attraction) openKiosk(attraction);
+    return Boolean(attraction);
+  }
+  if (action.kind === "seat") {
+    return sitAtSeat(action.roomId, action.seatId ?? action.anchorId);
+  }
+  return false;
+}
+
+function interactInteriorForAgent(target) {
+  if (!interiors || !target) return { ok: false, error: "no_target" };
+  if (target.kind === "door") {
+    interiors.pressDoor(target.roomId);
+    sound.play("door");
+    return { ok: true };
+  }
+  if (target.kind === "stand") return standUp() ? { ok: true } : { ok: false, error: "no_target" };
+  if (target.kind === "seat") {
+    return sitAtSeat(target.roomId, target.seatId ?? target.anchorId) ? { ok: true } : { ok: false, error: "no_target" };
+  }
+  if (target.kind === "browse" || target.kind === "listen") {
+    if (!agentMode) {
+      const attraction = getAttraction("grommet-grooves");
+      if (attraction) {
+        openKiosk(attraction);
+        return { ok: true };
+      }
+      return { ok: false, error: "no_target" };
+    }
+    return { ok: true, activity: target.kind, roomId: target.roomId };
+  }
+  return { ok: false, error: "no_target" };
+}
+
+function tickInteriors(dt, now, night, below) {
+  if (!interiors) return null;
+  const tier = cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode);
+  interiors.setQuality(tier, { touch });
+  const positions = [];
+  if (inTown && !below) {
+    positions.push(player.pos);
+    for (const other of others.values()) if (other.pos) positions.push(other.pos);
+  }
+  const result = interiors.update(dt, {
+    positions,
+    camera,
+    player: player.pos,
+    night,
+    active: inTown && !below,
+  });
+  if (inTown && !below) {
+    for (const change of result.changed) sound.play("door");
+    const room = interiors.roomAt(player.pos);
+    const roomId = room?.id ?? null;
+    if (roomId !== interiorRoomId) {
+      interiorRoomId = roomId;
+      if (roomId) save.interior = { roomId };
+      else delete save.interior;
+      persist();
+    }
+    if (seated && roomId !== seated.roomId) {
+      interiors.setSeated(null);
+      seated = null;
+      player.seated = false;
+      player.seatDrop = 0;
+    }
+  }
+  return result;
+}
+
 // ---------- Races ----------
 
 const STAND_STILL = Object.freeze({ x: 0, y: 0, run: false, jump: false });
@@ -3100,6 +3244,8 @@ function handleNearbyInteraction() {
   if (openPanel || race.active) return;
   const course = featureEnabled(config, "RACES") ? nearStart(player.pos) : null;
   if (course) return startRace(course);
+  const interiorAction = interiors?.interactionAt(player.pos) ?? null;
+  if (interiorAction) return handleInteriorInteraction(interiorAction);
   const attraction = promptAttraction(player.pos);
   if (attraction) openKiosk(attraction);
 }
@@ -3116,6 +3262,8 @@ function nearbyPrompt() {
   if (race.active) return null;
   const course = featureEnabled(config, "RACES") ? nearStart(player.pos) : null;
   if (course) return `race ${course.name}${save.races[course.id] ? ` (best ${formatTime(save.races[course.id])})` : ""}`;
+  const interiorAction = interiors?.interactionAt(player.pos) ?? null;
+  if (interiorAction) return interiorAction.prompt ?? interiorAction.label ?? null;
   const near = promptAttraction(player.pos);
   return near ? (near.prompt ?? `open ${near.name}`) : null;
 }
@@ -3167,7 +3315,7 @@ function openKiosk(attraction) {
   openKioskId = attraction.id;
   activeKioskKind = attraction.kind;
   if (attraction.kind === "music") {
-    grommetView = createGrommetKioskView({ music });
+    grommetView = createGrommetKioskView({ music, interiorStatus: interiors?.statusText("grommet-grooves")?.text ?? null });
     grommetView.refresh(music.view());
     kioskModal.open({
       title: attraction.name,
@@ -3407,6 +3555,7 @@ function tick(dt) {
   train.update(now);
   if (inTown) {
     player.ride();
+    tickInteriors(dt, now, nightNow, isBelow());
     const agentInput = agentController ? agentController.tick(dt) : null;
     if (
       player.update(
@@ -3438,6 +3587,7 @@ function tick(dt) {
       },
       position: player.pos,
       muted: sound.muted || isBelow(),
+      inside: Boolean(interiors?.isInside(player.pos)),
       now: Date.now(),
     });
     avatar.body.visible = player.cam.now > 1.1;
@@ -3481,7 +3631,7 @@ function tick(dt) {
   tickPit(dt, now, night);
   tickTrail(dt, now, night, below);
   tickFoundry(dt, now, night, below);
-  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? [])];
+  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");

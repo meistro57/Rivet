@@ -73,6 +73,22 @@ export const FOUNDRY_ASSETS = Object.freeze({
     colors: Object.freeze({ timber: 0x4f3a28, iron: 0x2f383b, glow: 0xffcf7a }),
     builder: "lantern",
   }),
+  listening_chair: Object.freeze({
+    ...ORIGINAL,
+    id: "listening_chair",
+    name: "Listening Chair",
+    collider: Object.freeze({ type: "box", halfX: 0.34, halfZ: 0.34, height: 0.95 }),
+    colors: Object.freeze({ timber: 0x6b4a30, fabric: 0x7a332d, iron: 0x374144 }),
+    builder: "chair",
+  }),
+  record_crate: Object.freeze({
+    ...ORIGINAL,
+    id: "record_crate",
+    name: "Record Crate",
+    collider: Object.freeze({ type: "box", halfX: 0.48, halfZ: 0.33, height: 0.68 }),
+    colors: Object.freeze({ timber: 0x8b6846, sleeves: 0xd9c8a4 }),
+    builder: "crate",
+  }),
 });
 export const FOUNDRY_ASSET_IDS = Object.freeze(Object.keys(FOUNDRY_ASSETS));
 

@@ -130,6 +130,7 @@ performance claims about new content.
 | `js/pit-core.js`, `blast-pit.js`, `pit-panel.js` | The Blast Pit: deterministic digging and aiming, quarry and explosions, throwing desk. Rules in `server/src/pit.js` |
 | `js/trail-core.js`, `whispering-trail.js` | Whispering Creek Trail: DOM-free path/waterfall rules, heightfield, water, mist, foliage and audio distances |
 | `js/asset-core.js`, `glb.js`, `asset-engine.js`, `foundry-core.js`, `foundry.js`, `asset-panel.js` | Asset Foundry: manifest/budget/LOD rules, self-contained GLB reader, async cache/instancing/chunk streaming, demo layout/venue, diagnostics panel |
+| `js/interior-core.js`, `interior-view.js` | Reusable walkable interiors: room/door/collider/anchor/path/spawn rules plus swinging door, lazy Foundry furniture, warm lights and distance culling |
 | `assets/foundry/`, `scripts/build-foundry-assets.mjs`, `scripts/validate-assets.mjs` | Original CC0 GLBs and manifest, offline asset builder, manifest/hash/GLB validator |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |
@@ -155,6 +156,13 @@ performance claims about new content.
 - **Pure logic separate from rendering:** put rules in a DOM-free module (often
   `*-core.js`) so `server/test` can import it directly. `js/main.js` is the
   integration/glue layer and should stay as small as practical.
+- **Interiors:** feature `INTERIORS`; room definitions live in
+  `js/interior-core.js`, collision is installed by `installRoomPhysics`, and
+  doors derive open/close from shared verified player positions (no new channel
+  or agent authority). Doors/seat colliders use `Physics.door()` dynamic boxes;
+  ceilings use `Physics.ceilingBox()` so jumping into a low slab clamps the head
+  rather than pushing sideways. Keep cosmetic interior props lazy and culled,
+  and validate spawns with `recoverInteriorSpawn` before teleporting on reconnect.
 - **Asset pipeline:** only original or verified redistributable assets belong in
   `assets/`; record rights/hashes in the manifest and run
   `node scripts/validate-assets.mjs`. Runtime asset loading stays same-origin,

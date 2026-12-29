@@ -11,6 +11,7 @@ export class Physics {
     this.grid = new Map();
     this.extraGround = []; // functions (x, z, feet) -> height or -Infinity
     this.under = null; // a space below the terrain; see cavernPhysics()
+    this.dynamic = []; // toggleable boxes (doors, seats); see door()
   }
 
   #insert(item) {
@@ -24,6 +25,24 @@ export class Physics {
 
   box(x0, x1, y0, y1, z0, z1) {
     this.#insert({ x0, x1, y0, y1, z0, z1 });
+  }
+
+  /** A ceiling slab: stops heads and cameras, never pushes someone sideways. */
+  ceilingBox(x0, x1, y0, y1, z0, z1) {
+    this.#insert({ x0, x1, y0, y1, z0, z1, ceiling: true });
+  }
+
+  /** A box that can be switched on or off at runtime, for doors and seats. */
+  door(x0, x1, y0, y1, z0, z1, enabled = true) {
+    const handle = { x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: Math.min(y0, y1), y1: Math.max(y0, y1), z0: Math.min(z0, z1), z1: Math.max(z0, z1), enabled: enabled !== false };
+    this.dynamic.push(handle);
+    return handle;
+  }
+
+  #dynamicNear(x, z) {
+    if (!this.dynamic.length) return [];
+    const m = 0.15;
+    return this.dynamic.filter((d) => d.enabled && x >= d.x0 - m && x <= d.x1 + m && z >= d.z0 - m && z <= d.z1 + m);
   }
 
   /** A slope from height h0 to h1 along "x" or "z" (h0 at the low coordinate). */
@@ -44,7 +63,8 @@ export class Physics {
   ground(x, z, feet) {
     let best = this.under && feet < this.under.top ? this.under.floor(x, z) : this.terrain(x, z);
     const m = 0.15;
-    for (const s of this.near(x, z)) {
+    for (const s of [...this.near(x, z), ...this.#dynamicNear(x, z)]) {
+      if (s.ceiling) continue;
       if (x < s.x0 - m || x > s.x1 + m || z < s.z0 - m || z > s.z1 + m) continue;
       const top = s.axis ? Physics.rampHeight(s, x, z) : s.y1;
       if (top <= feet + STEP && top > best) best = top;
@@ -54,10 +74,12 @@ export class Physics {
   }
 
   /** Pushes a standing cylinder out of anything solid. Returns true if it hit. */
-  collide(p, radius, height) {
+  collide(p, radius, height, { ignoreDynamic = false } = {}) {
     let hit = false;
-    for (let pass = 0; pass < 2; pass++)
-      for (const s of this.near(p.x, p.z)) {
+    for (let pass = 0; pass < 2; pass++) {
+      const items = ignoreDynamic ? this.near(p.x, p.z) : [...this.near(p.x, p.z), ...this.dynamic.filter((d) => d.enabled)];
+      for (const s of items) {
+        if (s.ceiling) continue;
         const cx = Math.min(s.x1, Math.max(s.x0, p.x));
         const cz = Math.min(s.z1, Math.max(s.z0, p.z));
         let dx = p.x - cx;
@@ -82,6 +104,7 @@ export class Physics {
           else p.z = s.z1 + radius;
         }
       }
+    }
     if (this.under && p.y < this.under.top && this.under.contain(p, radius)) hit = true;
     return hit;
   }
@@ -89,7 +112,7 @@ export class Physics {
   /** Lowest ceiling above a head, for jumping. */
   ceiling(x, z, head) {
     let best = this.under && head < this.under.top ? this.under.roof(x, z) : Infinity;
-    for (const s of this.near(x, z)) {
+    for (const s of [...this.near(x, z), ...this.dynamic.filter((d) => d.enabled)]) {
       if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
       const bottom = s.axis ? Physics.rampHeight(s, x, z) - 0.35 : s.y0;
       if (bottom >= head - 0.3 && bottom < best) best = bottom;
@@ -102,7 +125,7 @@ export class Physics {
     if (this.under && y < this.under.top) {
       if (this.under.solid(x, y, z)) return true;
     } else if (y < this.terrain(x, z) + 0.2) return true;
-    for (const s of this.near(x, z)) {
+    for (const s of [...this.near(x, z), ...this.dynamic.filter((d) => d.enabled)]) {
       if (x < s.x0 - 0.2 || x > s.x1 + 0.2 || z < s.z0 - 0.2 || z > s.z1 + 0.2) continue;
       const top = s.axis ? Physics.rampHeight(s, x, z) : s.y1;
       const bottom = s.axis ? top - 0.35 : s.y0;

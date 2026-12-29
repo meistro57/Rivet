@@ -465,7 +465,8 @@ export class AgentController {
    */
   #startPath(goal, target, keepProgress = false) {
     const region = this.#region();
-    const result = findPath(this.ops.physics, this.#position(), target, { ...this.limits, region });
+    const planner = this.ops.findPath ?? findPath;
+    const result = planner(this.ops.physics, this.#position(), target, { ...this.limits, region });
     if (!result.ok) {
       this.lastError = result.error;
       if (keepProgress) {
@@ -594,12 +595,21 @@ export class AgentController {
     const pos = this.#position();
     const region = this.#region();
     if (region === "surface") {
-      if (this.ops.hatchAvailable?.() === false) return null;
-      if (pos.y > 3) return null;
-      const hatch = this.#hatch();
-      const r = this.ops.getDiscoveryRadius?.() ?? this.limits.interactRadius;
-      if (Math.hypot(hatch.x - pos.x, hatch.z - pos.z) <= r) {
-        return { kind: "hatch", action: "enter", label: "climb down the strange hatch" };
+      if (this.ops.hatchAvailable?.() !== false && pos.y <= 3) {
+        const hatch = this.#hatch();
+        const r = this.ops.getDiscoveryRadius?.() ?? this.limits.interactRadius;
+        if (Math.hypot(hatch.x - pos.x, hatch.z - pos.z) <= r) {
+          return { kind: "hatch", action: "enter", label: "climb down the strange hatch" };
+        }
+      }
+      const interior = this.ops.interiorTarget?.(pos);
+      if (interior) {
+        return {
+          ...interior,
+          kind: interior.kind,
+          action: interior.action,
+          label: interior.label ?? interior.prompt ?? "use interior",
+        };
       }
       return null;
     }
@@ -614,7 +624,8 @@ export class AgentController {
     if (!this.capabilities.has("interact")) return this.#fail("capability_denied");
     if (this.paused) return this.#fail("agent_paused");
     const wanted = input.target ?? "auto";
-    if (wanted !== "auto" && wanted !== "hatch" && wanted !== "ladder") {
+    const interiorKinds = ["door", "browse", "listen", "seat", "stand"];
+    if (wanted !== "auto" && wanted !== "hatch" && wanted !== "ladder" && !interiorKinds.includes(wanted)) {
       return this.#fail("unknown_target");
     }
     const target = this.#interactionTarget();
@@ -623,7 +634,10 @@ export class AgentController {
       return this.#fail("no_target", { region: this.#region() });
     }
     this.emoteHold = 0;
-    if (target.kind === "hatch") {
+    if (interiorKinds.includes(target.kind)) {
+      const result = this.ops.interactInterior?.(target);
+      if (result && result.ok === false) return this.#fail(result.error ?? "interact_failed", { target: target.kind });
+    } else if (target.kind === "hatch") {
       const result = this.ops.enterCavern?.();
       if (result && result.ok === false) return this.#fail(result.error ?? "interact_failed", { target: "hatch" });
     } else {

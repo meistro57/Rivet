@@ -65,6 +65,17 @@ music   -> musicBus   -> masterBus -> limiter -> destination
   Grommet speakers remain opt-in. Sound Off mutes effects, thunder and shop
   music. No autoplay, new media sources or live config changes were added.
 
+## Inside/outside shop acoustics (v0.16.0, opt-in interiors)
+
+When `FEATURES.INTERIORS` is on and a listener is inside Grommet's Grooves,
+the same spatial stream stays at full consent/volume gain and its low-pass
+opens to 12 kHz. Outside it keeps the existing 3 m → 30 m cosine distance fade
+and passes through a 1.9 kHz low-pass "shopfront" filter. Consent, Sound Off,
+the music bus, allowed media origins and no-autoplay rules are unchanged; no
+new stream or catalog is fetched. The pure helpers live in
+`js/spatial-audio.js` (`INTERIOR_ACOUSTICS`, `interiorAcousticLevel`) and
+`StorefrontMusic.tick({ inside })` forwards the room state.
+
 ## Verification
 
 - `cd server && node --test test/pocket006-audio-controls.test.js` — 7 passed:

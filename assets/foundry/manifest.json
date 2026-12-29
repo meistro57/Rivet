@@ -303,6 +303,124 @@
           }
         }
       }
+    },
+    "listening_chair": {
+      "name": "Listening Chair",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 0.34,
+        "halfZ": 0.34,
+        "height": 0.95
+      },
+      "lods": {
+        "low": {
+          "url": "listening_chair_low.glb",
+          "hash": "18d20ac11cda59af2dfd6a6032afa8333a17ac015b81f7e1dff78ac2610bd122",
+          "bytes": 12588,
+          "triangles": 100,
+          "vertices": 300,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 9600,
+            "textureBytes": 2730,
+            "gpuBytes": 12330
+          }
+        },
+        "medium": {
+          "url": "listening_chair_medium.glb",
+          "hash": "1db49025d459657e697c2316269c161aa8f4b15e800216bd1504c51cd3769ca8",
+          "bytes": 22576,
+          "triangles": 204,
+          "vertices": 612,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 19584,
+            "textureBytes": 2730,
+            "gpuBytes": 22314
+          }
+        },
+        "high": {
+          "url": "listening_chair_high.glb",
+          "hash": "b6adb6338c5fdc426c30cfa6a54b92781f2bf417498c7fd614e54382ceced6f2",
+          "bytes": 31416,
+          "triangles": 296,
+          "vertices": 888,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 28416,
+            "textureBytes": 2730,
+            "gpuBytes": 31146
+          }
+        }
+      }
+    },
+    "record_crate": {
+      "name": "Record Crate",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 0.48,
+        "halfZ": 0.33,
+        "height": 0.68
+      },
+      "lods": {
+        "low": {
+          "url": "record_crate_low.glb",
+          "hash": "52d81df8d55a1ea93de0b6c7b74e7c7c85162f86b79515ae33f8e030b3e63539",
+          "bytes": 10740,
+          "triangles": 84,
+          "vertices": 252,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 8064,
+            "textureBytes": 2730,
+            "gpuBytes": 10794
+          }
+        },
+        "medium": {
+          "url": "record_crate_medium.glb",
+          "hash": "02bb9b3a97b03741c62e9da28bbb088a06502eb5696391929c6c1b14ea7e7c95",
+          "bytes": 22276,
+          "triangles": 204,
+          "vertices": 612,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 19584,
+            "textureBytes": 2730,
+            "gpuBytes": 22314
+          }
+        },
+        "high": {
+          "url": "record_crate_high.glb",
+          "hash": "d98c2d8dd14c2878dfbf06ce7ef1254ce69914f7ee08cdf5f36d6cdc4309c01f",
+          "bytes": 29188,
+          "triangles": 276,
+          "vertices": 828,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 26496,
+            "textureBytes": 2730,
+            "gpuBytes": 29226
+          }
+        }
+      }
     }
   }
 }

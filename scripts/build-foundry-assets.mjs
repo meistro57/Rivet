@@ -293,12 +293,76 @@ function buildLantern(lod) {
   ];
 }
 
+function buildChair(lod) {
+  const timber = [];
+  const fabric = [];
+  const legSides = lod === "high" ? 8 : lod === "medium" ? 6 : 4;
+  for (const x of [-0.25, 0.25]) for (const z of [-0.22, 0.22]) {
+    timber.push(place(new T.CylinderGeometry(0.032, 0.04, 0.43, legSides), { x, y: 0.215, z }));
+  }
+  timber.push(place(new T.BoxGeometry(0.6, 0.1, 0.56), { y: 0.48 }));
+  fabric.push(place(new T.BoxGeometry(0.52, 0.1, 0.48), { y: 0.57 }));
+  const back = place(new T.BoxGeometry(0.58, lod === "low" ? 0.42 : 0.5, 0.08), { y: 0.76, z: -0.27, rx: -0.12 });
+  if (lod === "low") timber.push(back);
+  else fabric.push(back);
+  if (lod !== "low") {
+    for (const s of [-1, 1]) timber.push(place(new T.BoxGeometry(0.06, 0.06, 0.5), { x: s * 0.28, y: 0.66, z: 0.01 }));
+    for (const x of [-0.25, 0.25]) timber.push(place(new T.BoxGeometry(0.05, 0.4, 0.05), { x, y: 0.64, z: -0.3, rx: -0.12 }));
+    for (const x of [-0.23, 0.23]) timber.push(place(new T.BoxGeometry(0.06, 0.06, 0.42), { x, y: 0.18, z: 0 }));
+  }
+  if (lod === "high") {
+    for (const z of [-0.2, 0.2]) timber.push(place(new T.BoxGeometry(0.46, 0.05, 0.05), { y: 0.22, z }));
+    for (const x of [-0.18, 0, 0.18]) fabric.push(place(new T.BoxGeometry(0.1, 0.06, 0.04), { x, y: 0.83, z: -0.315, rx: -0.12 }));
+  }
+  return [
+    { material: "timber", geoms: timber },
+    { material: "fabric", geoms: fabric },
+  ];
+}
+
+function buildCrate(lod) {
+  const timber = [];
+  const sleeves = [];
+  const slats = lod === "low" ? 1 : lod === "medium" ? 2 : 3;
+  timber.push(place(new T.BoxGeometry(0.94, 0.08, 0.62), { y: 0.04 }));
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < slats; i++) {
+      const y = 0.16 + i * (0.42 / slats) + (lod === "low" ? 0.06 : 0);
+      const h = lod === "low" ? 0.4 : 0.42 / slats - 0.025;
+      timber.push(place(new T.BoxGeometry(0.94, h, 0.055), { y, z: s * 0.29 }));
+    }
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < (lod === "low" ? 1 : 2); i++) {
+      timber.push(place(new T.BoxGeometry(0.055, 0.42, 0.62), { x: s * 0.45, y: 0.34, z: 0 }));
+    }
+  }
+  if (lod !== "low") {
+    for (const x of [-0.31, 0.31]) timber.push(place(new T.BoxGeometry(0.075, 0.52, 0.66), { x, y: 0.28 }));
+    for (const s of [-1, 1]) timber.push(place(new T.BoxGeometry(0.94, 0.07, 0.06), { y: 0.58, z: s * 0.29 }));
+  }
+  if (lod === "high") {
+    for (const x of [-0.33, 0.33]) timber.push(place(new T.BoxGeometry(0.06, 0.05, 0.58), { x, y: 0.1 }));
+  }
+  const records = lod === "low" ? 2 : lod === "medium" ? 4 : 6;
+  for (let i = 0; i < records; i++) {
+    const x = -0.3 + i * (0.6 / Math.max(1, records - 1));
+    sleeves.push(place(new T.BoxGeometry(0.42, 0.46, 0.035), { x, y: 0.4, z: -0.02 + (i % 2) * 0.04, rz: (i - (records - 1) / 2) * 0.08 }));
+  }
+  return [
+    { material: "timber", geoms: timber },
+    { material: "sleeves", geoms: sleeves },
+  ];
+}
+
 const BUILDERS = {
   rock: buildRock,
   tree: buildTree,
   bench: buildBench,
   pavilion: buildPavilion,
   lantern: buildLantern,
+  chair: buildChair,
+  crate: buildCrate,
 };
 
 // Material recipes per asset (all original, flat PBR factors + tiny PNG variation).
@@ -324,6 +388,14 @@ const MATERIALS = {
     timber: { color: 0x4f3a28, metallic: 0, roughness: 0.86, pattern: "bark" },
     iron: { color: 0x2f383b, metallic: 0.58, roughness: 0.45, pattern: "stone" },
     glow: { color: 0xffcf7a, metallic: 0, roughness: 0.3, pattern: "glow", emissive: 0xffb347 },
+  },
+  chair: {
+    timber: { color: 0x6b4a30, metallic: 0, roughness: 0.78, pattern: "wood" },
+    fabric: { color: 0x7a332d, metallic: 0, roughness: 0.94, pattern: "stone" },
+  },
+  crate: {
+    timber: { color: 0x8b6846, metallic: 0, roughness: 0.82, pattern: "wood" },
+    sleeves: { color: 0xd9c8a4, metallic: 0, roughness: 0.9, pattern: "roof" },
   },
 };
 

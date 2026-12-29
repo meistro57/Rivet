@@ -16,6 +16,8 @@ export class Player {
     this.physics = physics;
     this.train = train;
     this.cam = { yaw: Math.PI, pitch: 0.24, dist: 5.6, now: 5.6 };
+    this.seated = false;
+    this.seatDrop = 0;
     this.spawn();
   }
 
@@ -27,6 +29,8 @@ export class Player {
     this.grounded = true;
     this.car = -1;
     this.cam.yaw = Math.PI;
+    this.seated = false;
+    this.seatDrop = 0;
   }
 
   /** Puts the player somewhere else at once, facing `yaw`, with the camera behind. */
@@ -38,6 +42,19 @@ export class Player {
     this.grounded = true;
     this.car = -1;
     this.cam.now = Math.min(this.cam.now, 2);
+    this.seated = false;
+    this.seatDrop = 0;
+  }
+
+  /** Sit on a seat anchor: ordinary movement stops until stand() or standAt(). */
+  sitAt(x, y, z, yaw) {
+    this.teleport(x, y, z, yaw);
+    this.seated = true;
+    this.seatDrop = 0.55;
+  }
+
+  standAt(x, y, z, yaw = this.yaw) {
+    this.teleport(x, y, z, yaw);
   }
 
   /** Call before the train moves: remembers where we stand on the car. */
@@ -62,6 +79,7 @@ export class Player {
   }
 
   update(dt, input) {
+    if (this.seated) input = { x: 0, y: 0, run: false, jump: false };
     const { pos, vel, cam } = this;
     // Input is camera-relative: x is right, y is forward.
     const f = { x: Math.sin(cam.yaw), z: Math.cos(cam.yaw) };
@@ -143,7 +161,7 @@ export class Player {
   placeCamera(camera, dt) {
     const c = this.cam;
     const fx = this.pos.x;
-    const fy = this.pos.y + 1.65;
+    const fy = this.pos.y + 1.65 - this.seatDrop;
     const fz = this.pos.z;
     const back = Math.cos(c.pitch);
     const d = { x: -Math.sin(c.yaw) * back, y: Math.sin(c.pitch), z: -Math.cos(c.yaw) * back };
