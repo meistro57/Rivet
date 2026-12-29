@@ -221,6 +221,13 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### Through the shop window (v0.9.1)
+
+Version 0.9.1 rebuilds the Grommet's Grooves storefront with a detailed facade,
+clear glass and a furnished interior you can see but not enter. Collision and
+the rest of the town are unchanged. See
+[`docs/grommets-grooves.md`](docs/grommets-grooves.md#the-building).
+
 ### Mission 07 — The Diggings (v0.9.0 / issue #49)
 
 Version 0.9.0 integrates the cooperative Hidden Cavern mine with the v0.8.0
