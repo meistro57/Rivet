@@ -343,8 +343,8 @@ void main(){
   vec3 light = lightTint(night);
   vec3 col = mix(waterColor * (.45 + .55 * light), skyColor, fres * .42);
   col += sunColor * pow(max(dot(reflect(-viewDir, nrm), sunDir), 0.), 80.) * (1. - .75 * night) * .35;
-  float foam = (streak * (.22 + foamAmt * .38) + (1. - edge) * foamAmt * .5) * (.35 + .65 * light);
-  col += foamColor * foam;
+  float foam = streak * (.22 + foamAmt * .38) + (1. - edge) * foamAmt * .5;
+  col += foamColor * foam * (.35 + .65 * light);
   col = fogged(col, 1.);
   float alpha = clamp(edge * (.66 + foamAmt * .22) + foam * .16, 0., 1.);
   gl_FragColor = vec4(col, alpha);

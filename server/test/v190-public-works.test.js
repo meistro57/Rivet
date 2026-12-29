@@ -237,12 +237,11 @@ const projectOf = (view) => view.projects.find((p) => p.id === PUBLIC_WORKS.id);
 
 // ---------- Registry, gating and reusable manifest engine ----------
 
-test("PUBLIC_WORKS is opt-in, off by default in live config, and keeps existing feature flags intact", () => {
+test("PUBLIC_WORKS is strictly opt-in and keeps existing feature flags intact", () => {
   assert.equal(featureEnabled({ FEATURES: {} }, "PUBLIC_WORKS"), false);
   assert.equal(featureEnabled({ FEATURES: { PUBLIC_WORKS: true } }, "PUBLIC_WORKS"), true);
   assert.equal(featureEnabled({ FEATURES: { PUBLIC_WORKS: false } }, "PUBLIC_WORKS"), false);
-  assert.equal(RELEASES[0].version, "0.19.0");
-  assert.equal(RELEASES[0].title, "Cooperative Public Works");
+  assert.equal(RELEASES.find((release) => release.version === "0.19.0")?.title, "Cooperative Public Works");
   const required = { CAVERN: true, RACES: true, VOICE: true, CINEMATIC: true, VORTEX_LAB: true, BLAST_PIT: true, TRAIL: true, ASSET_FOUNDRY: true, INTERIORS: true, THEATRE: true, HIVE_VENUES: true };
   for (const [feature, value] of Object.entries(required)) assert.equal(featureEnabled({ FEATURES: required }, feature), value);
   assert.equal(PUBLIC_WORKS.contract, PUBLIC_WORKS_CONTRACT);

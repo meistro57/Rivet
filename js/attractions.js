@@ -106,7 +106,7 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     feature: TRAIL.feature,
     name: TRAIL.name,
     purpose: "Follow the creek through the woods to a waterfall, pool and overlook.",
-    prompt: "walk the Whispering Creek Trail",
+    prompt: "read the Whispering Creek Trail guide",
     kind: "trail",
     color: TRAIL.color,
     entrance: Object.freeze({ ...TRAIL.trailhead }),
