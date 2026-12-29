@@ -295,6 +295,9 @@ export class CinematicRenderer {
     let n = 0;
     for (const l of this.extraLamps) {
       if (n >= max) break;
+      // Optional venues must not take the whole renderer down with malformed lamps.
+      if (!l?.color?.isColor || l.power <= 0 ||
+        ![l.x, l.y, l.z, l.power, l.color.r, l.color.g, l.color.b].every(Number.isFinite)) continue;
       u.lampAt.value[n].set(l.x, l.y, l.z, l.power);
       u.lampColor.value[n++].copy(l.color);
     }
