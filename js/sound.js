@@ -271,3 +271,97 @@ export async function playPreviewCue() {
   tone(440, t + 0.06, 0.36, "sine", 0.1, 1, mixer.music);
   return { ok: true };
 }
+
+let trailAudio = null;
+let trailBuffer = null;
+const clamp01 = (v) => Math.min(1, Math.max(0, Number(v) || 0));
+
+function trailNoise() {
+  if (trailBuffer) return trailBuffer;
+  const length = ctx.sampleRate * 3;
+  trailBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const d = trailBuffer.getChannelData(0);
+  let low = 0;
+  for (let i = 0; i < length; i++) d[i] = low += (Math.random() * 2 - 1 - low) * 0.11;
+  for (let i = 0; i < 4096; i++) d[i] = d[i] * (i / 4096) + d[length - 4096 + i] * (1 - i / 4096);
+  return trailBuffer;
+}
+
+function trailVoice(type, frequency, q, gain) {
+  const source = ctx.createBufferSource();
+  source.buffer = trailNoise();
+  source.loop = true;
+  source.loopEnd = source.buffer.duration - 4096 / ctx.sampleRate;
+  const filter = ctx.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.value = frequency;
+  filter.Q.value = q;
+  const node = ctx.createGain();
+  node.gain.value = 0;
+  source.connect(filter).connect(node).connect(mixer.effects);
+  source.start();
+  return { source, filter, node };
+}
+
+function clearTrailAudio() {
+  if (!trailAudio) return;
+  for (const v of Object.values(trailAudio.voices)) {
+    try {
+      v.source.stop();
+    } catch {
+      /* already stopped */
+    }
+    v.node.disconnect();
+  }
+  trailAudio = null;
+}
+
+/**
+ * Whispering Creek Trail ambience: positional creek, waterfall, leaves and
+ * occasional birdsong. `levels` are 0 to 1 and already include distance.
+ * Does nothing until the first entry gesture has opened the audio context.
+ */
+export function trail(levels = {}) {
+  if (!ctx || !mixer) return;
+  const quietNow = muted || settings.masterVolume <= 0 || settings.effectsVolume <= 0;
+  const fall = quietNow ? 0 : clamp01(levels.fall);
+  const creek = quietNow ? 0 : clamp01(levels.creek);
+  const forest = quietNow ? 0 : clamp01(levels.forest);
+  const birds = quietNow ? 0 : clamp01(levels.birds);
+  const any = Math.max(fall, creek, forest, birds) > 0.004;
+  const t = ctx.currentTime;
+  if (!any && !trailAudio) return;
+  if (!trailAudio) {
+    if (ctx.state === "suspended") return;
+    trailAudio = {
+      voices: {
+        fall: trailVoice("bandpass", 1350, 0.45, 0),
+        rumble: trailVoice("lowpass", 170, 0.4, 0),
+        creek: trailVoice("bandpass", 620, 0.8, 0),
+        forest: trailVoice("lowpass", 430, 0.5, 0),
+      },
+      quiet: any ? 0 : t,
+      nextBird: t + 1.2,
+    };
+  }
+  const v = trailAudio.voices;
+  v.fall.node.gain.setTargetAtTime(fall * 0.42, t, 0.3);
+  v.rumble.node.gain.setTargetAtTime(fall * 0.26, t, 0.35);
+  v.creek.node.gain.setTargetAtTime(creek * 0.34, t, 0.3);
+  v.forest.node.gain.setTargetAtTime(forest * 0.16, t, 0.4);
+  v.fall.filter.frequency.setTargetAtTime(1150 + fall * 650, t, 0.4);
+  v.creek.filter.frequency.setTargetAtTime(520 + creek * 260, t, 0.4);
+  if (birds > 0.03 && t >= trailAudio.nextBird) {
+    const at = t + 0.03;
+    const base = 1900 + Math.random() * 900;
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const f = base * (0.92 + Math.random() * 0.22);
+      tone(f, at + i * (0.09 + Math.random() * 0.05), 0.11, "sine", 0.022 * birds, 1.28, mixer.effects);
+    }
+    trailAudio.nextBird = t + 2.6 + Math.random() * 6.5;
+  }
+  if (any) trailAudio.quiet = 0;
+  else if (!trailAudio.quiet) trailAudio.quiet = t;
+  else if (t - trailAudio.quiet > 4) clearTrailAudio();
+}

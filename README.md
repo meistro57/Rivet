@@ -231,6 +231,13 @@ real, shared, lasting hole. Set `FEATURES: { BLAST_PIT: true }` in `config.js` a
 `WORLD_BLAST_PIT_ENABLED=true` on the town service; the live town has its own extra
 switch. See [docs/blast-pit.md](docs/blast-pit.md).
 
+### Whispering Creek Trail (v0.14.0)
+
+A quiet woodland walk north from the east bridge to a waterfall, plunge pool and
+overlook, with a new footbridge forming a creek-side loop. Set
+`FEATURES: { TRAIL: true }` in `config.js` to build it. It needs no server.
+See [docs/trail.md](docs/trail.md).
+
 ### Ohm's Vortex Lab (v0.12.0)
 
 A walk-up glass chamber beyond the north-west corner of town. Set

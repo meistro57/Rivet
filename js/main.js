@@ -76,6 +76,8 @@ import { createVortexPanel } from "./vortex-panel.js";
 import { PitView, pitVenue } from "./blast-pit.js";
 import { FINDS, PIT, PIT_GATE, PIT_RING, PitField, PitTimeline, aimAlong, aimAt, aimSpot, pitCamera, pitStatus, someoneThere } from "./pit-core.js";
 import { createPitPanel } from "./pit-panel.js";
+import { TrailView, trailVenue } from "./whispering-trail.js";
+import { trailAudioLevels } from "./trail-core.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
@@ -245,9 +247,10 @@ await Promise.race([
 
 // Optional places open before anything is built, so the town and the map agree on them.
 const pitField = featureEnabled(config, "BLAST_PIT") ? new PitField(terrain) : null;
-const VENUES = { "vortex-lab": VORTEX_VENUE, "blast-pit": pitField && pitVenue(pitField) };
+const trailVenueObj = featureEnabled(config, "TRAIL") ? trailVenue(terrain) : null;
+const VENUES = { "vortex-lab": VORTEX_VENUE, "blast-pit": pitField && pitVenue(pitField), "whispering-creek-trail": trailVenueObj };
 const optionalPlaces = openAttractions((feature) => featureEnabled(config, feature));
-includeOnMap(optionalPlaces.map((a) => a.entrance));
+includeOnMap(optionalPlaces.flatMap((a) => [a.entrance, ...(a.mapPoints ?? [])]));
 
 const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]) });
 world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
@@ -262,6 +265,7 @@ const raceView = new RaceView(scene);
 raceView.group.visible = featureEnabled(config, "RACES");
 const vortexView = featureEnabled(config, "VORTEX_LAB") ? new VortexView(scene, { touch }) : null;
 const pitView = pitField ? new PitView(scene, { touch, field: pitField, material: world.mats.matte, ground: world.physics.terrain, winter: world.winter }) : null;
+const trailView = trailVenueObj ? new TrailView(scene, { touch, field: trailVenueObj.field, material: world.mats.matte, ground: world.physics.terrain, winter: world.winter }) : null;
 world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
@@ -2865,6 +2869,28 @@ function tickPit(dt, now, night) {
   }
 }
 
+// ---------- Whispering Creek Trail ----------
+
+function tickTrail(dt, now, night, below) {
+  if (!trailView) return;
+  const calm = calmEffects();
+  const tier = cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode);
+  trailView.setQuality(tier, { cinematic: Boolean(cine) });
+  trailView.update(dt, {
+    camera,
+    now,
+    night,
+    calm,
+    sun: world.sun,
+    hemi: world.hemi,
+    sky: scene.fog.color,
+    fog: scene.fog,
+    pixel: (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, innerHeight * pixelRatio),
+  });
+  const levels = inTown && !below ? trailAudioLevels(camera.position) : { creek: 0, fall: 0, forest: 0, birds: 0 };
+  sound.trail(levels);
+}
+
 // ---------- Races ----------
 
 const STAND_STILL = Object.freeze({ x: 0, y: 0, run: false, jump: false });
@@ -3416,6 +3442,7 @@ function tick(dt) {
   nightNow = night;
   tickVortex(dt, now, night);
   tickPit(dt, now, night);
+  tickTrail(dt, now, night, below);
   if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {

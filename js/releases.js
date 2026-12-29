@@ -2,6 +2,19 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.14.0",
+    date: "2026-12-29",
+    title: "Whispering Creek Trail",
+    changes: [
+      "Follow the creek north from the east bridge along a winding woodland path to a waterfall, plunge pool and overlook.",
+      "A new timber footbridge and the old bridge make a creek-side loop with signs, benches, ferns, boulders and extra forest trees.",
+      "The falls have a moving 3D curtain, ripples, foam and mist. Creek, waterfall, leaves and occasional birdsong fade with distance and obey the effects and Sound Off controls.",
+      "Classic and Cinematic share the same ground, colliders and path. Low quality and reduced motion scale or calm the water, mist and foliage.",
+      "The trail appears on the town map and as a waypoint. It is a quiet walk with no puzzle or score.",
+      "Off by default. It needs FEATURES.TRAIL in config.js, and no server change.",
+    ],
+  },
+  {
     version: "0.13.0",
     date: "2026-12-29",
     title: "The Blast Pit",
