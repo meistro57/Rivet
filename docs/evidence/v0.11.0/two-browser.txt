@@ -1,11 +1,11 @@
 PASS  Two browsers sign in through the auth service and meet over WebRTC
 PASS  The test deployment shows its TEST badge  [Experimental Laboratory — TEST]
 PASS  The world service is reachable from the game
-PASS  Cinematic starts on a phone, touch screen and all  [{"backend":"Three.js WebGL 2","tier":"medium","width":273,"height":590,"particles":0,"particleBudget":4096,"bufferMB":4.8,"calls":161,"triangles":200495}]
+PASS  Cinematic starts on a phone, touch screen and all  [{"backend":"Three.js WebGL 2","tier":"medium","width":281,"height":609,"particles":0,"particleBudget":4096,"bufferMB":5.1,"calls":165,"triangles":202187}]
 PASS  One Cinematic and one Classic player share the town and see each other
 PASS  Switching back and forth keeps your place, your sign-in and your company
 PASS  Classic comes back exactly as it was, with nothing left behind
-PASS  Losing the graphics chip drops to Classic, says so and keeps you in town  [{"fellBack":true,"told":true,"peers":1,"calls":126}]
+PASS  Losing the graphics chip drops to Classic, says so and keeps you in town  [{"fellBack":true,"told":true,"peers":1,"calls":141}]
 PASS  A failure while drawing, resizing or changing detail lands on an untouched Classic  [{"drawing":true,"resizing":true,"changing detail":true}]
 PASS  The choice is saved on this browser
 PASS  The hatch stays hidden until the scenario director triggers it
@@ -21,7 +21,7 @@ PASS  A second tab with stale memory gives nothing
 PASS  The other player is told about it once
 PASS  Reading both chalk marks completes the director's scenario and posts one notice
 PASS  The town record opens and shows the completed scenario
-PASS  Looking across the Diggings costs no more than twice the crystal hall  [hall 68 draws, 36268 triangles; Diggings 20 draws, 33370 triangles]
+PASS  Looking across the Diggings costs no more than twice the crystal hall  [hall 68 draws, 36032 triangles; Diggings 20 draws, 33370 triangles]
 PASS  Grommet [AI] is connected and visible before the cooperative mining run
 PASS  Both players are offered the same vein, and the bag button shows  [mine the coal vein (0/3)]
 PASS  The other player sees the pickaxe swing
@@ -39,21 +39,21 @@ PASS  One stick was used
 PASS  What was behind it can be picked up
 PASS  The rich vein behind it can be mined  [mine the gold vein (0/6)]
 PASS  The crystal puzzle and Heart Rivet are untouched by all this
-PASS  Grommet remains connected and walking around town while two humans mine cooperatively  [walked 9.90m over 32 samples, state patrol]
+PASS  Grommet remains connected and walking around town while two humans mine cooperatively  [walked 10.80m over 35 samples, state patrol]
 PASS  Nothing has asked for a microphone so far
 PASS  Joining voice asks exactly once each
 PASS  In voice but not talking: no audio packets leave, nothing is heard  [packets 0, level 0]
-PASS  Holding V: packets flow and the other player hears it  [packets 109, level 1.027]
+PASS  Holding V: packets flow and the other player hears it  [packets 104, level 1.023]
 PASS  The other player sees who is talking
 PASS  Letting go of V: packets stop and it goes silent  [packets 0, level 0.0000]
 PASS  Losing window focus while holding V also stops it
 PASS  36 metres away: silent  [0.0000]
-PASS  Someone put out of town stops receiving the microphone, though still connected  [level before 1.026, audio senders after 0]
+PASS  Someone put out of town stops receiving the microphone, though still connected  [level before 1.023, audio senders after 0]
 PASS  They find each other again without a reload
 PASS  Leaving voice releases the microphone
 PASS  A finish with no run behind it is only ever listed as unseen
 PASS  Everyone on the start pad goes together
-PASS  A real run is confirmed by the other browser, which watched it  [Alice 33471 ms]
+PASS  A real run is confirmed by the other browser, which watched it  [Alice 32540 ms]
 PASS  The runner's best is saved
 PASS  Human browsers have no agent action API
 PASS  Grommet appears to a human browser with an [AI] label
