@@ -29,7 +29,7 @@ export function environmentTitle(config = {}) {
  * Opt-in switches for features. Missing or false means off, so a new
  * deployment never turns on microphone capture, races or the cavern by accident:
  * FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true,
- * CINEMATIC: true, VORTEX_LAB: true, BLAST_PIT: true }.
+ * CINEMATIC: true, VORTEX_LAB: true, BLAST_PIT: true, TRAIL: true }.
  */
 export const featureEnabled = (config, name) => config?.FEATURES?.[name] === true;
 

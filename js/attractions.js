@@ -5,6 +5,7 @@
 import { CONSTRUCTION_PLOT } from "./plot.js";
 import { PIT_STAND, PLATFORM } from "./pit-core.js";
 import { LAB, STAND } from "./vortex-core.js";
+import { TRAIL } from "./trail-core.js";
 
 const TOWN_ATTRACTIONS = Object.freeze([
   Object.freeze({
@@ -88,6 +89,18 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     color: "#a4552b",
     entrance: Object.freeze({ x: PIT_STAND.x, y: PLATFORM.floor, z: PIT_STAND.z }),
     arrivalRadius: 3,
+  }),
+  Object.freeze({
+    id: TRAIL.id,
+    feature: TRAIL.feature,
+    name: TRAIL.name,
+    purpose: "Follow the creek through the woods to a waterfall, pool and overlook.",
+    prompt: "walk the Whispering Creek Trail",
+    kind: "trail",
+    color: TRAIL.color,
+    entrance: Object.freeze({ ...TRAIL.trailhead }),
+    arrivalRadius: 3.4,
+    mapPoints: Object.freeze([Object.freeze({ ...TRAIL.overlook }), Object.freeze({ ...TRAIL.waterfall })]),
   }),
 ]);
 
