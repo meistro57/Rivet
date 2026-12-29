@@ -2,6 +2,17 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.19.2",
+    date: "2026-12-29",
+    title: "All-venues rendering hotfix",
+    changes: [
+      "Public Works now supplies active coloured ceremony lights in the Cinematic format. Bad optional lamp descriptors are ignored rather than causing a renderer fallback.",
+      "Fixed the creek ribbon fragment shader: foam coverage is a scalar; RGB illumination affects its colour, not the scalar opacity calculation.",
+      "Removed a redundant non-indexed football geometry conversion and its startup warning.",
+      "The live feature flags, auth service and world rules are unchanged.",
+    ],
+  },
+  {
     version: "0.19.0",
     date: "2026-12-29",
     title: "Cooperative Public Works",
