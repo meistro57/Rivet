@@ -36,7 +36,8 @@ The offline builder is deterministic; running it again produces the same hashes.
 Assets are small self-contained GLBs with embedded 16×16 PNG textures (PBR
 base-color factor + texture variation, metallic/roughness factors, emissive for
 lantern glass), plus `listening_chair` and `record_crate` added for the walkable
-Grommet's Grooves interior in v0.16.0. Total download is about 508 KB for 7 assets × 3 LODs.
+Grommet's Grooves interior in v0.16.0 and `theatre_seat` added for The Mechanical
+Theatre in v0.17.0. Total download is about 591 KB for 8 assets × 3 LODs.
 
 ### Blender-to-Rivet offline pipeline
 
@@ -113,7 +114,7 @@ loader suite.
 | Option | What it would give us | Cost/risk for Rivet | Decision |
 | --- | --- | --- | --- |
 | **loaders.gl** (`@loaders.gl/gltf`) | Broad glTF parsing, streaming helpers | Extra npm/runtime bundle and dependency chain; current site has no build step or root package; we only need a small core subset | **Rejected** for now; custom reader covers core GLB, PBR factors and embedded PNG. Revisit only if authoring needs features that justify the measured bytes. |
-| **Core glTF 2.0 `.glb`** | Self-contained binary, JSON + BIN, no external requests | Our parser supports positions/normals/UV/colors, indices, node transforms, factors, embedded PNG | **Chosen**. Uncompressed core files are already tiny (508 KB for all 21 LODs). |
+| **Core glTF 2.0 `.glb`** | Self-contained binary, JSON + BIN, no external requests | Our parser supports positions/normals/UV/colors, indices, node transforms, factors, embedded PNG | **Chosen**. Uncompressed core files are already tiny (591 KB for all 24 LODs). |
 | **Draco** (`KHR_draco_mesh_compression`) | Big geometry compression | Requires a WASM decoder, async initialization, extra package/files and CPU decode; not worth it for our <1 KB–72 KB files | **Not shipped**. The reader rejects `extensionsRequired` containing Draco and falls back to procedural originals. Evaluate later if world districts carry high-poly hero meshes. |
 | **Meshopt** (`EXT_meshopt_compression`) | Fast buffer compression, good for dense worlds | Needs decoder/WASM and specific export pipeline; little benefit at current asset sizes | **Not shipped**. Rejected extension falls back cleanly; revisit when mesh volume grows. |
 | **KTX2 / Basis** (`KHR_texture_basisu`) | GPU-compressed textures, less VRAM | Transcoder/WASM dependency, extra build step; 16×16 PNGs are trivial and our manifest estimates texture bytes | **Not shipped**. Plain embedded PNG is supported; compressed textures would be a later measured optimization. |
@@ -186,8 +187,8 @@ Vortex Lab, Blast Pit, auth/agents/multiplayer are untouched; only trees inside
 the opt-in clearing step aside and other trees still consume the same seeded
 random sequence.
 
-Measured in Node (`docs/evidence/v0.16.0/asset-foundry.txt`; the older
-`v0.15.0` run is kept as history): all 21 GLBs total 508.2 KB and 4,722 triangles; the foundry glade at high/desktop streams 8
+Measured in Node (`docs/evidence/v0.17.0/test-summary.txt`; the older
+`v0.16.0`/`v0.15.0` runs are kept as history): all 24 GLBs total 591.0 KB and 5,470 triangles; the foundry glade at high/desktop streams 8
 chunks with 7 loaded asset-LOD templates, 18,036 scene triangles and 40 draw
 calls, estimated under 1 MB GPU memory. On a full demo load, only the assets
 needed for the nearest chunks are resident, and moving away leaves zero loaded

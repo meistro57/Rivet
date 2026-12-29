@@ -74,10 +74,12 @@ export class Physics {
   }
 
   /** Pushes a standing cylinder out of anything solid. Returns true if it hit. */
-  collide(p, radius, height, { ignoreDynamic = false } = {}) {
+  collide(p, radius, height, { ignoreDynamic = false, ignoreDynamicKinds = null } = {}) {
     let hit = false;
     for (let pass = 0; pass < 2; pass++) {
-      const items = ignoreDynamic ? this.near(p.x, p.z) : [...this.near(p.x, p.z), ...this.dynamic.filter((d) => d.enabled)];
+      const items = ignoreDynamic
+        ? this.near(p.x, p.z)
+        : [...this.near(p.x, p.z), ...this.dynamic.filter((d) => d.enabled && !ignoreDynamicKinds?.has(d.kind))];
       for (const s of items) {
         if (s.ceiling) continue;
         const cx = Math.min(s.x1, Math.max(s.x0, p.x));

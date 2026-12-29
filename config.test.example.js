@@ -73,5 +73,6 @@ export default {
     TRAIL: true, // Whispering Creek Trail, beyond the east bridge
     ASSET_FOUNDRY: true, // opt-in Asset Foundry demonstration area and glTF/LOD streaming
     INTERIORS: true, // walkable shop interiors, starting with Grommet's Grooves
+    THEATRE: true, // The Mechanical Theatre (also needs INTERIORS); mock ChatBridge show only
   },
 };

@@ -421,6 +421,65 @@
           }
         }
       }
+    },
+    "theatre_seat": {
+      "name": "Theatre Seat",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 0.42,
+        "halfZ": 0.38,
+        "height": 0.95
+      },
+      "lods": {
+        "low": {
+          "url": "theatre_seat_low.glb",
+          "hash": "c606b3b492c69a547fad99ff6b43058c04dd9a42c5b4dd300f4481301ba95102",
+          "bytes": 17396,
+          "triangles": 136,
+          "vertices": 408,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 13056,
+            "textureBytes": 4095,
+            "gpuBytes": 17151
+          }
+        },
+        "medium": {
+          "url": "theatre_seat_medium.glb",
+          "hash": "dcc26cf2f4bde0eb2c0228393e623a197ad443452979b407f547dea3254b80ff",
+          "bytes": 26228,
+          "triangles": 228,
+          "vertices": 684,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 21888,
+            "textureBytes": 4095,
+            "gpuBytes": 25983
+          }
+        },
+        "high": {
+          "url": "theatre_seat_high.glb",
+          "hash": "a8f6a4fc9023f5fc2cbeea3681b7aa08537dc53b4fa7e105c0ebe53876009350",
+          "bytes": 41212,
+          "triangles": 384,
+          "vertices": 1152,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 36864,
+            "textureBytes": 4095,
+            "gpuBytes": 40959
+          }
+        }
+      }
     }
   }
 }

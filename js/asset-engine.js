@@ -237,6 +237,26 @@ function fallbackPrimitives(spec) {
       { geometry: mergeOrFirst(sleeves), material: fallbackMaterial(colors.sleeves ?? 0xd9c8a4) },
     ];
   }
+  if (builder === "theatre_seat") {
+    const timber = [
+      new T.BoxGeometry(0.78, 0.12, 0.72).translate(0, 0.22, 0),
+      ...[-0.32, 0.32].flatMap((x) => [-0.28, 0.28].map((z) => new T.BoxGeometry(0.09, 0.24, 0.09).translate(x, 0.12, z))),
+      new T.BoxGeometry(0.84, 0.68, 0.12).translate(0, 0.72, -0.34),
+    ];
+    const velvet = [
+      new T.BoxGeometry(0.7, 0.12, 0.64).translate(0, 0.53, 0.02),
+      new T.BoxGeometry(0.66, 0.46, 0.08).translate(0, 0.74, -0.27),
+    ];
+    const brass = [
+      ...[-0.4, 0.4].map((x) => new T.BoxGeometry(0.08, 0.08, 0.7).translate(x, 0.64, 0.02)),
+      new T.BoxGeometry(0.86, 0.07, 0.15).translate(0, 1.09, -0.34),
+    ];
+    return [
+      { geometry: mergeOrFirst(timber), material: fallbackMaterial(colors.timber ?? 0x4a2d23) },
+      { geometry: mergeOrFirst(velvet), material: fallbackMaterial(colors.velvet ?? 0x8f2f2e, { roughness: 0.94 }) },
+      { geometry: mergeOrFirst(brass), material: fallbackMaterial(colors.brass ?? 0xc08a35, { metalness: 0.6, roughness: 0.35 }) },
+    ];
+  }
   const box = new T.BoxGeometry(1.2, 1.0, 1.2).translate(0, 0.5, 0);
   return [{ geometry: box, material: fallbackMaterial(0x8d8a7c) }];
 }

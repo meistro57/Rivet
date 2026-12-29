@@ -1,0 +1,22 @@
+Rivet v0.17.0 - The Mechanical Theatre (issue #68), Node-side measurements
+Date: 2026-12-29
+
+Feature flags: FEATURES.INTERIORS=true and FEATURES.THEATRE=true (both required)
+Site: origin (73, 0, -27.5), 17 m x 25 m hall, 8.2 m ceiling, 1.05 m stage
+Room: 22 collider boxes (shell, stage, desk, 4 lantern proxies, 8 dynamic seats) + door collider (23 installed; 9 dynamic handles: door + 8 seats)
+Seats: 8 (2 rows x 4), each with dynamic Physics handle and clear stand spot
+Anchors: 1 director anchor at the stage manager's desk
+Agent landmarks: 2 (front row seat, stage view)
+Cast: 5 original Choir performers (Bram, Lyra, Cog, Ember, Fable)
+Cues: 7 (house, warm, amber, crimson, teal, spotlight, blackout) + auto override
+Mock adapter contract: rivet-theatre-adapter/1, live=false, no fetch/network path
+Mock show baseline: 12 original lines, ~62 s timeline, deterministic per cast selection
+Foundry use: theatre_seat (new, 3 LODs) x 8 instances + foundry_lantern x 4; lazy/culled
+Interior room lights: 4 warm PointLights
+Stage dynamic lights: high 3 wash + 2 spots; medium 2 + 1; low 1 + 0; touch high 2 + 0
+Quality: curtain folds 3/4/6 (low/med/high), motes 0/10/28, performer details off/on/on, touch disables details/spots
+Culling: dynamic stage culls beyond 58 m unless inside; Foundry props warm 26 m / cull 58 m / unload 74 m
+Audio: positional 3-band levels with inside full gain, outside cosine fade, Sound Off/mixer aware
+Assets: 8 assets x 3 LODs = 24 GLBs, 591.0 KB total, 5,470 triangles
+Full regression: 384 tests passing
+Limits: Node-only evidence; no browser/GPU screenshots or real-device frame times; mock show only

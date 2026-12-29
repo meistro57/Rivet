@@ -175,9 +175,10 @@ Foundry venues.
 Measured in Node (`docs/evidence/v0.16.0/interiors.txt`): the shop shell/furniture
 uses 22 static collider boxes + 3 dynamic boxes (door + two chairs), the room
 has 2 anchors, 2 seats, 3 browse/listen/seat Foundry groups (5 placements),
-2 warm point lights, and the Asset Foundry manifest now has 7 original assets ×
-3 LODs (21 GLBs, 508.2 KB, 4,722 triangles across all LODs). Full regression:
-374 tests passing.
+2 warm point lights, and the Asset Foundry manifest now has 8 original assets ×
+3 LODs (24 GLBs, 591.0 KB, 5,470 triangles across all LODs). Full regression:
+384 tests passing (v0.16.0 interiors measurements; v0.17.0 adds the Mechanical
+Theatre on the same room contract).
 
 ## Not done / untested honestly
 
@@ -186,10 +187,12 @@ has 2 anchors, 2 seats, 3 browse/listen/seat Foundry groups (5 placements),
   two-client browser smoke were captured. Tests drive real Three.js classes,
   the real `Player`/`Physics`, the real agent controller and the Node WebAudio
   fakes; a graphical browser playtest is still required before live promotion.
-- Only Grommet's Grooves is converted today. The room system is reusable, but
-  other buildings, the library, Ohm's workshop, the Mechanical Theatre,
-  player-owned buildings and basements still need their own definitions,
-  geometry, colliders and assets.
+- Only Grommet's Grooves is installed by the `INTERIORS` flag alone. The
+  Mechanical Theatre (v0.17.0, issue #68) adds a second room definition
+  (`THEATRE_INTERIOR`) and reuses this same room/door/seat/anchor/view contract
+  when both `INTERIORS` and `THEATRE` are enabled. Other buildings, the library,
+  Ohm's workshop, player-owned buildings and basements still need their own
+  definitions, geometry, colliders and assets.
 - The static interior shell is still merged into town chunk meshes (frustum
   culled as before); distance culling/lazy loading applies to the new Foundry
   furniture, warm lights and door animation. Future rooms can move their whole

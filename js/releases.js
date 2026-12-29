@@ -2,6 +2,20 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.17.0",
+    date: "2026-12-29",
+    title: "The Mechanical Theatre",
+    changes: [
+      "With INTERIORS and THEATRE switched on, a walkable steampunk auditorium opens beyond the north-east houses: warm brass lamps, turning gears, crimson velvet curtains, stained glass, side balconies, amber shadow boxes and a clockwork stage.",
+      "Five original Choir performers stand on the stage and animate from a clearly labelled mock ChatBridge stream. Dialogue, expressions, synchronized captions and stage lighting all advance from one show clock.",
+      "Press E at the stage manager's desk or the theatre entrance to open director controls: Start, Pause, Resume, Stop, cast selection for the five performers and manual lighting cues including Auto, Blackout and Solo spotlight.",
+      "The stage uses original Asset Foundry theatre seats and lanterns, loaded lazily and culled with distance, plus positional theatre ambience and cue-following organ hum that respect Sound Off, mixer sliders and reduced motion.",
+      "Quality tiers scale lights, spots, curtain folds, dust motes, gear detail and performer details for phones and low-power devices. The dynamic stage culls when you walk away; static architecture stays in the town's chunks.",
+      "The versioned rivet-theatre-adapter/1 contract validates future live ChatBridge and StageMind events. This build only ships the local scripted mock: no network, AI model, recording or private-conversation access.",
+      "Off by default: set FEATURES.THEATRE and FEATURES.INTERIORS in a test config.js. The live config.js is unchanged; no server change or deployment is needed.",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-12-29",
     title: "Walk into Grommet's Grooves",
