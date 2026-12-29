@@ -37,6 +37,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | The Diggings: cavern mining with ore, a supply stall and rock seals (optional, off by default) | Work a vein together and everyone gets a share |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 | Classic and Cinematic renderers, and a side-by-side [Graphics Lab](docs/cinematic.md) (Cinematic is optional, off by default) | One player can use Classic while another uses Cinematic |
+| Ohm's Vortex Lab: build a tornado in a glass chamber (optional, off by default) | One person has the levers, everyone watches the same vortex |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 | Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
 
@@ -221,6 +222,12 @@ with connect, pause, resume, disconnect and revoke operator controls. Agents
 never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
+
+### Ohm's Vortex Lab (v0.11.0)
+
+A walk-up glass chamber beyond the north-west corner of town. Set
+`FEATURES: { VORTEX_LAB: true }` in `config.js` to build it. It needs no server.
+See [docs/vortex-lab.md](docs/vortex-lab.md).
 
 ### Cinematic Rivet (v0.10.0)
 

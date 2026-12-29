@@ -165,7 +165,7 @@ ${SHAPE}
 varying vec3 at;
 uniform sampler3D grain;
 uniform vec3 eye, tint, ambient, sun;
-uniform float tall, radius, boost;
+uniform float tall, radius, boost, lean;
 float puff(vec3 p){ return texture(grain, p).r; }
 void main(){
   vec3 rd = normalize(at - eye);
@@ -188,10 +188,13 @@ void main(){
     float h = clamp(p.y / tall, 0., 1.);
     vec2 m = p.xz - middle(h);
     float r = length(m), w = wall(h);
-    float turn = phase * .5 + h * 7. * swirl * spin * sign(phase + .001) - r * .55;
+    float turn = phase * .5 + h * 9. * swirl * spin * lean - r * .55;
     float co = cos(turn), si = sin(turn);
     vec3 k = vec3(co * m.x + si * m.y, p.y * .55 - climb * 7., -si * m.x + co * m.y);
-    float n = puff(k * .115) * .62 + puff(k * vec3(.31, .2, .31) + .37) * .38;
+    // Long streaks wound round the funnel, broken up by smaller puffs.
+    vec2 way = k.xz / max(r, .05);
+    float streak = puff(vec3(way.x * .42, p.y * .035 - climb * .55, way.y * .42));
+    float n = streak * .58 + puff(k * vec3(.24, .10, .24) + .37) * .42;
     // The rope of the funnel, a skirt where it meets the floor and loose haze.
     float rim = (r - w) / (.20 + .42 * h);
     float rope = exp(-rim * rim) * spin;
@@ -199,22 +202,25 @@ void main(){
     float skirt = exp(-p.y * 1.5) * smoothstep(radius, radius * .3, r) * (.5 + .5 * spin);
     float loose = .05 * smoothstep(radius, radius * .6, r) * (1. - .6 * h);
     float body = (rope * 1.2 + core + skirt * .8 + loose);
-    float d = max(0., body * smoothstep(.36, .66, n + .10 * body) - .02) * (.15 + 2.1 * mist);
-    vec3 glow = vec3(0.);
+    float d = max(0., body * smoothstep(.40, .64, n + .06 * body) - .02) * (.15 + 2.6 * mist);
+    vec3 fire = vec3(0.);
+    float burn = 0.;
     if (heat > .005) {
       // Flame hugs the inside of the rope and thins into ember smoke at the top.
       float top = .35 + .75 * heat;
-      float f = (exp(-pow(r / (w * .8), 2.)) * mix(1.1, .35, h) + rope * .85) * smoothstep(.34, .70, n + .16 * (1. - h)) * (1. - smoothstep(top * .55, top, h + (n - .5) * .35)) * heat;
+      float f = (exp(-pow(r / (w * .8), 2.)) * mix(.9, .12, h) + rope * 1.25) * pow(smoothstep(.36, .66, n + .10 * (1. - h)), 1.7) * (1. - smoothstep(top * .55, top, h + (n - .5) * .35)) * heat;
       float hot = clamp(f * 1.15 + (.30 - h) * .4, 0., 1.);
-      vec3 fire = mix(vec3(.75, .07, .01), vec3(1.6, .52, .06), smoothstep(.05, .42, hot));
+      fire = mix(vec3(.75, .07, .01), vec3(1.6, .52, .06), smoothstep(.05, .42, hot));
       fire = mix(fire, vec3(2.3, 1.5, .55), smoothstep(.42, .95, hot));
       fire = mix(fire, vec3(.18, .42, 1.5), smoothstep(.10, .0, h) * smoothstep(w * 1.6, w * .3, r) * .85);
-      glow = fire * f;
-      d += f * .55;
+      burn = f * 2.2;
     }
     vec3 lit = tint * (ambient * (.55 + .6 * h) + sun * (.30 + .35 * n)) + tint * vec3(1.5, .55, .16) * heat * .75 * exp(-r * .28) * (1. - h * .55);
+    lit *= mix(1., .30, heat * smoothstep(.25, .9, h)); // soot
+    vec3 seen = (lit * d + fire * burn * boost) / max(d + burn, 1e-3);
+    d += burn;
     float pass = exp(-d * stride * 1.35);
-    light += clear * (1. - pass) * (lit + (d > 1e-3 ? glow / (d + .12) : vec3(0.)) * boost);
+    light += clear * (1. - pass) * seen;
     clear *= pass;
     if (clear < .02) break;
     t += stride;
@@ -234,7 +240,7 @@ uniform vec3 tint, ambient, sun;
 varying vec4 tone;
 varying vec2 at;
 void main(){
-  float ember = step(.58, seedB.z) * step(.02, heat);
+  float ember = step(.62, seedB.z) * step(.02, heat);
   float h = fract(seed.y + climb * (.55 + .9 * seed.w) * (1. + .6 * ember));
   float w = wall(h) * (.72 + .62 * seed.z);
   float a = seed.x * 6.2831853 + phase * (1.1 + .9 * seed.w) * mix(1.5, .8, h);
@@ -247,13 +253,13 @@ void main(){
   p = mix(rest, p, smoothstep(.02 + .6 * seed.w, .35 + .65 * seed.w, spin));
   p.xz *= min(1., (radius - .2) / max(length(p.xz), .01));
   vec4 v = modelViewMatrix * vec4(p, 1.);
-  float size = mix(.018 + .035 * seedB.x, .022 + .02 * seedB.x, ember);
+  float size = mix(.012 + .022 * seedB.x, .014 + .016 * seedB.x, ember);
   float grown = max(size, pixel * -v.z * 1.1);
   float show = step(seedB.y, dust) * smoothstep(1., .86, h) * (size / grown);
   vec3 cool = mix(tint, vec3(.9), .3 * seedB.x) * (ambient * .9 + sun * .5) + vec3(1.4, .5, .12) * heat * .5 * (1. - h);
   float flick = calm > .5 ? .8 : .6 + .4 * sin(time * (7. + 9. * seed.w) + seed.x * 40.);
   vec3 hot = mix(vec3(2.6, 1.1, .25), vec3(1.7, .32, .05), h) * (2.2 * heat) * flick;
-  tone = vec4(mix(cool, hot, ember), show * mix(.85, 1., ember) * (ember > .5 ? smoothstep(0., .1, heat) * step(h, .45 + .6 * heat) : 1.));
+  tone = vec4(mix(cool, hot, ember), show * mix(.45, .8, ember) * (ember > .5 ? smoothstep(0., .1, heat) * step(h, .45 + .6 * heat) : 1.));
   at = position.xy * 2.;
   v.xy += position.xy * grown * 2.;
   gl_Position = tone.a < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * v;
@@ -316,7 +322,7 @@ export class VortexView {
     this.lamps = [];
     const v = (value) => ({ value });
     const shape = Object.fromEntries(["phase", "climb", "sway", "spin", "swirl", "lift", "wobble", "dust", "mist", "heat", "time"].map((k) => [k, v(0)]));
-    this.shared = { ...shape, tall: v(TALL), radius: v(R - 0.25), pixel: v(0.002), calm: v(0), eye: v(new T.Vector3()), tint: v(new T.Color(TINTS[0].color)), ambient: v(new T.Color()), sun: v(new T.Color()), grain: v(grainTexture()), boost: v(1), sky: v(new T.Color()), glow: v(new T.Color()) };
+    this.shared = { ...shape, tall: v(TALL), radius: v(R - 0.25), pixel: v(0.002), calm: v(0), eye: v(new T.Vector3()), tint: v(new T.Color(TINTS[0].color)), ambient: v(new T.Color()), sun: v(new T.Color()), grain: v(grainTexture()), boost: v(1), lean: v(1), sky: v(new T.Color()), glow: v(new T.Color()) };
     this.tint = new T.Color(TINTS[0].color);
 
     this.cloud = new T.Mesh(new T.CylinderGeometry(R - 0.2, R - 0.2, TALL, 36).translate(0, TALL / 2, 0), new T.ShaderMaterial({ vertexShader: CLOUD_VERTEX, fragmentShader: CLOUD_FRAGMENT, uniforms: this.shared, defines: { STEPS: 26 }, transparent: true, depthWrite: false }));
@@ -413,6 +419,7 @@ export class VortexView {
     // Big numbers turn to mush on phones, and nobody can count the turns.
     u.climb.value = f.climb % 4096;
     u.time.value = now % 600;
+    u.lean.value = f.dir;
     u.calm.value = calm ? 1 : 0;
     u.pixel.value = pixel;
     u.eye.value.copy(camera.position).sub(this.group.position);
@@ -421,7 +428,7 @@ export class VortexView {
     u.ambient.value.copy(hemi.color).multiplyScalar(0.62 - 0.4 * night);
     u.sun.value.copy(sun.color).multiplyScalar((0.75 - 0.6 * night) * Math.min(1, sun.intensity / 2));
     // Classic has no film curve on effects, so keep its flame inside what a screen can show.
-    u.boost.value = this.cinematic ? 0.85 : 0.5;
+    u.boost.value = this.cinematic ? 0.9 : 0.95;
     const flick = calm ? 1 : 0.88 + 0.12 * Math.sin(now * 11) * Math.sin(now * 7.3);
     u.sky.value.copy(sky).multiplyScalar(0.8);
     u.glow.value.copy(this.heatColor).multiplyScalar(f.heat * 0.22 * flick);

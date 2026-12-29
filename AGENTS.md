@@ -126,6 +126,8 @@ performance claims about new content.
 | `js/cavern-core.js`/`cavern.js`, `race-core.js`/`race.js`, `voice.js`, `audio-mixer.js`, `quality.js`, `environment.js`, `releases.js` | Cavern, races, voice, audio, graphics, deployment profiles, changelog |
 | `js/cinematic-core.js`, `cinematic.js`, `cinematic-shaders.js`, `resonance-storm.js` | Optional Cinematic renderer: DOM-free budgets/mood/storm rules, WebGL 2 pipeline, GLSL, lab-only storm scene |
 | `lab/` | Isolated Graphics Lab page (no auth, no network); `scripts/lab-benchmark.mjs` records it |
+| `js/vortex-core.js`, `vortex-lab.js`, `vortex-panel.js` | Ohm's Vortex Lab: DOM-free controls/lease rules, building and tornado, control desk |
+| `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |
 | `server/src/app.js` | HTTP handler/routes via `createAuthService(config, deps)`; injectable deps for tests |
 | `server/src/crypto.js`, `contract.js`, `store.js`, `presence.js`, `bot.js` | Credentials/keys, proof messages, in-memory sessions, presence registry, Discord bot |
@@ -179,6 +181,10 @@ performance claims about new content.
   one; `render()` gives back any light, fog or opacity it borrows. New surface
   materials belong in `World.mats` so Cinematic can enrich them. Effects are
   cosmetic: never read them back into gameplay, physics or network state.
+- **Optional places:** add to `OPTIONAL_ATTRACTIONS` with a `feature`, and give
+  `World` a venue (`{ clear, build(kit) }`). `openAttractions()` must run before the
+  world and map are built. A venue's trees still consume the seeded random numbers,
+  so the rest of town never moves.
 - **Test/live isolation:** deployment profiles (`ENVIRONMENT` client,
   `DEPLOYMENT_PROFILE` server) must use distinct audience/issuer/keys/rooms/
   guilds/role and separate world/agent files. Test profiles must not reuse the

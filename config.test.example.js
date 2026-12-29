@@ -68,5 +68,6 @@ export default {
     MINING: true,
     RACES: true,
     VOICE: true,
+    VORTEX_LAB: true, // Ohm's Vortex Lab, beyond the north-west corner
   },
 };

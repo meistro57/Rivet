@@ -20,7 +20,7 @@ const D = Math.SQRT1_2;
 export const CONSOLE = Object.freeze({ x: LAB.x + 6.5 * D, z: LAB.z + 6.5 * D, yaw: Math.PI / 4 });
 export const STAND = Object.freeze({ x: LAB.x + 8 * D, z: LAB.z + 8 * D });
 /** Where to watch from while working the desk: off to one side, clear of the name board. */
-export const VIEWPOINT = Object.freeze({ x: LAB.x + 17.6 * Math.cos(0.27), y: LAB.floor + 5.2, z: LAB.z + 17.6 * Math.sin(0.27), lookY: LAB.floor + 6.3 });
+export const VIEWPOINT = Object.freeze({ x: LAB.x + 19.5 * Math.cos(0.2), y: LAB.floor + 5.6, z: LAB.z + 19.5 * Math.sin(0.2), lookY: LAB.floor + 7 });
 export const REACH = 3.2; // how near you must be to work the console
 
 export const DIALS = Object.freeze([
