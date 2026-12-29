@@ -118,6 +118,7 @@ performance claims about new content.
 | `config.test.example.js` | Isolated Experimental Laboratory test profile example |
 | `js/main.js` | Large glue module: gate, scene setup, networking handlers, panels, chat, game loop |
 | `js/world.js`, `train.js`, `player.js`, `physics.js`, `avatar.js`, `ball.js` | Procedural town geometry/physics, movement, avatars, football |
+| `js/avatar-models.js`, `bee-avatar.js` | Which body a verified identity gets, and Grommet's bee. Add future Choir bodies to `AGENT_MODELS` |
 | `js/*-core.js` | DOM-free rules: cavern, races, football scoring, agent actions, etc. |
 | `js/discord-auth.js`, `net.js`, `invite.js`, `presence.js`, `resident-session.js` | Auth client, P2P handshake/credential gating, invite chain, presence, lifecycle decisions |
 | `js/world-client.js`, `weather.js`, `plot.js`, `attractions.js`, `town-map*.js`, `waypoint-*.js`, `hud-layout.js` | Optional world service client, shared weather, attractions/navigation/map |

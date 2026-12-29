@@ -72,7 +72,8 @@ import { RaceView } from "./race.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
-import { Avatar, COATS, SKINS, HATS, LAMP_HAT, EMOTES, SWING, cleanLook } from "./avatar.js";
+import { COATS, SKINS, HATS, LAMP_HAT, EMOTES, SWING, cleanLook } from "./avatar.js";
+import { createAvatar } from "./avatar-models.js";
 import { Net } from "./net.js";
 import {
   TOKEN_CLEAR_CODES,
@@ -1223,7 +1224,7 @@ async function enter() {
     if (problem === "void") throw new Error("Your pass was cancelled by someone further up your invite chain.");
   }
 
-  avatar = new Avatar("", save.look, allFound());
+  avatar = createAvatar(myPass, "", save.look, allFound());
   scene.add(avatar.root);
   for (const r of world.rivets) if (save.rivets.includes(r.id)) hideRivet(r);
   showRivets();
@@ -1450,7 +1451,7 @@ function makeOther(p) {
   const kind = p.kind === "agent" ? "agent" : "human";
   const rawName = p.pass.name;
   const label = kind === "agent" ? agentDisplayName(rawName) : rawName;
-  const a = new Avatar(label, p.look, p.rivets >= RIVETS);
+  const a = createAvatar(p, label, p.look, p.rivets >= RIVETS);
   a.root.visible = false;
   scene.add(a.root);
   return { avatar: a, name: label, rawName, kind, key: p.pass.player, target: null, emote: 0, snap: true, pos: { x: 0, y: 0, z: 0 }, yaw: 0 };
