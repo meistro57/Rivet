@@ -187,7 +187,7 @@ export function createArcadePanel({
               onSound("arcadeLaunch");
               launchFeedback = {
                 error: false,
-                text: `Opened ${plan.host} in a separate tab. Your Rivet session stays active here — switch back anytime to return to Meistro's Circus Arcade.`,
+                text: `Requested a separate tab for ${plan.host}. If it did not appear, check your browser’s popup settings. Switch back here anytime.`,
               };
             } else {
               onSound("arcadeMiss");
@@ -510,10 +510,10 @@ export function createArcadePanel({
     const ret = getReturnStatus();
     if (ret?.returned) {
       returnBanner.hidden = false;
-      returnBanner.textContent = `Welcome back from ${ret.title || ret.host} — your Rivet session stayed active in Meistro's Circus Arcade.`;
+      returnBanner.textContent = `Back in Meistro’s Circus Arcade. Your Rivet session is active.`;
     } else if (ret && !ret.returned) {
       returnBanner.hidden = false;
-      returnBanner.textContent = `External game open in another tab (${ret.host}). Your Rivet session stays preserved here.`;
+      returnBanner.textContent = `External tab requested (${ret.host}). Rivet stays here; check popup settings if no tab appeared.`;
     } else {
       returnBanner.hidden = true;
     }

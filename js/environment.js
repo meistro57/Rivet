@@ -30,7 +30,8 @@ export function environmentTitle(config = {}) {
  * deployment never turns on microphone capture, races or the cavern by accident:
  * FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true,
  * CINEMATIC: true, VORTEX_LAB: true, BLAST_PIT: true, TRAIL: true, ASSET_FOUNDRY: true,
- * INTERIORS: true, THEATRE: true, ARCADE: true } (THEATRE also needs INTERIORS).
+ * INTERIORS: true, THEATRE: true, HIVE_VENUES: true, ARCADE: true } (THEATRE and HIVE_VENUES
+ * also need INTERIORS).
  */
 export const featureEnabled = (config, name) => config?.FEATURES?.[name] === true;
 

@@ -9,6 +9,7 @@ import {
   loadSigningKeyFromFile,
 } from "./crypto.js";
 import { STATIC_WEB_ROOT, isInside } from "./paths.js";
+import { publicWorksById } from "../../js/public-works-core.js";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -72,6 +73,35 @@ function originSet(raw, name) {
     origins.add(parsed.origin);
   }
   return origins;
+}
+
+function parsePublicWorksRequirements(raw, name) {
+  const result = {};
+  if (!raw) return result;
+  const seen = new Set();
+  for (const entry of String(raw).split(",").map((value) => value.trim()).filter(Boolean)) {
+    const match = entry.match(/^([a-z][a-z0-9-]+)\/([a-z][a-z0-9-]+)\/([a-z]+):(\d+)$/);
+    if (!match) {
+      throw new ConfigError(`${name} must be comma-separated project/stage/material:count entries`);
+    }
+    const [, projectId, stageId, material, countRaw] = match;
+    const manifest = publicWorksById(projectId);
+    if (!manifest) throw new ConfigError(`${name} contains an unknown project`);
+    const stage = manifest.stages.find((item) => item.id === stageId);
+    if (!stage) throw new ConfigError(`${name} contains an unknown stage`);
+    if (!stage.materials[material]) throw new ConfigError(`${name} contains an unknown material for that stage`);
+    const count = Number(countRaw);
+    if (!Number.isInteger(count) || count < 1 || count > 10_000) {
+      throw new ConfigError(`${name} contains an invalid material count`);
+    }
+    const key = `${projectId}/${stageId}/${material}`;
+    if (seen.has(key)) throw new ConfigError(`${name} contains a duplicate requirement`);
+    seen.add(key);
+    result[projectId] ??= {};
+    result[projectId][stageId] ??= {};
+    result[projectId][stageId][material] = count;
+  }
+  return result;
 }
 
 function parsePreviousKeys(raw, activeKid, verificationKeys) {
@@ -262,6 +292,17 @@ export function loadConfig(env = process.env) {
     maxBlasts: integerEnv(env, "WORLD_BLAST_PIT_MAX_BLASTS", 160, { min: 5, max: 160 }),
   };
 
+  // Cooperative Public Works (issue #59). Needs the world store, off by default.
+  const worldAllowLivePublicWorks = booleanEnv(env, "WORLD_ALLOW_LIVE_PUBLIC_WORKS", false);
+  const publicWorksEnabled = booleanEnv(env, "WORLD_PUBLIC_WORKS_ENABLED", false);
+  if (publicWorksEnabled && !worldEnabled) {
+    throw new ConfigError("WORLD_PUBLIC_WORKS_ENABLED requires WORLD_STATE_ENABLED");
+  }
+  const publicWorksRequirements = parsePublicWorksRequirements(
+    env.WORLD_PUBLIC_WORKS_REQUIREMENTS?.trim() || "",
+    "WORLD_PUBLIC_WORKS_REQUIREMENTS",
+  );
+
   const https = publicUrl.protocol === "https:";
   const secureCookies = booleanEnv(env, "COOKIE_SECURE", https);
   if (https && !secureCookies) {
@@ -360,6 +401,67 @@ export function loadConfig(env = process.env) {
     max: 3600,
   });
 
+  // v0.18.0 venue-scoped private Hive conversations (issue #67). Off by default.
+  // The mock provider is deterministic and local; a real ChatBridge adapter
+  // needs both an explicit provider choice and an operator-supplied HTTPS URL.
+  const hiveVenuesEnabled = booleanEnv(env, "HIVE_VENUES_ENABLED", false);
+  const hiveVenueProvider = (env.HIVE_VENUE_PROVIDER || "mock").trim().toLowerCase();
+  if (!["mock", "chatbridge"].includes(hiveVenueProvider)) {
+    throw new ConfigError("HIVE_VENUE_PROVIDER must be mock or chatbridge");
+  }
+  const hiveVenueChatUrl = env.HIVE_VENUE_CHAT_URL?.trim() || "";
+  if (hiveVenueChatUrl) {
+    parseUrl(hiveVenueChatUrl, "HIVE_VENUE_CHAT_URL", { allowQuery: false, allowHash: false });
+  }
+  if (hiveVenueProvider === "chatbridge" && !hiveVenueChatUrl) {
+    throw new ConfigError("HIVE_VENUE_PROVIDER=chatbridge requires HIVE_VENUE_CHAT_URL");
+  }
+  const hiveVenueApiToken = env.HIVE_VENUE_API_TOKEN?.trim() || "";
+  if (hiveVenueApiToken.length > 512 || /\s/.test(hiveVenueApiToken)) {
+    throw new ConfigError("HIVE_VENUE_API_TOKEN is invalid");
+  }
+  const hiveVenueChatApproved = booleanEnv(env, "HIVE_VENUE_CHAT_APPROVED", false);
+  const hiveVenueChatPermissions = [
+    ...new Set(
+      String(env.HIVE_VENUE_CHAT_PERMISSIONS ?? "")
+        .split(",")
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+  if (hiveVenueChatPermissions.some((value) => !/^[a-z][a-z0-9_-]{0,31}$/.test(value))) {
+    throw new ConfigError("HIVE_VENUE_CHAT_PERMISSIONS is invalid");
+  }
+  if (hiveVenueProvider === "chatbridge") {
+    if (!hiveVenueChatApproved) {
+      throw new ConfigError(
+        "HIVE_VENUE_PROVIDER=chatbridge requires explicit HIVE_VENUE_CHAT_APPROVED=true",
+      );
+    }
+    if (
+      hiveVenueChatPermissions.length !== 1 ||
+      hiveVenueChatPermissions[0] !== "conversation"
+    ) {
+      throw new ConfigError("HIVE_VENUE_CHAT_PERMISSIONS must be conversation only");
+    }
+  }
+  const hiveVenueTimeoutMs = integerEnv(env, "HIVE_VENUE_TIMEOUT_MS", 5000, { min: 50, max: 30000 });
+  const hiveVenueMaxReplyBytes = integerEnv(env, "HIVE_VENUE_MAX_REPLY_BYTES", 16384, {
+    min: 256,
+    max: 65536,
+  });
+  const hiveVenueMaxProviderConcurrency = integerEnv(env, "HIVE_VENUE_MAX_PROVIDER_CONCURRENCY", 4, {
+    min: 1,
+    max: 100,
+  });
+  const hiveVenueSessionTtlSeconds = integerEnv(env, "HIVE_VENUE_SESSION_TTL_SECONDS", 900, {
+    min: 30,
+    max: 3600,
+  });
+  const hiveVenueMaxMessages = integerEnv(env, "HIVE_VENUE_MAX_MESSAGES", 40, { min: 4, max: 200 });
+  const hiveVenueRatePerMinute = integerEnv(env, "HIVE_VENUE_RATE_PER_MINUTE", 20, { min: 1, max: 120 });
+  const hiveVenueMaxSessions = integerEnv(env, "HIVE_VENUE_MAX_SESSIONS", 3, { min: 1, max: 10 });
+
   // v0.8.0 operator-provisioned AI residents. Disabled by default; the agent
   // registry file must live outside the static web root.
   const agentsEnabled = booleanEnv(env, "AGENTS_ENABLED", false);
@@ -441,18 +543,38 @@ export function loadConfig(env = process.env) {
       timeoutMs: hiveTimeoutMs,
       cacheTtlMs: hiveCacheTtlSeconds * 1000,
     },
+    hiveVenues: {
+      enabled: hiveVenuesEnabled,
+      provider: hiveVenueProvider,
+      chatUrl: hiveVenueChatUrl || null,
+      apiToken: hiveVenueApiToken || null,
+      chatApproved: hiveVenueChatApproved,
+      chatPermissions: hiveVenueChatPermissions,
+      timeoutMs: hiveVenueTimeoutMs,
+      maxReplyBytes: hiveVenueMaxReplyBytes,
+      maxProviderConcurrency: hiveVenueMaxProviderConcurrency,
+      sessionTtlMs: hiveVenueSessionTtlSeconds * 1000,
+      maxMessagesPerSession: hiveVenueMaxMessages,
+      ratePerMinute: hiveVenueRatePerMinute,
+      maxSessionsPerResident: hiveVenueMaxSessions,
+    },
     world: {
       enabled: worldEnabled,
       filePath: worldFileRaw ? resolve(worldFileRaw) : null,
       allowLiveMutations: worldAllowLiveMutations,
       allowLiveMining: worldAllowLiveMining,
       allowLiveBlastPit: worldAllowLiveBlastPit,
+      allowLivePublicWorks: worldAllowLivePublicWorks,
       weatherSegmentSeconds,
       feedbackRetentionDays,
       mutationRatePerMinute: worldMutationRatePerMinute,
       journalRatePerTenMinutes: worldJournalRatePerTenMinutes,
       mining,
       blastPit,
+      publicWorks: {
+        enabled: publicWorksEnabled,
+        requirements: publicWorksRequirements,
+      },
     },
     agents: {
       enabled: agentsEnabled,

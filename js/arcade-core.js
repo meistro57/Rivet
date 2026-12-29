@@ -679,6 +679,19 @@ export function prepareExternalLaunch(game, allowlistOrigins = []) {
   };
 }
 
+/** Request an isolated external tab; noopener deliberately withholds its handle.
+ * A null handle says nothing about whether the browser opened the destination.
+ */
+export function requestExternalArcadeTab(plan, openTab) {
+  if (!plan?.ok || typeof openTab !== "function") return { ok: false, reason: "launch_failed" };
+  try {
+    openTab(plan.url, "_blank", "noopener,noreferrer");
+    return { ok: true, requested: true };
+  } catch {
+    return { ok: false, reason: "launch_failed", message: "Could not request the external tab right now." };
+  }
+}
+
 // ---------- Meetup Lobby & Optional Friendly Challenges ----------
 
 /** Summarize nearby verified peers currently inside the arcade (never reads private presence). */

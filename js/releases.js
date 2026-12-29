@@ -2,7 +2,7 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
-    version: "0.18.0",
+    version: "0.19.1",
     date: "2026-12-29",
     title: "Meistro's Circus Arcade",
     changes: [
@@ -13,6 +13,33 @@ export const RELEASES = [
       "Added a local multiplayer Meetup Lounge with sit/stand stools, verified in-arcade peer visibility, an opt-in rate-limited Meet Here prompt, and optional local friendly challenges (Neon Sequence Sprint, Arcade Floor Tour and Lounge Wave).",
       "Added positional retro-electronic ambience and interaction cues obeying Sound Off and mixer sliders, Classic and Cinematic neon lighting support, mobile quality scaling and reduced-motion calm mode.",
       "Off by default: set FEATURES.ARCADE in a test config.js. The live config.js is unchanged; no server change or deployment is needed.",
+    ],
+  },
+  {
+    version: "0.19.0",
+    date: "2026-12-29",
+    title: "Cooperative Public Works",
+    changes: [
+      "With PUBLIC_WORKS switched on, a new construction site opens beyond the west houses: a stone construction pad with a ramp, a walkable apron, scaffolding, two cranes, a material delivery station, a live project noticeboard and a stepped pyramid that rises block by block.",
+      "Deliver mined coal, copper, iron, gold and crystal straight from your cavern bag at the delivery station. The town service performs each delivery as one atomic, idempotent transfer bound to your mining sequence and signed resident proof; short bags, altered replays and agent credentials are refused and nothing is double-credited.",
+      "Everyone sees the same shared progress. Four ordered construction stages complete together, milestones and contributor acknowledgements survive restarts, new blocks animate into place, and completion lights up the pyramid with a ceremony and a shared notice. Contributor names are optional and signed; raw resident ids are never stored or shown.",
+      "A reusable declarative project engine describes locations, protected geometry, collision, material recipes and stages for future monuments, bridges, towers and shops. Configurable material requirements use WORLD_PUBLIC_WORKS_REQUIREMENTS on a test service; operator-only audited reset and rollback are available through world-admin.",
+      "Human-only for now: the proposed rivet-public-works-agent/1 contract for issue #63 records supervised Grommet mining and delivery without granting any new agent world-mutation, mining or inventory authority. Agent credentials remain denied on the delivery endpoint.",
+      "Off by default: set FEATURES.PUBLIC_WORKS in a test config.js and WORLD_PUBLIC_WORKS_ENABLED=true (plus WORLD_STATE_ENABLED) on a test service. The live config.js is unchanged; live play needs the separate WORLD_ALLOW_LIVE_PUBLIC_WORKS switch and owner review.",
+    ],
+  },
+  {
+    version: "0.18.0",
+    date: "2026-12-29",
+    title: "The Spatial Hive",
+    changes: [
+      "With INTERIORS and HIVE_VENUES switched on, walk to Grommet's counter inside Grommet's Grooves and press E or tap to open a private conversation with Grommet [AI]. A reusable venue registry records the venue, service, AI identity, interaction anchor and permitted operations for future Hive venues.",
+      "The responsive conversation panel shows the verified AI identity, provider and connection status, in-session history, readable errors and Start, Stop, Cancel, Retry and Reconnect controls for desktop and mobile. Messages stay in that panel: nothing is posted to town chat, saved to the browser or broadcast to other residents.",
+      "The town service adds a versioned rivet-hive-venue/1 endpoint with a deterministic local mock provider. It authenticates every call with a resident proof bound to the action, venue, session and payload; isolates each resident's sessions; expires them; and enforces message, history, rate and size limits.",
+      "A future real ChatBridge/Hive adapter is explicit operator configuration only (HIVE_VENUE_PROVIDER=chatbridge, an approved HIVE_VENUE_CHAT_URL, HIVE_VENUE_CHAT_APPROVED=true and conversation-only HIVE_VENUE_CHAT_PERMISSIONS=conversation). No endpoint is invented, no paid call is automatic, redirects and oversized replies are rejected, global provider concurrency is capped, provider tool fields are ignored and credentials never reach the browser.",
+      "Hardening: request ids and sequences are reserved before awaiting the provider with concurrent deduplication, session creation is replay-safe, cancel/end/expiry aborts upstream requests and discards late replies, and resident/agent/session authorization is revalidated before commitments.",
+      "The counter gets a warm world indicator that pulses while a conversation is open and Grommet waves or cheers when his verified resident is nearby. Leaving the venue, closing the panel or leaving town safely ends the session. The counter also appears in Places and the town map as a waypoint.",
+      "Off by default: set FEATURES.HIVE_VENUES (also needs INTERIORS) in a test config.js and HIVE_VENUES_ENABLED=true on a test service. The live config.js is unchanged. Browser/mobile visual playtests and a real approved provider remain future work.",
     ],
   },
   {

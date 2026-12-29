@@ -30,6 +30,18 @@ import {
 } from "./pit.js";
 import { RateLimiter } from "./rate-limit.js";
 import {
+  PUBLIC_WORKS_DEFAULTS,
+  applyPublicWorksDelivery,
+  findPublicWorksReceipt,
+  forgetPublicWorksContributor,
+  publicPublicWorksState,
+  publicWorksSummary,
+  resetPublicWorks,
+  rollbackPublicWorks,
+  validatePublicWorksAction,
+} from "./public-works.js";
+import { PUBLIC_WORKS_PROJECT_IDS, publicWorksById } from "../../js/public-works-core.js";
+import {
   SCENARIO_CARTRIDGE,
   SCENARIO_ID,
   createScenarioState,
@@ -114,6 +126,11 @@ export class WorldService {
     this.feedbackRetentionDays = config?.world?.feedbackRetentionDays ?? 180;
     this.mineRules = { ...MINE_DEFAULTS, ...config?.world?.mining };
     this.pitRules = { ...PIT_DEFAULTS, ...config?.world?.blastPit };
+    this.publicWorksRules = {
+      ...PUBLIC_WORKS_DEFAULTS,
+      ...config?.world?.publicWorks,
+      mineRules: this.mineRules,
+    };
     this.mutationLimiter = new RateLimiter({
       max: config?.world?.mutationRatePerMinute ?? 60,
       windowMs: 60_000,
@@ -198,6 +215,7 @@ export class WorldService {
       scenario: scenarioPublicView(state.scenario, residentId, weather.type),
       mine: this.#mineView(state.mine, residentId, now),
       pit: this.#pitView(state.pit, residentId, now),
+      publicWorks: this.#publicWorksView(state.publicWorks, state.mine, residentId, now),
       myProfile: ownProfile(state.profiles[residentId]),
       myJournal: state.journal
         .filter((entry) => entry.residentId === residentId)
@@ -274,6 +292,7 @@ export class WorldService {
         draft.journal = draft.journal.filter((entry) => entry.residentId !== residentId);
         const minerDeleted = forgetMiner(draft.mine, residentId, { now: this.clock() });
         forgetThrower(draft.pit, residentId);
+        forgetPublicWorksContributor(draft.publicWorks, residentId);
         return { ok: true, deleted: true, journalDeleted: before - draft.journal.length, minerDeleted };
       },
     );
@@ -698,6 +717,93 @@ export class WorldService {
     return this.#adminPit("rollback", rollbackPit);
   }
 
+  // ---------- Cooperative Public Works (issue #59) ----------
+
+  /** Why Public Works is shut, or null if it is open. */
+  #publicWorksClosed() {
+    if (!this.publicWorksRules.enabled) return "public_works_disabled";
+    if (this.config?.deploymentProfile === "live" && this.config?.world?.allowLivePublicWorks !== true) {
+      return "live_public_works_disabled";
+    }
+    return null;
+  }
+
+  #publicWorksView(works, mine, residentId, now) {
+    const reason = this.#publicWorksClosed();
+    return publicPublicWorksState(works, mine, residentId, now, this.publicWorksRules, {
+      unavailableReason: reason,
+    });
+  }
+
+  publicWorksAct(residentId, payload = {}, residentName = "") {
+    const store = this.#requireStore();
+    const closed = this.#publicWorksClosed();
+    if (closed) throw new AuthError(closed, closed === "public_works_disabled" ? 503 : 403);
+    this.#limit(this.mutationLimiter, residentId, "public-works");
+    const action = validatePublicWorksAction(payload, this.publicWorksRules);
+    const fingerprint = worldDigest(payload);
+    const now = this.clock();
+    const before = store.snapshot();
+    const earlier = findPublicWorksReceipt(before.publicWorks, residentId, action.key, fingerprint);
+    if (earlier) {
+      return {
+        ok: true,
+        duplicate: true,
+        outcome: earlier,
+        mine: this.#mineView(before.mine, residentId, now),
+        publicWorks: this.#publicWorksView(before.publicWorks, before.mine, residentId, now),
+      };
+    }
+    const result = store.update((draft) => {
+      const outcome = applyPublicWorksDelivery(
+        draft.publicWorks,
+        draft.mine,
+        residentId,
+        action,
+        fingerprint,
+        now,
+        this.publicWorksRules,
+        { residentName, notices: draft.notices },
+      );
+      return {
+        ok: true,
+        duplicate: false,
+        outcome,
+        mine: this.#mineView(draft.mine, residentId, now),
+        publicWorks: this.#publicWorksView(draft.publicWorks, draft.mine, residentId, now),
+      };
+    });
+    if (result.outcome.completedNow) this.logger?.info?.("world_public_works_completed");
+    return result;
+  }
+
+  #adminPublicWorks(name, change) {
+    const store = this.#requireStore();
+    this.#requireTestMutation();
+    const projectId = PUBLIC_WORKS_PROJECT_IDS[0];
+    const manifest = publicWorksById(projectId);
+    const now = this.clock();
+    const project = store.update(
+      (draft) => change(draft.publicWorks, manifest, this.publicWorksRules.requirements, now),
+      { audit: { action: `public_works_${name}`, actorRef: "operator", projectId } },
+    );
+    this.logger?.info?.(`world_public_works_${name}`);
+    const state = store.snapshot();
+    return {
+      ok: true,
+      project,
+      publicWorks: publicWorksSummary(state.publicWorks, now, this.publicWorksRules),
+    };
+  }
+
+  adminPublicWorksReset() {
+    return this.#adminPublicWorks("reset", resetPublicWorks);
+  }
+
+  adminPublicWorksRollback() {
+    return this.#adminPublicWorks("rollback", rollbackPublicWorks);
+  }
+
   prune(now = this.clock()) {
     const store = this.#requireStore();
     return store.pruneJournal(this.feedbackRetentionDays * DAY_MS, now);
@@ -729,6 +835,10 @@ export class WorldService {
       },
       mine: { closed: this.#mineClosed(), ...mineSummary(state.mine, this.clock()) },
       pit: { closed: this.#pitClosed(), ...pitSummary(state.pit, this.clock()) },
+      publicWorks: {
+        closed: this.#publicWorksClosed(),
+        ...publicWorksSummary(state.publicWorks, this.clock(), this.publicWorksRules),
+      },
     };
   }
 

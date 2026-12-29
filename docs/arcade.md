@@ -1,4 +1,4 @@
-# Meistro's Circus Arcade (v0.18.0 proposed, issue #62)
+# Meistro's Circus Arcade (v0.19.1 proposed, issue #62)
 
 Meistro's Circus Arcade is an original walkable retro-futuristic arcade
 pavilion on the south-east side of the East Bridge boulevard, directly opposite
@@ -125,7 +125,7 @@ Arcade** from **Places** or the **Town Map** (`#poi=circus-arcade`).
 
 ```bash
 cd server && node --test test/v180-circus-arcade.test.js   # arcade suite
-cd server && npm test                                      # full suite (393 tests)
+cd server && npm test                                      # full combined suite
 node scripts/validate-assets.mjs                           # GLB/manifest SHA-256 check
 ```
 
@@ -133,3 +133,5 @@ Recorded browser verification (desktop 1280×800 Classic & Cinematic, mobile
 390×844 touch, Places/Town Map waypoint, external tab launch + focus/reload
 session recovery, and SwiftShader draw-call/triangle metrics) is stored in
 [`docs/evidence/v0.18.0/`](evidence/v0.18.0/summary.md).
+
+**Launcher note:** the browser intentionally withholds the new tab handle when opening with noopener/noreferrer. Rivet reports a launch request, not proof the external page opened. If no tab appears, check popup settings.

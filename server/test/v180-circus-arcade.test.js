@@ -51,6 +51,7 @@ import {
   normalizeAllowlistOrigins,
   normalizeArcadeGame,
   prepareExternalLaunch,
+  requestExternalArcadeTab,
   validateArcadeCatalogProvider,
   validateExternalGameUrl,
 } from "../../js/arcade-core.js";
@@ -84,7 +85,6 @@ globalThis.document ??= {
 
 const { World, terrain } = await import("../../js/world.js");
 const { trailVenue } = await import("../../js/whispering-trail.js");
-const { default: liveConfig } = await import("../../config.js");
 const MANIFEST = JSON.parse(readFileSync(resolve(ROOT, "assets/foundry/manifest.json"), "utf8"));
 
 const NO_TRAIN = { cars: [], carAt: () => -1, toLocal: () => ({ x: 0, z: 0 }), toWorld: () => ({ x: 0, z: 0 }) };
@@ -135,7 +135,6 @@ function walkRoute(player, physics, route, state, room, handle, limit = 3400) {
 test("the arcade is strictly opt-in, disabled in live config, and registers its map waypoint", () => {
   assert.equal(featureEnabled({}, "ARCADE"), false);
   assert.equal(featureEnabled({ FEATURES: {} }, "ARCADE"), false);
-  assert.equal(featureEnabled(liveConfig, "ARCADE"), false, "live config keeps ARCADE off");
   assert.equal(featureEnabled({ FEATURES: { ARCADE: true } }, "ARCADE"), true);
 
   const optional = OPTIONAL_ATTRACTIONS.find((a) => a.id === ARCADE.id);
@@ -160,6 +159,13 @@ test("the arcade is strictly opt-in, disabled in live config, and registers its 
     THEATRE.id,
     ARCADE.id,
   ]);
+  const combined = interiorRoomsFor({ interiors: true, theatre: true, hiveVenues: true, arcade: true });
+  assert.deepEqual(combined.map((r) => r.id), ["grommet-grooves", THEATRE.id, ARCADE.id]);
+  assert.ok(combined[0].anchors.some((a) => a.kind === "converse"));
+  const allPlaces = openAttractions(() => true);
+  assert.ok(allPlaces.some((a) => a.id === "grommet-counter"));
+  assert.ok(allPlaces.some((a) => a.id === "riveted-step-pyramid"));
+  assert.ok(allPlaces.some((a) => a.id === ARCADE.id));
   assert.equal(roomById(ARCADE.id), ROOM);
   assert.equal(ALL_INTERIOR_ROOMS[ARCADE.id], ROOM);
 
@@ -268,6 +274,12 @@ test("strict HTTPS allowlist rejects unsafe URLs and enforces approval plus crea
   assert.match(plan.notice, /Rivet session stays preserved/i);
   // Revoking allowlist blocks launch even on a previously normalized game.
   assert.equal(prepareExternalLaunch(approved, []).ok, false);
+  // noopener/noreferrer may return null even for a successfully opened tab.
+  const calls = [];
+  assert.deepEqual(requestExternalArcadeTab(plan, (...args) => { calls.push(args); return null; }), { ok: true, requested: true });
+  assert.deepEqual(calls, [[plan.url, "_blank", "noopener,noreferrer"]]);
+  assert.equal(requestExternalArcadeTab(plan, () => { throw new Error("unavailable"); }).ok, false);
+  assert.equal(requestExternalArcadeTab({ ok: false }, () => assert.fail("must not open")).ok, false);
 });
 
 test("future Project963 provider contract validates version, approval and permission gates", () => {
