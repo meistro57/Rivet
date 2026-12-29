@@ -2,6 +2,20 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.10.0",
+    date: "2026-12-29",
+    title: "Cinematic Rivet",
+    changes: [
+      "There's a second way to draw the town. Under You, Renderer switches between Classic and Cinematic without moving you, signing you out or interrupting anyone.",
+      "Cinematic adds glowing windows and streetlights, sun shafts, haze, moving clouds, brick and paving, and reflections on wet streets and the creek.",
+      "Snow, rain, leaves and dust are real particles in the air, moved by the graphics chip and lit by the lamps they fall past.",
+      "Works on phones as well as desktops. It steps itself down if it can't keep up, and goes back to Classic with a note if it has to.",
+      "Reduced flashes still means reduced flashes, and your choice stays on your device.",
+      "New Graphics Lab at /lab/: the same scene drawn both ways, side by side, with a benchmark and the Resonance Storm. No sign-in, and it never touches the live town.",
+      "Classic is still the default. The switch only appears when a town sets FEATURES.CINEMATIC in config.js.",
+    ],
+  },
+  {
     version: "0.9.1",
     date: "2026-12-28",
     title: "Through the shop window",
