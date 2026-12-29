@@ -127,13 +127,13 @@ async function agentLogin() {
 }
 const testConfig = `export default ${JSON.stringify({
   ENVIRONMENT: "test", TOWN_NAME: "Rivet E2E", FOUNDER: "", APP_ID: "rivet-e2e", MAX_GENERATIONS: 6, INVITE_DAYS: 14, MAX_PLAYERS: 16, TURN_SERVERS: [],
-  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true, CINEMATIC: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
+  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true, CINEMATIC: true, VORTEX_LAB: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
   DISCORD_AUTH: { ENABLED: true, AUTH_BASE_URL: ctx.authServer.url, ISSUER: ctx.config.issuer, AUDIENCE: ctx.config.audience, ISSUER_KEY_ID: ctx.config.signingKeyId, ISSUER_PUBLIC_KEY: issuerKey, RETURN_URL: `${ORIGIN}/` },
 })};`;
 const hook = `
 window.E2E = { get avatar() { return avatar; }, player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
   get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace, nearbyPrompt, calmEffects,
-  get mineView() { return mineView; }, setRenderer, applyQuality, scene, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
+  get mineView() { return mineView; }, setRenderer, applyQuality, scene, vortex, vortexView, openDesk, closeDesk, get deskOpen() { return deskOpen; }, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
 const errors = [];
 async function open(name, saved, { phone = false, clock = false, world = true } = {}) {
@@ -267,6 +267,59 @@ try {
   check("A failure while drawing, resizing or changing detail lands on an untouched Classic", Object.values(broke).every(Boolean), JSON.stringify(broke));
   check("The choice is saved on this browser", (await b.page.evaluate(() => JSON.parse(localStorage.getItem("rivet:/")).renderer)) === "cinematic");
   await a.page.evaluate(() => { E2E.setRenderer("classic"); document.getElementById("toasts").replaceChildren(); });
+
+  // ---------- Ohm's Vortex Lab ----------
+  const labStand = [-78.6 + 8 * Math.SQRT1_2, -78.6 + 8 * Math.SQRT1_2];
+  const controls = (p) => p.page.evaluate(() => ({ ...E2E.vortex.controls, mine: E2E.vortex.mine, free: E2E.vortex.free }));
+  await at(a, 0, 0.2, 21);
+  await at(b, labStand[0] - 0.8, 1, labStand[1] + 0.8, Math.PI * 1.25);
+  await sleep(700);
+  await a.page.evaluate(() => {
+    const c = { on: true, dir: 1, swirl: 10, lift: 10, wobble: 10, dust: 10, mist: 10, fuel: 10, lit: true, tint: 0 };
+    E2E.net.broadcast(E2E.net.lab, { k: "set", rev: 1, held: E2E.net.self, left: 9000, controls: c });
+  });
+  await sleep(600);
+  check("Working the lab's levers from the town square does nothing", (await controls(b)).on === false);
+  await at(a, labStand[0] + 0.8, 1, labStand[1] - 0.8, Math.PI * 1.25);
+  await sleep(1200);
+  check("The console offers itself when you walk up", /work the controls/.test(await a.page.evaluate(() => E2E.nearbyPrompt())));
+  await a.page.keyboard.press("e");
+  await a.page.waitForSelector("#vortex:not([hidden])");
+  check("Ignite stays shut until the vortex is running and there's fuel", (await a.page.isDisabled("#vortex .fire")) && (await a.page.isEnabled("#vortex .run")));
+  await a.page.click("#vortex .run");
+  await a.page.focus("#vortex-swirl");
+  await a.page.keyboard.press("End");
+  await a.page.focus("#vortex-fuel");
+  for (let i = 0; i < 8; i++) await a.page.keyboard.press("ArrowRight");
+  await a.page.click("#vortex .fire");
+  check("Levers worked by keyboard on one screen reach the other", await until(async () => { const c = await controls(b); return c.on && c.lit && c.swirl === 10 && c.fuel === 8; }, 8000), JSON.stringify(await controls(b)));
+  await b.page.click("#prompt");
+  await b.page.waitForSelector("#vortex:not([hidden])");
+  check("The second person sees who has the controls, and can't move the levers", await until(async () => /has the controls/.test(await b.page.innerText("#vortex .vortex-status")) && (await b.page.isDisabled("#vortex-swirl")) && (await b.page.isEnabled("#vortex .stop")), 5000), await b.page.innerText("#vortex .vortex-status"));
+  await sleep(2500);
+  const inReach = (p) => p.page.evaluate(() => {
+    const r = document.querySelector("#vortex .stop").getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(".stop") !== null;
+  });
+  check("Emergency stop is in view on desktop and phone without scrolling", (await inReach(a)) && (await inReach(b)));
+  await shot(b, "vortex-phone");
+  await shot(a, "vortex-desktop");
+  await b.page.tap("#vortex .stop");
+  check("Their emergency stop shuts it down for both", await until(async () => !(await controls(a)).on && !(await controls(b)).on, 5000));
+  await a.page.keyboard.press("Escape");
+  await b.page.getByRole("button", { name: "Step away" }).tap();
+  check("Stepping away gives back the usual view and controls", await until(() => a.page.evaluate(() => !E2E.deskOpen && document.getElementById("vortex").hidden && !document.getElementById("hud").classList.contains("at-desk")), 3000));
+  await sleep(3200);
+  await b.page.evaluate(() => { E2E.openDesk(); });
+  await until(async () => (await controls(b)).mine, 6000);
+  await b.page.tap("#vortex .run");
+  await until(async () => (await controls(a)).on, 5000);
+  const running = (await controls(a)).on;
+  await b.page.evaluate(() => { const id = [...E2E.net.players.keys()][0]; E2E.net.block(id, 3000); E2E.net.drop(id, true, "expired"); });
+  await a.page.evaluate(() => { const id = [...E2E.net.players.keys()][0]; if (id) E2E.net.drop(id, true, "expired"); });
+  check("If the person at the levers drops out of town, the lab shuts itself down", running && (await until(async () => !(await controls(a)).on, 6000)));
+  await b.page.evaluate(() => E2E.closeDesk());
+  check("And they find each other again", await until(async () => (await a.page.evaluate(() => E2E.others.size)) === 1 && (await b.page.evaluate(() => E2E.others.size)) === 1, 60_000));
 
   // ---------- Cavern and scenario director ----------
   check("The hatch stays hidden until the scenario director triggers it", !(await a.page.evaluate(() => E2E.hatchAvailable())));

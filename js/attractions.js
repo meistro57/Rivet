@@ -3,8 +3,9 @@
 // by map pins, proximity prompts, kiosk routing and Discord deep links.
 
 import { CONSTRUCTION_PLOT } from "./plot.js";
+import { LAB, STAND } from "./vortex-core.js";
 
-export const ATTRACTIONS = Object.freeze([
+const TOWN_ATTRACTIONS = Object.freeze([
   Object.freeze({
     id: "grommet-grooves",
     name: "Grommet's Grooves",
@@ -63,7 +64,31 @@ export const ATTRACTIONS = Object.freeze([
   }),
 ]);
 
-export const ATTRACTION_IDS = Object.freeze(ATTRACTIONS.map((a) => a.id));
+/** Places that only exist when their feature is switched on. */
+export const OPTIONAL_ATTRACTIONS = Object.freeze([
+  Object.freeze({
+    id: "vortex-lab",
+    feature: "VORTEX_LAB",
+    name: "Ohm's Vortex Lab",
+    purpose: "Work the levers and build a tornado in a glass chamber.",
+    prompt: "work the controls at Ohm's Vortex Lab",
+    kind: "lab",
+    color: "#5d5aa8",
+    entrance: Object.freeze({ x: STAND.x, y: LAB.floor, z: STAND.z }),
+    arrivalRadius: 3,
+  }),
+]);
+
+/** Everywhere that's open in this town. Live: read it when you need it. */
+export let ATTRACTIONS = TOWN_ATTRACTIONS;
+/** Opens the optional places `isOn(feature)` allows. Call before building the world or the map. */
+export function openAttractions(isOn) {
+  const extra = OPTIONAL_ATTRACTIONS.filter((a) => isOn(a.feature));
+  ATTRACTIONS = extra.length ? Object.freeze([...TOWN_ATTRACTIONS, ...extra]) : TOWN_ATTRACTIONS;
+  return extra;
+}
+
+export const ATTRACTION_IDS = Object.freeze(TOWN_ATTRACTIONS.map((a) => a.id));
 
 export function getAttraction(id) {
   return ATTRACTIONS.find((a) => a.id === id) ?? null;

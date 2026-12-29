@@ -2,6 +2,20 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.12.0",
+    date: "2026-12-29",
+    title: "Ohm's Vortex Lab",
+    changes: [
+      "There's a glass chamber beyond the north-west corner with a tornado in it. Walk up, take the levers and wind it up.",
+      "Set the swirl, lift, turbulence, particles and mist, pick a colour, turn it round, or raise the pretend propane and set it alight.",
+      "One person has the levers at a time and everyone watches the same vortex. Anyone at the console can press Emergency stop.",
+      "Step away and it runs on for a minute and a half, then winds itself down. If you drop out of town, it stops at once.",
+      "It looks the part in Classic and Cinematic, on phones too. Reduced flashes slows everything down and stops the flicker.",
+      "It's a toy: the numbers are pretend, nothing in it models real fire, and it can't push, burn or damage anything.",
+      "Off by default. It needs FEATURES.VORTEX_LAB in config.js, and no server change.",
+    ],
+  },
+  {
     version: "0.11.0",
     date: "2026-12-29",
     title: "Grommet finds his feet",

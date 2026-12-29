@@ -50,8 +50,10 @@ const SIGNS = [
 ];
 
 export class World {
-  constructor(scene, { touch, month = new Date().getMonth() }) {
+  /** `venues` are optional places outside town: [{ clear: { x, z, half }, build(kit) }]. */
+  constructor(scene, { touch, month = new Date().getMonth(), venues = [] }) {
     this.scene = scene;
+    this.venues = venues;
     this.surfaceLayer = null;
     this.physics = new Physics(terrain);
     this.month = month;
@@ -89,6 +91,7 @@ export class World {
     this.#bridge();
     this.#trees();
     this.#lampPosts();
+    for (const venue of venues) venue.build(this.#kit());
     this.#finish();
     this.#sky(touch);
     this.#rivets();
@@ -112,6 +115,23 @@ export class World {
     const key = `${mat}|${cx}|${cz}`;
     if (!this.parts.has(key)) this.parts.set(key, { mat, list: [] });
     this.parts.get(key).list.push(g);
+  }
+
+  /** What a venue may build with. Everything lands in the same few meshes as the rest of town. */
+  #kit() {
+    return {
+      winter: this.winter,
+      ground: terrain,
+      add: (geometry, color, mat) => this.#add(geometry, color, mat),
+      box: (...args) => this.#box(...args),
+      bar: (...args) => this.#bar(...args),
+      disc: (...args) => this.#disc(...args),
+      stair: (...args) => this.#stair(...args),
+      solid: (...args) => this.physics.box(...args),
+      ramp: (...args) => this.physics.ramp(...args),
+      sign: (sign) => this.signs.push(sign),
+      lamp: (x, y, z) => this.lamps.push([x, y, z]),
+    };
   }
 
   /** A box centred on x, z with its base at y. */
@@ -397,7 +417,7 @@ export class World {
 
   #attractions() {
     for (const attraction of ATTRACTIONS) {
-      if (attraction.kind === "plot") continue;
+      if (attraction.kind === "plot" || attraction.feature) continue; // they build their own
       const front = attraction.front;
       if (attraction.id !== RECORD_SHOP.id) {
         const out = front.z - Math.sign(front.z || 1) * 0.2;
@@ -780,19 +800,24 @@ export class World {
     }
     const leaves = this.winter ? [0xdfe8ea, 0xc9d6d8, 0x9fb3ae] : this.month > 7 && this.month < 11 ? [0xc8702c, 0xd99a35, 0x9f4a2c] : [0x5f8a45, 0x71994c, 0x4d7a41];
     const pines = this.winter ? [0x5f8576, 0x7f9f94] : [0x2f5f45, 0x3a6d4c];
+    // Trees in the way of a venue still take their turn with the random numbers,
+    // so every other tree in town stays exactly where it was.
+    const cleared = (x, z) => this.venues.some(({ clear }) => Math.abs(x - clear.x) < clear.half && Math.abs(z - clear.z) < clear.half);
     for (const [x, y, z, s, pine] of spots) {
+      const gone = cleared(x, z);
+      const add = (...args) => gone || this.#add(...args);
       const pick = (list) => list[Math.floor(this.rand() * list.length)];
       if (pine) {
-        this.#add(new T.CylinderGeometry(0.16 * s, 0.22 * s, 1.2 * s, 6).translate(x, y + 0.6 * s, z), 0x6b4a30, "facet");
+        add(new T.CylinderGeometry(0.16 * s, 0.22 * s, 1.2 * s, 6).translate(x, y + 0.6 * s, z), 0x6b4a30, "facet");
         for (let i = 0; i < 3; i++)
-          this.#add(new T.ConeGeometry((1.7 - i * 0.42) * s, 2.1 * s, 7).rotateY(i + x).translate(x, y + (1.9 + i * 1.25) * s, z), pick(pines), "facet");
+          add(new T.ConeGeometry((1.7 - i * 0.42) * s, 2.1 * s, 7).rotateY(i + x).translate(x, y + (1.9 + i * 1.25) * s, z), pick(pines), "facet");
       } else {
-        this.#add(new T.CylinderGeometry(0.15 * s, 0.24 * s, 2.4 * s, 6).translate(x, y + 1.2 * s, z), 0x6b4a30, "facet");
+        add(new T.CylinderGeometry(0.15 * s, 0.24 * s, 2.4 * s, 6).translate(x, y + 1.2 * s, z), 0x6b4a30, "facet");
         const c = pick(leaves);
-        this.#add(new T.IcosahedronGeometry(1.5 * s, 1).scale(1, 0.85, 1).translate(x, y + 3.2 * s, z), c, "facet");
-        this.#add(new T.IcosahedronGeometry(1 * s, 1).translate(x + 0.8 * s, y + 2.7 * s, z + 0.5 * s), c, "facet");
+        add(new T.IcosahedronGeometry(1.5 * s, 1).scale(1, 0.85, 1).translate(x, y + 3.2 * s, z), c, "facet");
+        add(new T.IcosahedronGeometry(1 * s, 1).translate(x + 0.8 * s, y + 2.7 * s, z + 0.5 * s), c, "facet");
       }
-      this.physics.box(x - 0.25, x + 0.25, y, y + 2.6 * s, z - 0.25, z + 0.25);
+      if (!gone) this.physics.box(x - 0.25, x + 0.25, y, y + 2.6 * s, z - 0.25, z + 0.25);
     }
   }
 

@@ -151,6 +151,9 @@ export class Net {
     this.race = gated("race", (id, d) => {
       this.on.race?.(id, d);
     });
+    this.lab = gated("lab", (id, d) => {
+      this.on.lab?.(id, d);
+    });
     this.voice = gated("voice", (id, d) => {
       this.on.voice?.(id, d);
     });

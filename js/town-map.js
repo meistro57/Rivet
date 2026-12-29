@@ -5,7 +5,18 @@
 
 import { ATTRACTIONS } from "./attractions.js";
 
-export const TOWN_MAP_BOUNDS = Object.freeze({ minX: -72, maxX: 102, minZ: -72, maxZ: 72 });
+export let TOWN_MAP_BOUNDS = Object.freeze({ minX: -72, maxX: 102, minZ: -72, maxZ: 72 });
+/** Widens the map to take in places outside the usual edge. */
+export function includeOnMap(places, margin = 14) {
+  const b = { ...TOWN_MAP_BOUNDS };
+  for (const { x, z } of places) {
+    b.minX = Math.min(b.minX, x - margin);
+    b.maxX = Math.max(b.maxX, x + margin);
+    b.minZ = Math.min(b.minZ, z - margin);
+    b.maxZ = Math.max(b.maxZ, z + margin);
+  }
+  TOWN_MAP_BOUNDS = Object.freeze(b);
+}
 export const EXPANDED_MIN_ZOOM = 1;
 export const EXPANDED_MAX_ZOOM = 3.5;
 export const RECENTER_ZOOM = 1.75;
