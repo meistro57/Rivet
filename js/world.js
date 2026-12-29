@@ -12,7 +12,7 @@ import { track, turn, trackDistance, LOOP, DECK, RAIL } from "./train.js";
 import { ATTRACTIONS } from "./attractions.js";
 import { CAVERN_HATCH, CONSTRUCTION_PLOT, cellCenter } from "./plot.js";
 import { RECORD_SHOP, buildRecordShop, shopGlassMaterial, shopInteriorMaterial, spinningRecord } from "./record-shop.js";
-import { GROMMET_GROOVES_INTERIOR, installRoomPhysics } from "./interior-core.js";
+import { GROMMET_GROOVES_INTERIOR, THEATRE_INTERIOR, installRoomPhysics } from "./interior-core.js";
 
 export const EDGE = 128; // how far you can walk from the middle
 export const CHUNK_SIZE = 64; // static mesh chunk size for frustum culling
@@ -65,10 +65,11 @@ export class World {
    * One that digs also has `dig: { x0, x1, z0, z1, height(x, z) }` on whole ground
    * squares. The town leaves that square out of its own mesh and asks height() there.
    */
-  constructor(scene, { touch, month = new Date().getMonth(), venues = [], interiors = false }) {
+  constructor(scene, { touch, month = new Date().getMonth(), venues = [], interiors = false, theatre = false }) {
     this.scene = scene;
     this.venues = venues;
     this.interiorsEnabled = interiors === true;
+    this.theatreEnabled = theatre === true;
     this.interiorPhysics = new Map();
     this.surfaceLayer = null;
     this.digs = venues.map((v) => v.dig).filter(Boolean);
@@ -110,6 +111,9 @@ export class World {
     this.#trees();
     this.#lampPosts();
     for (const venue of venues) venue.build(this.#kit());
+    if (this.interiorsEnabled && this.theatreEnabled) {
+      this.interiorPhysics.set(THEATRE_INTERIOR.id, installRoomPhysics(this.physics, THEATRE_INTERIOR));
+    }
     this.#finish();
     this.#sky(touch);
     this.#rivets();

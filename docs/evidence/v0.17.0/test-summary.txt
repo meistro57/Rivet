@@ -1,0 +1,29 @@
+Rivet v0.17.0 - The Mechanical Theatre (issue #68) evidence
+Date: 2026-12-29
+Command: node --test server/test/*.test.js
+
+✔ an authorized AI resident walks in, uses a scoped listening interaction and walks out (89.553906ms)
+✔ interiors coexist with the forest trail and Asset Foundry venues without moving their layouts (135.58549ms)
+✔ the theatre is opt-in, needs INTERIORS, and does not change the rest of town (534.783589ms)
+✔ the auditorium defines five Choir performers, eight seats, cues and mobile-scaled budgets (0.218722ms)
+✔ the theatre Foundry seat asset is original, in the manifest and has a procedural fallback (0.424451ms)
+✔ the versioned theatre adapter contract validates mock identity and normalizes events (1.095263ms)
+✔ the show controller synchronizes dialogue, expressions, lighting, captions and director controls (0.959936ms)
+✔ a human walks through the real theatre door, visits every seat and the director desk, and walks out (133.630616ms)
+✔ the theatre reuses lazy Foundry seats and lanterns with distance culling and warm lights (139.908029ms)
+✔ the stage view builds five performers, moving gears, curtains, cues, culling and quality tiers (107.252901ms)
+✔ theatre ambience is positional, respects Sound Off and reuses its WebAudio voices (1.61992ms)
+✔ the theatre coexists with Grommet's Grooves, the trail and Asset Foundry without overlap (144.518167ms)
+ℹ tests 384
+ℹ suites 0
+ℹ pass 384
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2639.604704
+
+Command: node scripts/validate-assets.mjs
+Asset Foundry OK: 8 assets, 3 LODs each, 591.0 KB, 5470 triangles
+
+Live config.js unchanged: git diff -- config.js is empty

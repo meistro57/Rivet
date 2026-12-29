@@ -36,11 +36,6 @@ function doorLeaf(room) {
   const hinge = localToWorld(room, { x: room.door.hingeX, z: 0 });
   pivot.position.set(hinge.x, room.origin.y + 0.02, hinge.z);
   pivot.rotation.y = room.origin.yaw;
-  const wood = new T.MeshStandardMaterial({ color: DOOR_WOOD, roughness: 0.74, metalness: 0.02 });
-  const dark = new T.MeshStandardMaterial({ color: DOOR_DARK, roughness: 0.8 });
-  const brass = new T.MeshStandardMaterial({ color: BRASS, roughness: 0.36, metalness: 0.55 });
-  const glass = new T.MeshStandardMaterial({ color: GLASS, transparent: true, opacity: 0.32, roughness: 0.16, metalness: 0, depthWrite: false });
-  const card = new T.MeshStandardMaterial({ color: 0xb8392c, roughness: 0.7 });
   const add = (geometry, material, x, y, z, shadows = true) => {
     const mesh = new T.Mesh(geometry, material);
     mesh.position.set(x, y, z);
@@ -51,6 +46,35 @@ function doorLeaf(room) {
   };
   const w = room.door.width;
   const h = room.door.height;
+  if (room.door.style === "theatre") {
+    const wood = new T.MeshStandardMaterial({ color: 0x4a2d23, roughness: 0.72, metalness: 0.04 });
+    const dark = new T.MeshStandardMaterial({ color: 0x2a1b18, roughness: 0.8 });
+    const brass = new T.MeshStandardMaterial({ color: 0xc08a35, roughness: 0.32, metalness: 0.62 });
+    const velvet = new T.MeshStandardMaterial({ color: 0x7f2a2c, roughness: 0.9 });
+    const glass = new T.MeshStandardMaterial({ color: 0xffc978, emissive: 0xb56a22, emissiveIntensity: 0.55, roughness: 0.24, transparent: true, opacity: 0.72, depthWrite: false });
+    add(new T.BoxGeometry(w, 0.82, 0.1), wood, w / 2, 0.41, 0);
+    add(new T.BoxGeometry(0.16, h, 0.1), wood, 0.08, h / 2, 0);
+    add(new T.BoxGeometry(0.16, h, 0.1), wood, w - 0.08, h / 2, 0);
+    add(new T.BoxGeometry(w - 0.32, 0.16, 0.1), wood, w / 2, h - 0.08, 0);
+    add(new T.BoxGeometry(0.08, h - 0.98, 0.08), dark, w / 2, 0.82 + (h - 0.98) / 2, 0.045);
+    for (const cx of [w * 0.27, w * 0.73]) {
+      add(new T.BoxGeometry(w * 0.36, 1.45, 0.035), velvet, cx, 1.68, 0.06);
+      add(new T.BoxGeometry(w * 0.4, 0.08, 0.06), brass, cx, 2.44, 0.08, false);
+      add(new T.BoxGeometry(w * 0.4, 0.08, 0.06), brass, cx, 0.92, 0.08, false);
+      add(new T.BoxGeometry(w * 0.38, 0.12, 0.03), dark, cx, 0.42, 0.065);
+    }
+    add(new T.CircleGeometry(0.42, 20), glass, w / 2, h - 0.98, 0.075, false);
+    add(new T.TorusGeometry(0.44, 0.05, 6, 22), brass, w / 2, h - 0.98, 0.085, false);
+    add(new T.TorusGeometry(0.18, 0.035, 5, 14), brass, w / 2, h - 0.98, 0.1, false);
+    for (const y of [1.35, 2.05]) add(new T.CylinderGeometry(0.05, 0.05, 0.36, 6).rotateX(Math.PI / 2), brass, w - 0.28, y, 0.1, false);
+    add(new T.BoxGeometry(0.12, 0.42, 0.06), brass, w - 0.28, 1.7, 0.12, false);
+    return { pivot, materials: [wood, dark, brass, velvet, glass] };
+  }
+  const wood = new T.MeshStandardMaterial({ color: DOOR_WOOD, roughness: 0.74, metalness: 0.02 });
+  const dark = new T.MeshStandardMaterial({ color: DOOR_DARK, roughness: 0.8 });
+  const brass = new T.MeshStandardMaterial({ color: BRASS, roughness: 0.36, metalness: 0.55 });
+  const glass = new T.MeshStandardMaterial({ color: GLASS, transparent: true, opacity: 0.32, roughness: 0.16, metalness: 0, depthWrite: false });
+  const card = new T.MeshStandardMaterial({ color: 0xb8392c, roughness: 0.7 });
   add(new T.BoxGeometry(w, 0.76, 0.08), wood, w / 2, 0.4, 0);
   add(new T.BoxGeometry(0.13, h, 0.08), wood, 0.065, h / 2, 0);
   add(new T.BoxGeometry(0.13, h, 0.08), wood, w - 0.065, h / 2, 0);
@@ -134,7 +158,7 @@ class RoomView {
           if (template.fallback) this.fallback = true;
           const matrices = list.map((p) => {
             const m = new T.Matrix4().compose(
-              new T.Vector3(p.x, roomContainsFloorY(this.room), p.z),
+              new T.Vector3(p.x, p.y ?? roomContainsFloorY(this.room), p.z),
               new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), p.yaw ?? 0),
               new T.Vector3(p.scale ?? 1, p.scale ?? 1, p.scale ?? 1),
             );

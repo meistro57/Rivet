@@ -6,6 +6,7 @@
 
 import { RECORD_SHOP } from "./record-shop.js";
 import { INTERIOR_ACOUSTICS, interiorAcousticLevel } from "./spatial-audio.js";
+import { THEATRE_INTERIOR } from "./theatre-core.js";
 
 const DOOR_X0 = 0.36;
 const DOOR_X1 = 1.54;
@@ -134,6 +135,22 @@ export const INTERIOR_ROOMS = Object.freeze({
 
 export const INTERIOR_ROOM_LIST = Object.freeze(Object.values(INTERIOR_ROOMS));
 
+/** Feature-gated room selection for the runtime. The Theatre also needs INTERIORS. */
+export function interiorRoomsFor({ interiors = false, theatre = false } = {}) {
+  const rooms = [];
+  if (interiors === true) rooms.push(GROMMET_GROOVES_INTERIOR);
+  if (interiors === true && theatre === true) rooms.push(THEATRE_INTERIOR);
+  return Object.freeze(rooms);
+}
+
+/** Known room definitions, including opt-in ones not installed by default. */
+export const ALL_INTERIOR_ROOMS = Object.freeze({
+  ...INTERIOR_ROOMS,
+  [THEATRE_INTERIOR.id]: THEATRE_INTERIOR,
+});
+
+export { THEATRE_INTERIOR };
+
 export function localToWorld(room, local) {
   const { x: ox, y: oy, z: oz, yaw } = room.origin;
   const c = Math.cos(yaw);
@@ -184,7 +201,7 @@ export function roomsList(rooms = INTERIOR_ROOMS) {
 }
 
 export function roomById(roomOrId) {
-  return typeof roomOrId === "string" ? INTERIOR_ROOMS[roomOrId] ?? null : roomOrId ?? null;
+  return typeof roomOrId === "string" ? ALL_INTERIOR_ROOMS[roomOrId] ?? null : roomOrId ?? null;
 }
 
 /** Is this world-space point standing inside the room's playable floor volume? */
@@ -234,12 +251,16 @@ export function installRoomPhysics(physics, room) {
   const handles = new Map();
   for (const b of room.colliders) {
     const w = roomWorldBox(room, b);
-    if (b.dynamic) handles.set(b.id, physics.door(w.x0, w.x1, w.y0, w.y1, w.z0, w.z1, b.dynamic !== "door"));
-    else if (b.ceiling) physics.ceilingBox(w.x0, w.x1, w.y0, w.y1, w.z0, w.z1);
+    if (b.dynamic) {
+      const handle = physics.door(w.x0, w.x1, w.y0, w.y1, w.z0, w.z1, b.dynamic !== "door");
+      handle.kind = b.dynamic;
+      handles.set(b.id, handle);
+    } else if (b.ceiling) physics.ceilingBox(w.x0, w.x1, w.y0, w.y1, w.z0, w.z1);
     else physics.box(w.x0, w.x1, w.y0, w.y1, w.z0, w.z1);
   }
   const dw = roomWorldBox(room, room.door.collider);
   const doorHandle = physics.door(dw.x0, dw.x1, dw.y0, dw.y1, dw.z0, dw.z1, true);
+  doorHandle.kind = "door";
   handles.set("door", doorHandle);
   return handles;
 }
@@ -247,6 +268,7 @@ export function installRoomPhysics(physics, room) {
 // ---------- Doors and acoustic state ----------
 
 export const DOOR_PASSABLE = 0.35;
+const DOOR_DYNAMIC_KINDS = new Set(["door"]);
 export { INTERIOR_ACOUSTICS, interiorAcousticLevel };
 
 /** Is a listener's music inside the same room, or outside hearing it through the frontage? */
@@ -348,11 +370,12 @@ export function interiorInteraction(point, { rooms = INTERIOR_ROOMS, door = null
     const doorState = doorFor ? doorFor(room.id) : door && door.roomId === room.id ? door : door ?? null;
     if (outsideApproach || insideDoor) {
       const open = doorState?.open === true;
+      const noun = room.door?.noun ?? (room.kind === "theatre" ? "theatre" : "shop");
       return {
         kind: "door",
         roomId: room.id,
         action: "open",
-        label: open ? "keep the shop door open" : "open the shop door",
+        label: open ? `keep the ${noun} door open` : `open the ${noun} door`,
         prompt: open ? `step through the ${room.name} door` : `open the ${room.name} door`,
         accessible: true,
       };
@@ -415,7 +438,8 @@ export function isSpawnSafe(physics, x, y, z, room = null) {
  * blocked, fall back to the room's pavement spawn, then let town spawn run.
  */
 export function recoverInteriorSpawn(physics, saved, rooms = INTERIOR_ROOMS) {
-  const room = saved?.roomId ? roomById(saved.roomId) : null;
+  const available = roomsList(rooms);
+  const room = saved?.roomId ? available.find((r) => r.id === saved.roomId) ?? null : null;
   if (!room) return null;
   const interior = localToWorld(room, room.interiorSpawn);
   const y = room.origin.y + room.floorY;
@@ -445,7 +469,7 @@ function localPointWalkable(physics, room, lx, lz, radius) {
   }
   if (!Number.isFinite(y) || Math.abs(y - floorY) > 0.35) return null;
   const probe = { x: p.x, y, z: p.z };
-  if (physics.collide(probe, radius, 1.75, { ignoreDynamic: true })) return null;
+  if (physics.collide(probe, radius, 1.75, { ignoreDynamicKinds: DOOR_DYNAMIC_KINDS })) return null;
   return y;
 }
 

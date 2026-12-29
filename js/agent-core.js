@@ -624,7 +624,7 @@ export class AgentController {
     if (!this.capabilities.has("interact")) return this.#fail("capability_denied");
     if (this.paused) return this.#fail("agent_paused");
     const wanted = input.target ?? "auto";
-    const interiorKinds = ["door", "browse", "listen", "seat", "stand"];
+    const interiorKinds = ["door", "browse", "listen", "seat", "stand", "director"];
     if (wanted !== "auto" && wanted !== "hatch" && wanted !== "ladder" && !interiorKinds.includes(wanted)) {
       return this.#fail("unknown_target");
     }

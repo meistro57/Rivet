@@ -211,6 +211,11 @@ const SOUNDS = {
     tone(41, t + 0.18, 1.8, "sine", 0.18, 0.5);
     tone(86, t + 0.06, 0.7, "triangle", 0.16, 0.4);
   },
+  curtain: (t) => {
+    tone(150, t, 0.48, "sawtooth", 0.05, 0.7);
+    tone(480, t + 0.16, 0.28, "triangle", 0.045, 0.85);
+    tone(760, t + 0.3, 0.16, "sine", 0.03, 1.2);
+  },
 };
 
 export function play(name) {
@@ -368,4 +373,80 @@ export function trail(levels = {}) {
   if (any) trailAudio.quiet = 0;
   else if (!trailAudio.quiet) trailAudio.quiet = t;
   else if (t - trailAudio.quiet > 4) clearTrailAudio();
+}
+
+let theatreAudio = null;
+
+function clearTheatreAudio() {
+  if (!theatreAudio) return;
+  for (const voice of Object.values(theatreAudio.voices)) {
+    try {
+      voice.source.stop();
+    } catch {
+      /* already stopped */
+    }
+    voice.node.disconnect();
+  }
+  if (theatreAudio.organ) {
+    try {
+      theatreAudio.organ.source.stop();
+    } catch {
+      /* already stopped */
+    }
+    theatreAudio.organ.node.disconnect();
+  }
+  theatreAudio = null;
+}
+
+/**
+ * The Mechanical Theatre's positional ambience: a low clockwork hum, a quiet
+ * machine wash and a warm organ pad that follow the shared show cues. `levels`
+ * are 0 to 1 and already include distance/inside gain. Nothing plays until the
+ * shared audio context exists and Sound Off / mixer sliders allow it.
+ */
+export function theatre(levels = {}) {
+  if (!ctx || !mixer) return;
+  const effectsQuiet = muted || settings.masterVolume <= 0 || settings.effectsVolume <= 0;
+  const musicQuiet = muted || settings.masterVolume <= 0 || settings.musicVolume <= 0;
+  const ambience = effectsQuiet ? 0 : clamp01(levels.ambience);
+  const machinery = effectsQuiet ? 0 : clamp01(levels.machinery);
+  const music = musicQuiet ? 0 : clamp01(levels.music);
+  const any = Math.max(ambience, machinery, music) > 0.004;
+  const t = ctx.currentTime;
+  if (!any && !theatreAudio) return;
+  if (!theatreAudio) {
+    if (ctx.state === "suspended") return;
+    let organ = null;
+    if (typeof ctx.createOscillator === "function") {
+      const source = ctx.createOscillator();
+      source.type = "triangle";
+      if (source.frequency?.setValueAtTime) source.frequency.setValueAtTime(196, t);
+      else if (source.frequency) source.frequency.value = 196;
+      const node = ctx.createGain();
+      node.gain.value = 0;
+      source.connect(node).connect(mixer.music);
+      if (source.start) source.start();
+      organ = { source, node };
+    }
+    theatreAudio = {
+      voices: {
+        hum: trailVoice("lowpass", 140, 0.5, 0),
+        machine: trailVoice("bandpass", 430, 0.7, 0),
+      },
+      organ,
+      quiet: any ? 0 : t,
+    };
+  }
+  const voices = theatreAudio.voices;
+  voices.hum.node.gain.setTargetAtTime(ambience * 0.32, t, 0.35);
+  voices.machine.node.gain.setTargetAtTime(machinery * 0.24, t, 0.3);
+  voices.machine.filter.frequency.setTargetAtTime(360 + machinery * 260, t, 0.4);
+  if (theatreAudio.organ) {
+    theatreAudio.organ.node.gain.setTargetAtTime(music * 0.2, t, 0.35);
+    const freq = theatreAudio.organ.source.frequency;
+    if (freq?.setTargetAtTime) freq.setTargetAtTime(196 + music * 92, t, 0.5);
+  }
+  if (any) theatreAudio.quiet = 0;
+  else if (!theatreAudio.quiet) theatreAudio.quiet = t;
+  else if (t - theatreAudio.quiet > 4) clearTheatreAudio();
 }

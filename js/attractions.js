@@ -7,6 +7,7 @@ import { PIT_STAND, PLATFORM } from "./pit-core.js";
 import { LAB, STAND } from "./vortex-core.js";
 import { TRAIL } from "./trail-core.js";
 import { FOUNDRY } from "./foundry-core.js";
+import { THEATRE } from "./theatre-core.js";
 
 const TOWN_ATTRACTIONS = Object.freeze([
   Object.freeze({
@@ -113,6 +114,17 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     color: FOUNDRY.color,
     entrance: Object.freeze({ ...FOUNDRY.entrance }),
     arrivalRadius: FOUNDRY.arrivalRadius,
+  }),
+  Object.freeze({
+    id: THEATRE.id,
+    feature: THEATRE.feature,
+    name: THEATRE.name,
+    purpose: "Step into the steampunk auditorium and watch the mock Choir performance.",
+    prompt: "open the Mechanical Theatre director controls",
+    kind: THEATRE.kind,
+    color: THEATRE.color,
+    entrance: Object.freeze({ ...THEATRE.entrance }),
+    arrivalRadius: THEATRE.arrivalRadius,
   }),
 ]);
 

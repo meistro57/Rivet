@@ -80,8 +80,13 @@ import { TrailView, trailVenue } from "./whispering-trail.js";
 import { trailAudioLevels } from "./trail-core.js";
 import { createFoundryArea } from "./foundry.js";
 import { createInteriorSystem } from "./interior-view.js";
+import { interiorRoomsFor } from "./interior-core.js";
 import { createFoundryPanel } from "./asset-panel.js";
 import { foundryVenue } from "./foundry-core.js";
+import { THEATRE, theatreCaptionLine, theatreAudioLevels, theatreContains } from "./theatre-core.js";
+import { TheatreShow, createMockChatBridgeAdapter } from "./theatre-adapter.js";
+import { TheatreView, theatreVenue } from "./theatre-view.js";
+import { createTheatrePanel } from "./theatre-panel.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
@@ -254,16 +259,19 @@ const pitField = featureEnabled(config, "BLAST_PIT") ? new PitField(terrain) : n
 const trailVenueObj = featureEnabled(config, "TRAIL") ? trailVenue(terrain) : null;
 const foundryOn = featureEnabled(config, "ASSET_FOUNDRY");
 const interiorsOn = featureEnabled(config, "INTERIORS");
+const theatreOn = interiorsOn && featureEnabled(config, "THEATRE");
+const featureOn = (feature) => featureEnabled(config, feature) && (feature !== "THEATRE" || theatreOn);
 const VENUES = {
   "vortex-lab": VORTEX_VENUE,
   "blast-pit": pitField && pitVenue(pitField),
   "whispering-creek-trail": trailVenueObj,
   "asset-foundry": foundryOn ? foundryVenue() : null,
+  [THEATRE.id]: theatreOn ? theatreVenue() : null,
 };
-const optionalPlaces = openAttractions((feature) => featureEnabled(config, feature));
+const optionalPlaces = openAttractions(featureOn);
 includeOnMap(optionalPlaces.flatMap((a) => [a.entrance, ...(a.mapPoints ?? [])]));
 
-const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]), interiors: interiorsOn });
+const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]), interiors: interiorsOn, theatre: theatreOn });
 world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
 const train = new Train(scene);
 const player = new Player(world.physics, train);
@@ -281,8 +289,12 @@ world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const foundry = foundryOn ? createFoundryArea({ scene, ground: world.physics.terrain, touch }) : null;
 foundry?.setLayer(world.surfaceLayer);
-const interiors = interiorsOn ? createInteriorSystem({ scene, world, touch }) : null;
+const activeInteriorRooms = interiorRoomsFor({ interiors: interiorsOn, theatre: theatreOn });
+const interiors = interiorsOn ? createInteriorSystem({ scene, world, touch, rooms: activeInteriorRooms }) : null;
 interiors?.setLayer(world.surfaceLayer);
+const theatreShow = theatreOn ? new TheatreShow({ adapter: createMockChatBridgeAdapter() }) : null;
+const theatreView = theatreOn ? new TheatreView({ scene, world, touch, tier: qualityMode === "auto" ? "medium" : qualityMode }) : null;
+theatreView?.setLayer(world.surfaceLayer);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
 const mining = featureEnabled(config, "CAVERN") && featureEnabled(config, "MINING");
 world.physics.under = cavernPhysics(
@@ -434,6 +446,10 @@ let worldState = null;
 let worldClient = null;
 let activeWorldView = null;
 let foundryPanelTimer = null;
+let theatrePanelView = null;
+let theatrePanelTimer = null;
+let theatreAutoStarted = false;
+let theatreCaptionKey = "";
 let seated = null;
 let interiorRoomId = null;
 let activeKioskKind = null;
@@ -2948,6 +2964,64 @@ function tickFoundry(dt, now, night, below) {
   if (pending && typeof pending.catch === "function") pending.catch(() => {});
 }
 
+// ---------- The Mechanical Theatre ----------
+
+function refreshTheatrePanel() {
+  if (theatrePanelView && theatreShow) theatrePanelView.refresh(theatreShow.snapshot());
+}
+
+function updateTheatreCaption(snap, inside, active) {
+  const node = $("theatre-caption");
+  if (!node) return;
+  const near = active && (inside || (inTown && Math.hypot(player.pos.x - THEATRE.entrance.x, player.pos.z - THEATRE.entrance.z) < 16));
+  if (!near) {
+    if (node.hidden !== true) {
+      node.hidden = true;
+      theatreCaptionKey = "";
+    }
+    return;
+  }
+  const line = theatreCaptionLine(snap);
+  const key = `${snap.mock}|${snap.status}|${snap.cue}|${line?.speaker ?? ""}|${line?.text ?? ""}`;
+  if (key === theatreCaptionKey && node.hidden === false) return;
+  theatreCaptionKey = key;
+  node.hidden = false;
+  node.dataset.cue = snap.cue;
+  node.dataset.status = snap.status;
+  const tag = $("theatre-caption-tag");
+  if (tag) tag.textContent = `MOCK CHATBRIDGE · ${THEATRE.name}`;
+  const speaker = $("theatre-caption-speaker");
+  if (speaker) speaker.textContent = line?.speaker ?? "";
+  const text = $("theatre-caption-text");
+  if (text) text.textContent = line?.text ?? "";
+}
+
+function tickTheatre(dt, now, night, below) {
+  if (!theatreView || !theatreShow) return;
+  const tier = cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode);
+  theatreView.setQuality(tier, { touch });
+  const active = inTown && !below;
+  const inside = active && theatreContains(player.pos);
+  if (active) {
+    if (inside && !theatreAutoStarted && theatreShow.snapshot().status === "idle") {
+      theatreAutoStarted = true;
+      if (theatreShow.start()) {
+        sound.play("curtain");
+        if (!agentMode) toast("The Mechanical Theatre: mock ChatBridge show started (scripted demo).", false, 6000);
+        refreshTheatrePanel();
+      }
+    }
+    theatreShow.update(dt);
+  }
+  const snap = theatreShow.snapshot();
+  theatreView.update(dt, { camera, now, night, active, inside, calm: calmEffects(), show: snap });
+  const levels = active
+    ? theatreAudioLevels(camera.position, { inside, playing: snap.status === "playing", cue: snap.cue })
+    : { ambience: 0, machinery: 0, music: 0, inside: false, distance: Infinity };
+  sound.theatre(levels);
+  updateTheatreCaption(snap, inside, active);
+}
+
 // ---------- Walkable interiors ----------
 
 function sitAtSeat(roomId, seatId) {
@@ -2991,6 +3065,11 @@ function handleInteriorInteraction(action) {
     if (attraction) openKiosk(attraction);
     return Boolean(attraction);
   }
+  if (action.kind === "director" && action.roomId === THEATRE.id) {
+    const attraction = getAttraction(THEATRE.id);
+    if (attraction) openKiosk(attraction);
+    return Boolean(attraction);
+  }
   if (action.kind === "seat") {
     return sitAtSeat(action.roomId, action.seatId ?? action.anchorId);
   }
@@ -3019,6 +3098,7 @@ function interactInteriorForAgent(target) {
     }
     return { ok: true, activity: target.kind, roomId: target.roomId };
   }
+  if (target.kind === "director") return { ok: false, error: "director_only" };
   return { ok: false, error: "no_target" };
 }
 
@@ -3365,6 +3445,45 @@ function openKiosk(attraction) {
       onClose: () => closeKiosk(),
     });
     view.refresh();
+  } else if (attraction.kind === "theatre") {
+    if (!theatreShow) return;
+    const view = createTheatrePanel({
+      onStart: () => {
+        if (theatreShow.start()) sound.play("curtain");
+        refreshTheatrePanel();
+      },
+      onPause: () => {
+        if (theatreShow.pause()) sound.play("clunk");
+        refreshTheatrePanel();
+      },
+      onResume: () => {
+        if (theatreShow.resume()) sound.play("lever");
+        refreshTheatrePanel();
+      },
+      onStop: () => {
+        if (theatreShow.stop()) sound.play("clunk");
+        refreshTheatrePanel();
+      },
+      onCast: (ids) => {
+        theatreShow.setCast(ids);
+        refreshTheatrePanel();
+      },
+      onCue: (id) => {
+        theatreShow.setCue(id);
+        sound.play("lever");
+        refreshTheatrePanel();
+      },
+    });
+    activeWorldView = view;
+    theatrePanelView = view;
+    if (theatrePanelTimer) clearInterval(theatrePanelTimer);
+    theatrePanelTimer = setInterval(() => refreshTheatrePanel(), 200);
+    kioskModal.open({
+      title: `${THEATRE.name} - Director`,
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
+    refreshTheatrePanel();
   } else {
     const worksView = createWorksKioskView({
       config,
@@ -3393,6 +3512,11 @@ function closeKiosk() {
     clearInterval(foundryPanelTimer);
     foundryPanelTimer = null;
   }
+  if (theatrePanelTimer) {
+    clearInterval(theatrePanelTimer);
+    theatrePanelTimer = null;
+  }
+  theatrePanelView = null;
   activeWorldView?.dispose?.();
   activeWorldView = null;
   activeKioskKind = null;
@@ -3587,7 +3711,7 @@ function tick(dt) {
       },
       position: player.pos,
       muted: sound.muted || isBelow(),
-      inside: Boolean(interiors?.isInside(player.pos)),
+      inside: interiors?.roomAt(player.pos)?.id === "grommet-grooves",
       now: Date.now(),
     });
     avatar.body.visible = player.cam.now > 1.1;
@@ -3631,7 +3755,8 @@ function tick(dt) {
   tickPit(dt, now, night);
   tickTrail(dt, now, night, below);
   tickFoundry(dt, now, night, below);
-  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? [])];
+  tickTheatre(dt, now, night, below);
+  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");

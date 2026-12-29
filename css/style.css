@@ -442,3 +442,34 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .foundry-table thead th { border-top: 0; color: var(--ink-2); font-weight: 600; }
 .foundry-table td.warn { color: #a83412; font-weight: 600; }
 .foundry-errors { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; color: #7a2f1c; }
+/* ---------- The Mechanical Theatre ---------- */
+.theatre-caption { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 190px); transform: translateX(-50%); width: min(560px, calc(100vw - 28px)); display: grid; gap: 3px; padding: 10px 16px 12px; background: #14211ef2; color: var(--cream); border: 2px solid var(--brass); border-radius: 8px; box-shadow: 0 8px 28px #0008; text-align: center; pointer-events: none !important; z-index: 3; }
+.theatre-caption[data-cue="crimson"] { border-color: #e2523a; }
+.theatre-caption[data-cue="teal"] { border-color: #3fb59a; }
+.theatre-caption[data-cue="blackout"] { border-color: #56646a; opacity: .9; }
+.theatre-caption-tag { font: 600 12px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--brass); }
+.theatre-caption strong { font: 700 22px/1.1 "Barlow Condensed", system-ui, sans-serif; color: #ffd58a; min-height: 1.1em; }
+.theatre-caption p { margin: 0; font-size: 17px; line-height: 1.35; text-wrap: balance; }
+.is-touch .theatre-caption { bottom: calc(var(--safe-b) + 238px); width: min(440px, calc(100vw - 28px)); }
+@media (max-width: 760px) { .theatre-caption { bottom: calc(var(--safe-b) + 218px); } .is-touch .theatre-caption { bottom: calc(var(--safe-b) + 262px); } .theatre-caption p { font-size: 15px; } }
+@media (prefers-reduced-motion: reduce) { .theatre-caption { transition: none !important; } }
+
+.theatre-panel { display: grid; gap: 12px; }
+.theatre-mock { margin: 0; padding: 9px 12px; background: #2b2112; color: #ffe4ad; border-left: 5px solid var(--brass); border-radius: 4px; font-weight: 600; font-size: 14px; }
+.theatre-status { margin: 0; font-weight: 600; color: var(--enamel); }
+.theatre-adapter { margin: 0; }
+.theatre-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.theatre-controls .btn { flex: 1 1 100px; }
+.theatre-panel-caption { display: grid; gap: 3px; padding: 10px 12px; background: #14211e; color: var(--cream); border: 2px solid var(--brass); border-radius: 6px; text-align: center; }
+.theatre-panel-caption strong { font: 700 20px/1.1 "Barlow Condensed", system-ui, sans-serif; color: #ffd58a; min-height: 1.1em; }
+.theatre-panel-caption p { margin: 0; font-size: 15px; line-height: 1.35; }
+.theatre-cues { display: flex; flex-wrap: wrap; gap: 6px; }
+.theatre-cue { border: 2px solid #cdbd95; background: #fffaf0; border-radius: 6px; padding: 7px 11px; min-height: 38px; font-size: 14px; }
+.theatre-cue[aria-pressed="true"] { background: var(--enamel); border-color: var(--enamel); color: var(--cream); }
+.theatre-cue:disabled { opacity: .55; cursor: default; }
+.theatre-cast { display: grid; gap: 6px; }
+.theatre-cast-row { display: grid; grid-template-columns: auto auto auto 1fr; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #d9c89d; border-radius: 6px; cursor: pointer; }
+.theatre-cast-row small { color: var(--ink-2); text-align: right; }
+.theatre-swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #0005; }
+.theatre-transcript { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; min-height: 24px; }
+.theatre-transcript li { display: list-item; }

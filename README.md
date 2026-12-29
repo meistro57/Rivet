@@ -224,6 +224,22 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### The Mechanical Theatre (v0.17.0, proposed)
+
+Set `FEATURES: { INTERIORS: true, THEATRE: true }` in a test `config.js` to open
+an original walkable steampunk auditorium beyond the north-east side of town:
+brass gears, velvet curtains, stained glass, balconies, shadow boxes, warm
+lighting and a clockwork stage with five animated Choir performers. A clearly
+labelled **mock** ChatBridge stream drives original dialogue, expressions,
+synchronized captions and stage lighting from one clock; director controls at
+the stage manager's desk or entrance offer start, pause, stop, cast selection
+and lighting cues. Seats use new original Asset Foundry `theatre_seat` props,
+with spatial theatre audio, distance culling and mobile quality scaling.
+`rivet-theatre-adapter/1` is the versioned boundary for future approved live
+ChatBridge/StageMind adapters; this build makes no external AI calls, network
+requests, recordings or private-chat access. No server change or live config
+edit is needed. See [docs/theatre.md](docs/theatre.md).
+
 ### Walkable interiors — Grommet's Grooves (v0.16.0, proposed)
 
 Turning on `FEATURES: { INTERIORS: true }` opens the existing Grommet's Grooves

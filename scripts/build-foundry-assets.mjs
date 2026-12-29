@@ -355,6 +355,37 @@ function buildCrate(lod) {
   ];
 }
 
+function buildTheatreSeat(lod) {
+  const timber = [];
+  const velvet = [];
+  const brass = [];
+  const legSides = lod === "high" ? 8 : lod === "medium" ? 6 : 4;
+  timber.push(place(new T.BoxGeometry(0.78, 0.12, 0.72), { y: 0.22 }));
+  for (const x of [-0.32, 0.32]) for (const z of [-0.28, 0.28]) {
+    timber.push(place(new T.CylinderGeometry(0.035, 0.045, 0.24, legSides), { x, y: 0.12, z }));
+  }
+  timber.push(place(new T.BoxGeometry(0.84, lod === "low" ? 0.56 : 0.68, 0.12), { y: 0.72, z: -0.34, rx: -0.08 }));
+  velvet.push(place(new T.BoxGeometry(0.7, 0.12, 0.64), { y: 0.53, z: 0.02 }));
+  velvet.push(place(new T.BoxGeometry(0.66, lod === "low" ? 0.36 : 0.46, 0.08), { y: 0.74, z: -0.27, rx: -0.08 }));
+  for (const x of [-0.4, 0.4]) brass.push(place(new T.BoxGeometry(0.08, 0.08, 0.7), { x, y: 0.64, z: 0.02 }));
+  if (lod !== "low") {
+    for (const x of [-0.34, 0.34]) brass.push(place(new T.BoxGeometry(0.06, 0.42, 0.06), { x, y: 0.7, z: -0.41 }));
+    brass.push(place(new T.BoxGeometry(0.86, 0.07, 0.15), { y: 1.09, z: -0.34 }));
+    for (const z of [-0.22, 0.22]) timber.push(place(new T.BoxGeometry(0.66, 0.06, 0.06), { y: 0.16, z }));
+  }
+  if (lod === "high") {
+    for (const x of [-0.24, -0.12, 0, 0.12, 0.24]) {
+      velvet.push(place(new T.BoxGeometry(0.08, 0.06, 0.04), { x, y: 0.84, z: -0.33, rx: -0.08 }));
+    }
+    for (const x of [-0.4, 0.4]) brass.push(place(new T.CylinderGeometry(0.055, 0.055, 0.1, 8), { x, y: 0.69, z: 0.38 }));
+  }
+  return [
+    { material: "timber", geoms: timber },
+    { material: "velvet", geoms: velvet },
+    { material: "brass", geoms: brass },
+  ];
+}
+
 const BUILDERS = {
   rock: buildRock,
   tree: buildTree,
@@ -363,6 +394,7 @@ const BUILDERS = {
   lantern: buildLantern,
   chair: buildChair,
   crate: buildCrate,
+  theatre_seat: buildTheatreSeat,
 };
 
 // Material recipes per asset (all original, flat PBR factors + tiny PNG variation).
@@ -396,6 +428,11 @@ const MATERIALS = {
   crate: {
     timber: { color: 0x8b6846, metallic: 0, roughness: 0.82, pattern: "wood" },
     sleeves: { color: 0xd9c8a4, metallic: 0, roughness: 0.9, pattern: "roof" },
+  },
+  theatre_seat: {
+    timber: { color: 0x4a2d23, metallic: 0.04, roughness: 0.72, pattern: "wood" },
+    velvet: { color: 0x8f2f2e, metallic: 0, roughness: 0.94, pattern: "stone" },
+    brass: { color: 0xc08a35, metallic: 0.62, roughness: 0.34, pattern: "stone" },
   },
 };
 
