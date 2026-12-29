@@ -480,7 +480,6 @@ let activeWorldView = null;
 let foundryPanelTimer = null;
 let theatrePanelView = null;
 let theatrePanelTimer = null;
-let theatreAutoStarted = false;
 let theatreCaptionKey = "";
 let seated = null;
 let interiorRoomId = null;
@@ -577,7 +576,7 @@ function drawTown(dt, now, night) {
   cineMood = easeMood(cineMood, moodFor(worldState?.weather ?? null, { winter: world.winter, below: wasBelow }), dt, wasBelow === cineBelow ? 5 : 0);
   cineBelow = wasBelow;
   cine.mood = cineMood;
-  cine.flash.level = weatherView.flashNow;
+  cine.flash.level = weatherView.sheltered ? 0 : weatherView.flashNow;
   if (!tryCinematic((c) => c.render(camera, { dt, now, night, below: wasBelow }))) renderer.render(scene, camera);
 }
 
@@ -3051,7 +3050,7 @@ function tickFoundry(dt, now, night, below) {
 // ---------- The Mechanical Theatre ----------
 
 function refreshTheatrePanel() {
-  if (theatrePanelView && theatreShow) theatrePanelView.refresh(theatreShow.snapshot());
+  if (theatrePanelView && theatreShow) theatrePanelView.refresh(theatreShow.snapshot(), theatreView?.curtainOpen);
 }
 
 function updateTheatreCaption(snap, inside, active) {
@@ -3087,14 +3086,6 @@ function tickTheatre(dt, now, night, below) {
   const active = inTown && !below;
   const inside = active && theatreContains(player.pos);
   if (active) {
-    if (inside && !theatreAutoStarted && theatreShow.snapshot().status === "idle") {
-      theatreAutoStarted = true;
-      if (theatreShow.start()) {
-        sound.play("curtain");
-        if (!agentMode) toast("The Mechanical Theatre: mock ChatBridge show started (scripted demo).", false, 6000);
-        refreshTheatrePanel();
-      }
-    }
     theatreShow.update(dt);
   }
   const snap = theatreShow.snapshot();
@@ -3724,13 +3715,18 @@ function openKiosk(attraction) {
         sound.play("lever");
         refreshTheatrePanel();
       },
+      onCurtain: (position) => { theatreShow.setCurtain(position); refreshTheatrePanel(); },
+      onCurtainSpeed: (speed) => { theatreShow.setCurtainSpeed(speed); refreshTheatrePanel(); },
+      onStageLevel: (level) => { theatreShow.setStageLevel(level); refreshTheatrePanel(); },
+      onReset: () => { theatreShow.resetStageControls(); refreshTheatrePanel(); },
     });
     activeWorldView = view;
     theatrePanelView = view;
     if (theatrePanelTimer) clearInterval(theatrePanelTimer);
     theatrePanelTimer = setInterval(() => refreshTheatrePanel(), 200);
     kioskModal.open({
-      title: `${THEATRE.name} - Director`,
+      title: "Stage manager",
+      presentation: "theatre",
       content: view.node,
       onClose: () => closeKiosk(),
     });
@@ -4041,6 +4037,7 @@ function tick(dt) {
   tickHiveVenue(dt, now, night, below);
   tickPublicWorks(dt, now, night, below);
   if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? []), ...(publicWorksView?.lamps ?? [])];
+  weatherView.setSheltered(Boolean(theatreOn && inTown && !below && (theatreContains(player.pos) || theatreContains(camera.position))));
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
