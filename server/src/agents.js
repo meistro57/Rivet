@@ -9,8 +9,24 @@ import { AuthError } from "./errors.js";
 import { randomToken, sameHash, sanitizeDisplayName, sha256B64url } from "./util.js";
 
 export const AGENT_ID_PATTERN = /^[a-z][a-z0-9._-]{1,31}$/;
-export const AGENT_ACTIONS = Object.freeze(["look", "self", "map", "walk_to", "stop", "wave", "say"]);
-export const AGENT_DEFAULT_CAPABILITIES = Object.freeze(AGENT_ACTIONS.filter((action) => action !== "say"));
+export const AGENT_ACTIONS = Object.freeze([
+  "look",
+  "self",
+  "map",
+  "walk_to",
+  "stop",
+  "wave",
+  "say",
+  "jump",
+  "interact",
+]);
+// Every capability that changes what the resident can do in the world or say
+// must be granted explicitly by the operator; jump and interact are new, so
+// they are opt-in alongside say.
+export const AGENT_OPT_IN_ACTIONS = Object.freeze(["say", "jump", "interact"]);
+export const AGENT_DEFAULT_CAPABILITIES = Object.freeze(
+  AGENT_ACTIONS.filter((action) => !AGENT_OPT_IN_ACTIONS.includes(action)),
+);
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{20,256}$/;
 const REGISTRY_VERSION = 1;
 

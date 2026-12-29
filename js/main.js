@@ -1302,6 +1302,19 @@ async function enter() {
             z: other.pos.z,
           })),
         getWeather: () => worldState?.weather?.type ?? null,
+        getScenario: () => worldState?.scenario ?? null,
+        getDiscoveryRadius: () => worldState?.scenario?.discoveryRadius ?? null,
+        hatchAvailable: () => hatchAvailable(),
+        enterCavern: () => {
+          if (!nearHatch()) return { ok: false, error: "no_target" };
+          enterCavern();
+          return { ok: true };
+        },
+        leaveCavern: () => {
+          if (!isBelow()) return { ok: false, error: "no_target" };
+          leaveCavern();
+          return { ok: true };
+        },
         say: (text) => {
           avatar.say(text);
           line(myPass.name, text);

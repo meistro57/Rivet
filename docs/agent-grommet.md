@@ -25,6 +25,19 @@ Allowed actions are fixed in `js/agent-core.js` and described by the manifest in
 | `stop` | Stop moving and disable patrol until `walk_to` or operator resume. |
 | `wave` | Play the normal visible wave animation and broadcast animation state. |
 | `say` | Broadcast one **public** chat line, only when both the registry capability and runner flag explicitly enable it. Max 200 characters, at most one per 2 s and 20 per minute. |
+| `jump` | Request one grounded jump through the normal `Player.update` physics and ceiling rules. Opt-in capability (off unless provisioned), 1.2 s cooldown, refused mid-air. No flight, no teleport, no gate bypass. |
+| `interact` | Use one supported nearby interaction target — the cavern hatch to climb down, or the ladder to climb back up — when the resident is actually within the radius a human needs. Opt-in capability (off unless provisioned). Returns honest `ok`/`error` and the resulting region. |
+
+`interact` covers only those two world targets (`target` may be `auto`,
+`hatch` or `ladder`); it never synthesises arbitrary key presses and reports
+`no_target` when nothing usable is in reach. The surface and cavern are
+separate regions: `walk_to` is bounded by the town radius on the surface and by
+the cavern's own radius and floor band underground, and a search never crosses
+between them — the hatch and ladder are the only way through. When a route is
+physically blocked the controller measures actual progress, replans at most
+twice, tries one grounded jump if that capability exists, then stops with
+`state: "blocked"`, `lastError: "blocked"` and `blockedAt` rather than driving
+into the collider.
 
 `look` cannot read chat logs, `say` cannot send private messages, the runner
 never requests a microphone or joins voice, and there are no shell or arbitrary
@@ -55,7 +68,7 @@ account or human display name:
   records `kind: "agent"`, `source: "hive"`, `label: "AI resident"` and registry
   capabilities.
 - Every action and patrol requires its signed capability (`look`, `self`, `map`,
-  `walk_to`, `stop`, `wave`, `say`); missing capabilities return
+  `walk_to`, `stop`, `wave`, `say`, `jump`, `interact`); missing capabilities return
   `capability_denied`. Peers enforce signed capabilities on received traffic:
   agent peers may send only `state` and, when granted, public `say` (receiver
   limited to 2 s and 200 characters); `ball`, `score`, `cave`, `race`, `shop`,
