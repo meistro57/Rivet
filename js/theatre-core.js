@@ -100,6 +100,25 @@ export const THEATRE_CUES = Object.freeze({
 export const THEATRE_CUE_IDS = Object.freeze(Object.keys(THEATRE_CUES));
 export const DEFAULT_CUE = "house";
 
+// Manual curtain movement and light level are local director controls, not
+// adapter events or permissions. null means the curtain follows show status.
+export const CURTAIN_SPEED = Object.freeze({ min: 0.5, max: 2, initial: 1 });
+export function theatreCurtainTarget(status, override = null) {
+  return typeof override === "number" && Number.isFinite(override)
+    ? clamp(override, 0, 1) : (status === "playing" || status === "paused" ? 1 : 0);
+}
+
+export function theatreCurtainStep(current, target, dt, speed = 1, calm = false) {
+  const from = clamp(Number.isFinite(current) ? current : 0, 0, 1);
+  const to = clamp(Number.isFinite(target) ? target : 0, 0, 1);
+  if (calm || Math.abs(to - from) < 0.004) return to;
+  const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
+  const rate = clamp(Number.isFinite(speed) ? speed : 1, CURTAIN_SPEED.min, CURTAIN_SPEED.max);
+  // Ease out, but retain a minimum motor speed so the panels actually meet.
+  const move = Math.min(Math.abs(to - from), step * rate * Math.max(0.22, Math.abs(to - from) * 2.6));
+  return from + Math.sign(to - from) * move;
+}
+
 export const THEATRE_AUDIO = Object.freeze({
   nearMetres: 10,
   farMetres: 70,
@@ -354,7 +373,12 @@ export function theatreAudioLevels(position, { inside = false, playing = false, 
 export function theatreCaptionLine(snapshot) {
   if (!snapshot) return null;
   const tag = snapshot.mock === false ? snapshot.adapter?.label ?? "LIVE THEATRE" : "MOCK CHATBRIDGE";
-  if (!snapshot.caption) return { tag, speaker: "", text: snapshot.status === "playing" || snapshot.status === "paused" ? "The mock Choir is between lines." : "The curtain is down. Work the stage manager's desk to start the mock show." };
+  if (!snapshot.caption) {
+    const running = snapshot.status === "playing" || snapshot.status === "paused";
+    const open = theatreCurtainTarget(snapshot.status, snapshot.curtainOverride);
+    return { tag, speaker: "", text: running ? "The mock Choir is between lines." :
+      (open > 0 ? "Stage ready. Work the stage manager’s desk to start the mock show." : "The curtain is down. Work the stage manager's desk to start the mock show.") };
+  }
   const cast = THEATRE_CAST.find((c) => c.id === snapshot.caption.speakerId);
   return { tag, speaker: cast?.name ?? snapshot.caption.speaker ?? "Choir", text: snapshot.caption.text };
 }

@@ -47,7 +47,7 @@ export class KioskModal {
     }
   }
 
-  open({ title, content, onClose = null }) {
+  open({ title, content, onClose = null, presentation = "center" }) {
     if (this.isOpen) this.close("replaced");
     this.previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.onClose = onClose;
@@ -71,6 +71,7 @@ export class KioskModal {
     body.append(content);
     card.append(header, body);
     card.setAttribute("aria-labelledby", headingId);
+    this.root.classList?.toggle("theatre-desk", presentation === "theatre");
     this.root.hidden = false;
     this.isOpen = true;
     document.addEventListener("keydown", this.keyHandler, true);
@@ -83,6 +84,7 @@ export class KioskModal {
     this.isOpen = false;
     document.removeEventListener("keydown", this.keyHandler, true);
     this.root.hidden = true;
+    this.root.classList?.remove("theatre-desk");
     this.card.replaceChildren();
     const restore = this.previousFocus;
     this.previousFocus = null;

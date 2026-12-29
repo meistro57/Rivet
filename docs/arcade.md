@@ -1,4 +1,4 @@
-# Meistro's Circus Arcade (v0.19.1 proposed, issue #62)
+# Meistro's Circus Arcade (v0.20.1 integration, issue #62)
 
 Meistro's Circus Arcade is an original walkable retro-futuristic arcade
 pavilion on the south-east side of the East Bridge boulevard, directly opposite

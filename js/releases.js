@@ -2,6 +2,39 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.20.1",
+    date: "2026-12-29",
+    title: "Meistro's Circus Arcade integration",
+    changes: [
+      "The opt-in Circus Arcade joins the town alongside the Mechanical Theatre stage manager and rendering repairs. The original Arcade release notes are retained below.",
+      "Arcade cabinet routing and Cinematic neon lamps coexist with the trail guide, explicit Rivet Works kiosk, theatre weather shelter and Public Works lighting.",
+      "Catalog focus and live status announcements are preserved on periodic refresh; arcade/converse interactions remain human-only. Live config and service logic are unchanged.",
+    ],
+  },
+  {
+    version: "0.20.0",
+    date: "2026-12-29",
+    title: "Mechanical Theatre: stage manager",
+    changes: [
+      "The crimson velvet curtains are now two continuous pleated panels with overlapping centre seams, a scalloped valance and brass tiebacks. They gather at the sides rather than leaving see-through gaps.",
+      "Press E or tap at the theatre desk for a side-mounted stage console (bottom sheet on phones). Open, close or set any curtain position, adjust travel speed and dim stage lighting independently of the mock show. Auto follows the show; Reset restores the defaults.",
+      "Shows now start only when the stage manager presses Start. Lighting cues, cast, captions and reduced-motion support remain available.",
+      "The auditorium excludes outdoor snow and screen-space weather in both renderers. Stage dust motes stay indoors. No changes to live config, permissions or external providers.",
+    ],
+  },
+  {
+    version: "0.19.2",
+    date: "2026-12-29",
+    title: "All-venues rendering hotfix",
+    changes: [
+      "Public Works now supplies active coloured ceremony lights in the Cinematic format. Bad optional lamp descriptors are ignored rather than causing a renderer fallback.",
+      "Fixed the creek ribbon fragment shader: foam coverage is a scalar; RGB illumination affects its colour, not the scalar opacity calculation.",
+      "Removed a redundant non-indexed football geometry conversion and its startup warning.",
+      "The Whispering Creek trailhead opens its local route guide, not Rivet Works. Unknown attractions cannot fall through to the GitHub kiosk.",
+      "The live feature flags, auth service and world rules are unchanged.",
+    ],
+  },
+  {
     version: "0.19.1",
     date: "2026-12-29",
     title: "Meistro's Circus Arcade",

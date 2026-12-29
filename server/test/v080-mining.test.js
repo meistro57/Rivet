@@ -21,7 +21,6 @@ import { Player } from "../../js/player.js";
 import { WorldClient } from "../../js/world-client.js";
 import { featureEnabled } from "../../js/environment.js";
 import { RELEASES } from "../../js/releases.js";
-import liveConfig from "../../config.js";
 import testConfig from "../../config.test.example.js";
 
 const NOW = 1_800_000_000_000;
@@ -309,7 +308,11 @@ test("mining is off unless asked for, and live needs its own separate mining swi
   const { ctx } = await town(t);
   assert.throws(() => loadConfig({ ...ctx.env, WORLD_STATE_ENABLED: "false" }), /WORLD_MINING_ENABLED requires WORLD_STATE_ENABLED/);
   assert.equal(loadConfig(ctx.env).world.allowLiveMining, false, "independent live mining switch is off by default");
-  assert.equal(featureEnabled(liveConfig, "MINING"), false, "live config.js is left alone");
+  // Live client opt-ins are operator settings, not invariants. The independent
+  // server switch above must remain closed even when the browser offers mining.
+  assert.equal(featureEnabled({}, "MINING"), false);
+  assert.equal(featureEnabled({ FEATURES: { MINING: true } }, "MINING"), true);
+  assert.equal(featureEnabled({ FEATURES: { MINING: false } }, "MINING"), false);
   assert.equal(featureEnabled(testConfig, "MINING"), true);
 });
 

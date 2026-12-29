@@ -1,4 +1,4 @@
-# The Mechanical Theatre (v0.17.0 proposed, issue #68)
+# The Mechanical Theatre (issue #68; v0.20.0 stage manager)
 
 The Mechanical Theatre is an original walkable steampunk auditorium beyond the
 north-east corner of town, near the rail loop and creek. It reuses the reusable
@@ -29,8 +29,7 @@ Walk from town towards the north-east side of the elevated line. The theatre is
 at `(73, -27.5)`, facing the town; the entrance approach is `(73, -24.7)`. Walk
 through the tall brass-framed door, sit in any of the eight velvet seats, and
 press **E** / tap the prompt at the stage manager's desk (or at the entrance
-prompt) to open the director controls. The mock show starts automatically the
-first time you enter the auditorium; use the panel to stop or restart it.
+prompt) to open the stage manager controls. The mock show waits for Start; merely entering does not start it.
 
 ## What is in the auditorium
 
@@ -125,6 +124,23 @@ speaker. A validated live adapter would show its adapter label instead.
 
 ## Director controls
 
+The v0.20.0 desk is a side-mounted modal on desktop and a bottom sheet on
+phones so the stage remains visible. Auto follows the mock show; Close, Open
+and the position slider allow independent manual curtain operation. Manual
+positions survive pausing/stopping the show. Travel speed is 0.5–2×, and the
+stage-light dimmer ranges from 0–100% (house and safety lights remain on).
+Reset stage controls restores Auto, normal travel speed, full dimmer and
+automatic cues. The actual curtain opening is shown separately from the
+target. Reduced motion moves directly to the target. All of this is local
+to the resident's browser; it does not grant shared director authority.
+
+The new curtains use two connected pleated surfaces with a centre overlap,
+a continuous scalloped valance and wing tiebacks. Geometry detail scales by
+quality while both panels remain opaque and gap-free. Outdoor weather is
+excluded by the theatre's room bounds in both Classic and Cinematic; the
+screen-space weather overlay is also sheltered indoors. Stage dust motes
+remain intentional.
+
 The director panel (`js/theatre-panel.js`) opens from the theatre entrance
 attraction or the stage manager's desk anchor. It provides:
 
@@ -214,6 +230,7 @@ seats/lanterns follow the interior system's warm/cull/unload distances
 cd server && node --test test/v170-theatre.test.js   # theatre focus
 cd server && npm test                               # full suite
 node scripts/validate-assets.mjs                    # manifest/GLB hashes
+python3 scripts/check-theatre-weather-shaders.py    # optional Linux Mesa shader compile/link
 ```
 
 `test/v170-theatre.test.js` covers feature gating and room filtering,
@@ -241,8 +258,5 @@ coexistence with Grommet's Grooves, the trail and Asset Foundry.
   authorization and contract review.
 - The mock show restarts from the beginning on cast changes and runs locally,
   not as a server-authoritative or synchronized multi-client performance.
-- Snow exclusion (`World.dry`) remains the single Grommet's Grooves box; snow
-  particles may visually pass through the theatre roof. The static roof itself
-  and the auditorium collision are closed.
 - The theatre's current audio synth uses two noise voices and one organ
   oscillator, not per-performer voice playback or spatial convolution.

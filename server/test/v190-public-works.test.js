@@ -237,7 +237,7 @@ const projectOf = (view) => view.projects.find((p) => p.id === PUBLIC_WORKS.id);
 
 // ---------- Registry, gating and reusable manifest engine ----------
 
-test("PUBLIC_WORKS is opt-in, off by default in live config, and keeps existing feature flags intact", () => {
+test("PUBLIC_WORKS is strictly opt-in and keeps existing feature flags intact", () => {
   assert.equal(featureEnabled({ FEATURES: {} }, "PUBLIC_WORKS"), false);
   assert.equal(featureEnabled({ FEATURES: { PUBLIC_WORKS: true } }, "PUBLIC_WORKS"), true);
   assert.equal(featureEnabled({ FEATURES: { PUBLIC_WORKS: false } }, "PUBLIC_WORKS"), false);

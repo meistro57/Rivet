@@ -227,7 +227,23 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
-### Meistro's Circus Arcade (v0.19.1, proposed)
+### Stage manager (v0.20.0)
+
+At the Mechanical Theatre, press E or tap the stage manager’s desk to open a
+responsive director console without darkening the stage. Continuous crimson
+velvet curtains can be opened, closed or positioned manually. Set travel speed,
+dim the stage lights, choose lighting cues and start the mock show deliberately.
+Outdoor snow and weather overlays stay outside the auditorium. See
+[the theatre guide](docs/theatre.md); no new service or provider setup is needed.
+
+### Rendering hotfix (v0.19.2)
+
+The all-venues combination no longer sends malformed Public Works lamp coordinates
+into Cinematic; the creek water shader separates foam coverage from coloured
+illumination. Neither fix changes feature flags or service-side permissions.
+For the isolated regression commands, see [rendering hotfix verification](docs/render-hotfix.md).
+
+### Meistro's Circus Arcade (v0.20.1 integration, proposed)
 
 Set `FEATURES: { ARCADE: true }` in a test `config.js` to open an original
 walkable retro-futuristic arcade pavilion on the south-east side of the East

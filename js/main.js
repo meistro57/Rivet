@@ -488,7 +488,6 @@ let activeWorldView = null;
 let foundryPanelTimer = null;
 let theatrePanelView = null;
 let theatrePanelTimer = null;
-let theatreAutoStarted = false;
 let theatreCaptionKey = "";
 let arcadePanelView = null;
 let arcadePanelTimer = null;
@@ -589,7 +588,7 @@ function drawTown(dt, now, night) {
   cineMood = easeMood(cineMood, moodFor(worldState?.weather ?? null, { winter: world.winter, below: wasBelow }), dt, wasBelow === cineBelow ? 5 : 0);
   cineBelow = wasBelow;
   cine.mood = cineMood;
-  cine.flash.level = weatherView.flashNow;
+  cine.flash.level = weatherView.sheltered ? 0 : weatherView.flashNow;
   if (!tryCinematic((c) => c.render(camera, { dt, now, night, below: wasBelow }))) renderer.render(scene, camera);
 }
 
@@ -3092,7 +3091,7 @@ function tickFoundry(dt, now, night, below) {
 // ---------- The Mechanical Theatre ----------
 
 function refreshTheatrePanel() {
-  if (theatrePanelView && theatreShow) theatrePanelView.refresh(theatreShow.snapshot());
+  if (theatrePanelView && theatreShow) theatrePanelView.refresh(theatreShow.snapshot(), theatreView?.curtainOpen);
 }
 
 function updateTheatreCaption(snap, inside, active) {
@@ -3128,14 +3127,6 @@ function tickTheatre(dt, now, night, below) {
   const active = inTown && !below;
   const inside = active && theatreContains(player.pos);
   if (active) {
-    if (inside && !theatreAutoStarted && theatreShow.snapshot().status === "idle") {
-      theatreAutoStarted = true;
-      if (theatreShow.start()) {
-        sound.play("curtain");
-        if (!agentMode) toast("The Mechanical Theatre: mock ChatBridge show started (scripted demo).", false, 6000);
-        refreshTheatrePanel();
-      }
-    }
     theatreShow.update(dt);
   }
   const snap = theatreShow.snapshot();
@@ -3759,6 +3750,15 @@ function openKiosk(attraction, options = {}) {
     });
     view.refresh(worldState ?? worldClient.state);
     void worldClient.refreshState();
+  } else if (attraction.kind === "trail") {
+    kioskModal.open({
+      title: attraction.name,
+      content: el("div", {},
+        el("p", {}, "Follow the woodland path north to the overlook and waterfall. The plunge pool sits below the falls."),
+        el("p", { className: "note" }, "At the footbridge, cross the creek to follow the western trail back toward town. Follow the paths and signs; the creek and falls have their own positional sound."),
+      ),
+      onClose: closeKiosk,
+    });
   } else if (attraction.kind === "foundry") {
     const view = createFoundryPanel({ getSnapshot: () => foundry?.diagnostics() ?? null });
     activeWorldView = view;
@@ -3797,13 +3797,18 @@ function openKiosk(attraction, options = {}) {
         sound.play("lever");
         refreshTheatrePanel();
       },
+      onCurtain: (position) => { theatreShow.setCurtain(position); refreshTheatrePanel(); },
+      onCurtainSpeed: (speed) => { theatreShow.setCurtainSpeed(speed); refreshTheatrePanel(); },
+      onStageLevel: (level) => { theatreShow.setStageLevel(level); refreshTheatrePanel(); },
+      onReset: () => { theatreShow.resetStageControls(); refreshTheatrePanel(); },
     });
     activeWorldView = view;
     theatrePanelView = view;
     if (theatrePanelTimer) clearInterval(theatrePanelTimer);
     theatrePanelTimer = setInterval(() => refreshTheatrePanel(), 200);
     kioskModal.open({
-      title: `${THEATRE.name} - Director`,
+      title: "Stage manager",
+      presentation: "theatre",
       content: view.node,
       onClose: () => closeKiosk(),
     });
@@ -3828,7 +3833,7 @@ function openKiosk(attraction, options = {}) {
     view.refresh(worldState ?? worldClient?.state ?? null);
     if (worldClient?.enabled) void worldClient.refreshState();
   } else if (attraction.kind === "arcade") {
-    if (!arcadeCatalog) return;
+    if (!arcadeCatalog) return closeKiosk();
     const view = createArcadePanel({
       catalog: arcadeCatalog,
       initialStation: options.station ?? "all",
@@ -3892,7 +3897,7 @@ function openKiosk(attraction, options = {}) {
       content: view.node,
       onClose: () => closeKiosk(),
     });
-  } else {
+  } else if (attraction.kind === "works" && attraction.id === "rivet-works") {
     const worksView = createWorksKioskView({
       config,
       getAuthContext: () => ({ auth: config.DISCORD_AUTH, session: discordSession }),
@@ -3911,6 +3916,10 @@ function openKiosk(attraction, options = {}) {
       onClose: () => closeKiosk(),
     });
     void worksView.loadIssues();
+  } else {
+    // Unknown optional attractions must never inherit the GitHub issue kiosk.
+    closeKiosk();
+    return;
   }
   updatePoiHud();
 }
@@ -4181,6 +4190,7 @@ function tick(dt) {
   tickPublicWorks(dt, now, night, below);
   tickArcade(dt, now, night, below);
   if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? []), ...(publicWorksView?.lamps ?? []), ...(arcadeView?.lamps ?? [])];
+  weatherView.setSheltered(Boolean(theatreOn && inTown && !below && (theatreContains(player.pos) || theatreContains(camera.position))));
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");

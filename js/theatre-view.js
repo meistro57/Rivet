@@ -12,6 +12,8 @@ import {
   THEATRE_CAST,
   THEATRE_CUES,
   theatreBudget,
+  theatreCurtainStep,
+  theatreCurtainTarget,
   theatreContains,
   theatreDistance,
   theatreLocalToWorld,
@@ -322,6 +324,70 @@ function makeGearGeometry(teeth, radius, thickness, detail = 8) {
   return geometry;
 }
 
+// Each side is one unbroken cloth surface. The leading edges overlap when
+// closed, the outer edges stay anchored, and the stack compresses at the wings.
+const CURTAIN_ANCHOR = 7.18;
+const CURTAIN_WIDTH = 7.24;
+const CURTAIN_TOP = 7.22;
+const CURTAIN_BOTTOM = STAGE_Y + 0.015;
+const CURTAIN_STACK = 0.17;
+
+export function theatreCurtainGeometry(side, folds) {
+  const count = Math.max(3, Math.min(8, Math.round(folds) || 3));
+  const cols = count * 8, rows = 8;
+  const pos = [], colors = [], indices = [];
+  for (let j = 0; j <= rows; j++) {
+    const v = j / rows;
+    const y = CURTAIN_BOTTOM + (CURTAIN_TOP - CURTAIN_BOTTOM) * v;
+    for (let i = 0; i <= cols; i++) {
+      const u = i / cols;
+      const pleat = Math.cos(u * count * Math.PI * 2 + 0.11 * Math.sin(v * Math.PI));
+      const depth = (0.16 + 0.04 * (1 - v)) * pleat;
+      pos.push(-side * CURTAIN_WIDTH * u, y, depth);
+      // Soft velvet highlights, with a subtly darker bottom hem.
+      const shade = (0.76 + 0.24 * (pleat + 1) / 2) * (j === 0 ? 0.79 : 1);
+      colors.push(shade, shade, shade);
+      if (i < cols && j < rows) {
+        const a = j * (cols + 1) + i, b = a + 1, c = a + cols + 1, d = c + 1;
+        if (side < 0) indices.push(a, b, c, b, d, c);
+        else indices.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  geometry.userData.folds = count;
+  return geometry;
+}
+
+function valanceGeometry() {
+  const positions = [], indices = [];
+  const columns = 72, rows = 4;
+  for (let j = 0; j <= rows; j++) {
+    const v = j / rows;
+    for (let i = 0; i <= columns; i++) {
+      const u = i / columns;
+      const scallop = Math.sin(u * Math.PI * 5) ** 2;
+      const low = 6.65 - scallop * 0.32;
+      positions.push((u * 2 - 1) * 7.24, low + (7.24 - low) * v, 0.03 + 0.13 * Math.sin(v * Math.PI) + scallop * 0.07);
+      if (i < columns && j < rows) {
+        const a = j * (columns + 1) + i, b = a + 1, c = a + columns + 1, d = c + 1;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 export class TheatreView {
   constructor({ scene, world = null, touch = false, tier = "medium" } = {}) {
     this.scene = scene;
@@ -345,7 +411,8 @@ export class TheatreView {
     this.performers = new Map();
     this.gears = [];
     this.detailGroups = [];
-    this.curtainFolds = [];
+    this.curtainPanels = [];
+    this.currentLevel = 1;
     this.washLights = [];
     this.spotLights = [];
     this.group = new T.Group();
@@ -385,8 +452,9 @@ export class TheatreView {
     this.copper = this.#material(COPPER, { metalness: 0.6, roughness: 0.4 });
     this.iron = this.#material(IRON, { metalness: 0.55, roughness: 0.45 });
     this.walnut = this.#material(WALNUT, { roughness: 0.74, metalness: 0.04 });
-    this.velvet = this.#material(VELVET, { roughness: 0.92, metalness: 0.02, emissive: 0x2d070b, emissiveIntensity: 0.25 });
-    this.velvetDark = this.#material(0x4c1217, { roughness: 0.94, metalness: 0.02 });
+    this.velvet = this.#material(0x9d2636, { roughness: 0.96, metalness: 0, emissive: 0x2d070b, emissiveIntensity: 0.16, doubleSided: true });
+    this.velvet.vertexColors = true;
+    this.valanceMaterial = this.#material(0x691722, { roughness: 0.94, metalness: 0, emissive: 0x2d070b, emissiveIntensity: 0.14, doubleSided: true });
     this.gold = this.#material(0xd9a63a, { metalness: 0.72, roughness: 0.28 });
     this.stained = {
       amber: this.#material(AMBER, { emissive: 0xff9b3d, emissiveIntensity: 0.75, roughness: 0.24, transparent: true, opacity: 0.8 }),
@@ -412,39 +480,27 @@ export class TheatreView {
     this.curtainGroup = new T.Group();
     this.curtainGroup.name = "theatre-curtains";
     this.stage.add(this.curtainGroup);
-    const foldCount = Math.max(...[8, this.budget.curtainFolds]);
-    const makePanel = (side) => {
+    for (const side of [-1, 1]) {
       const pivot = new T.Group();
-      pivot.position.set(side * 7.05, 0, STAGE_FRONT - 0.52);
-      const folds = [];
-      for (let i = 0; i < foldCount; i++) {
-        const t = i / Math.max(1, foldCount - 1);
-        const x = -side * (0.18 + t * 6.3);
-        const z = (i % 2 ? 0.1 : -0.08) * (0.4 + t * 0.6);
-        const mat = i % 2 ? this.velvet : this.velvetDark;
-        const geo = new T.CylinderGeometry(0.2, 0.26, 6.1, 6, 1, false);
-        const fold = this.#mesh(geo, mat, pivot, x, STAGE_Y + 3.06, z, i % 2 === 0);
-        fold.scale.x = 1.35;
-        folds.push(fold);
-        this.curtainFolds.push({ mesh: fold, index: i });
-      }
+      pivot.name = side < 0 ? "curtain-left" : "curtain-right";
+      // A tiny front-to-back offset prevents coplanar overlap at the centre seam.
+      pivot.position.set(side * CURTAIN_ANCHOR, 0, STAGE_FRONT - 0.33 + (side > 0 ? 0.045 : 0));
+      const mesh = this.#mesh(theatreCurtainGeometry(side, this.budget.curtainFolds), this.velvet, pivot);
+      mesh.name = "theatre-velvet-panel";
       this.curtainGroup.add(pivot);
-      return pivot;
-    };
-    this.curtainLeft = makePanel(-1);
-    this.curtainRight = makePanel(1);
-    // Scalloped valance across the top of the proscenium.
-    for (let i = 0; i < 9; i++) {
-      const x = -6.4 + i * 1.6;
-      const swag = this.#mesh(new T.SphereGeometry(0.86, 10, 8), i % 2 ? this.velvetDark : this.velvet, this.curtainGroup, x, 7.0, STAGE_FRONT - 0.45, false);
-      swag.scale.set(1.12, 0.32, 0.35);
+      this.curtainPanels.push({ side, pivot, mesh });
     }
-    for (const s of [-1, 1]) {
-      this.#mesh(new T.CylinderGeometry(0.08, 0.08, 6.2, 6), this.gold, this.curtainGroup, s * 7.02, STAGE_Y + 3.05, STAGE_FRONT - 0.28, false);
-    }
-    this.curtainTieBacks = [-1, 1].map((s) => {
-      const tie = this.#mesh(new T.TorusGeometry(0.56, 0.07, 6, 12), this.gold, this.curtainGroup, s * 4.65, STAGE_Y + 2.5, STAGE_FRONT - 0.4, false);
-      tie.rotation.y = Math.PI / 2;
+    this.curtainLeft = this.curtainPanels[0].pivot;
+    this.curtainRight = this.curtainPanels[1].pivot;
+    // Fixed, continuous scalloped valance conceals the track and top seam.
+    this.valance = this.#mesh(valanceGeometry(), this.valanceMaterial, this.curtainGroup, 0, 0, STAGE_FRONT - 0.04, false);
+    this.valance.name = "theatre-valance";
+    const rail = this.#mesh(new T.CylinderGeometry(0.045, 0.045, 14.4, 10), this.gold, this.curtainGroup, 0, 7.02, STAGE_FRONT + 0.12, false);
+    rail.rotation.z = Math.PI / 2;
+    this.curtainTieBacks = [-1, 1].map((side) => {
+      const tie = this.#mesh(new T.TorusGeometry(0.43, 0.045, 6, 16), this.gold, this.curtainGroup, side * 6.58, STAGE_Y + 2.5, STAGE_FRONT - 0.51, false);
+      tie.rotation.x = Math.PI / 2;
+      tie.visible = false;
       return tie;
     });
   }
@@ -665,7 +721,13 @@ export class TheatreView {
     this.touch = touch;
     this.budget = theatreBudget(tier, { touch });
     for (const group of this.detailGroups) group.visible = this.budget.performerDetails;
-    for (const fold of this.curtainFolds) fold.mesh.visible = fold.index < this.budget.curtainFolds;
+    for (const { mesh, side } of this.curtainPanels) {
+      if (mesh.geometry.userData.folds !== this.budget.curtainFolds) {
+        mesh.geometry.dispose();
+        mesh.geometry = theatreCurtainGeometry(side, this.budget.curtainFolds);
+      }
+      mesh.castShadow = this.budget.shadows;
+    }
     this.washLights.forEach((light, i) => {
       light.visible = i < this.budget.lights;
       light.castShadow = this.budget.shadows && i === 0;
@@ -712,17 +774,21 @@ export class TheatreView {
     this.currentKey += (cue.key - this.currentKey) * dtCue;
     this.currentRim += (cue.rim - this.currentRim) * dtCue;
     this.currentGear += (cue.gear - this.currentGear) * dtCue;
+    const stageLevel = Number.isFinite(snap.stageLevel) ? Math.max(0, Math.min(1, snap.stageLevel)) : 1;
+    const lightTarget = cue.id === "blackout" ? 0 : stageLevel;
+    this.currentLevel += (lightTarget - this.currentLevel) * (calm ? 1 : dtCue);
+    if (Math.abs(this.currentLevel - lightTarget) < 0.004) this.currentLevel = lightTarget;
 
     this.washLights.forEach((light, i) => {
       if (!light.visible) return;
       light.color.copy(this.currentColor);
-      light.intensity = (8 + this.currentStage * 9) * (i === 0 ? 1 : 0.62) * (0.86 + 0.18 * night);
+      light.intensity = (8 + this.currentStage * 9) * (i === 0 ? 1 : 0.62) * (0.86 + 0.18 * night) * this.currentLevel;
     });
     const speaker = snap.speakingId ? this.performers.get(snap.speakingId) : null;
     this.spotLights.forEach((spot, i) => {
       if (!spot.visible) return;
       const active = cue.spots > 0;
-      spot.intensity = active ? (i === 0 ? 18 : 12) * this.currentKey : 0;
+      spot.intensity = active ? (i === 0 ? 18 : 12) * this.currentKey * this.currentLevel : 0;
       spot.color.copy(this.currentColor).lerp(new T.Color(0xfff3d0), 0.35);
       if (i === 0 && speaker) {
         spot.target.position.lerp(new T.Vector3(speaker.base.x, STAGE_Y + 1.0, speaker.base.z), step === 0 ? 1 : Math.min(1, step * 3));
@@ -731,18 +797,15 @@ export class TheatreView {
       }
     });
 
-    // Curtains open for a running or paused show and close when stopped.
-    const curtainTarget = snap.status === "playing" || snap.status === "paused" ? 1 : 0;
-    this.curtainOpen += (curtainTarget - this.curtainOpen) * (step === 0 ? 1 : Math.min(1, step * 2.6));
-    const curtainScale = 1 - this.curtainOpen * 0.68;
-    this.curtainLeft.scale.x = curtainScale;
-    this.curtainRight.scale.x = curtainScale;
-    this.curtainLeft.position.x = -7.05 + (1 - curtainScale) * 1.2;
-    this.curtainRight.position.x = 7.05 - (1 - curtainScale) * 1.2;
-    this.curtainTieBacks.forEach((tie, i) => {
-      tie.position.x = (i === 0 ? -1 : 1) * (4.65 - (1 - curtainScale) * 2.1);
-      tie.visible = this.curtainOpen > 0.12;
-    });
+    // Auto follows the mock show; manual targets survive pause/stop and cast changes.
+    const curtainTarget = theatreCurtainTarget(snap.status, snap.curtainOverride);
+    this.curtainOpen = theatreCurtainStep(this.curtainOpen, curtainTarget, step, snap.curtainSpeed, calm);
+    const curtainScale = 1 - this.curtainOpen * (1 - CURTAIN_STACK);
+    for (const { pivot } of this.curtainPanels) {
+      pivot.scale.x = curtainScale;
+      pivot.scale.z = 1 + this.curtainOpen * 0.3;
+    }
+    this.curtainTieBacks.forEach((tie) => { tie.visible = this.curtainOpen > 0.88; });
 
     // Gears and flywheel turn with the cue; reduced motion keeps them slow.
     const gearScale = calm ? 0.35 : 1;
@@ -803,14 +866,12 @@ export class TheatreView {
   get lamps() {
     const out = [];
     if (!this.visible) return out;
-    for (const [x, y, z, power] of [
-      [0, 5.85, -7.0, 0.9],
-      [0, 6.1, -19.0, 1.25],
-      [-4.8, 5.4, -17.5, 0.7],
-      [4.8, 5.4, -17.5, 0.7],
-    ]) {
-      const p = theatreLocalToWorld({ x, y, z });
-      out.push({ x: p.x, y: p.y, z: p.z, power, color: new T.Color(this.currentColor) });
+    const house = theatreLocalToWorld({ x: 0, y: 5.85, z: -7 });
+    out.push({ ...house, power: 0.9, color: new T.Color(THEATRE_CUES.house.color) });
+    for (const light of [...this.washLights, ...this.spotLights]) {
+      if (!light.visible || light.intensity < 0.01) continue;
+      const p = theatreLocalToWorld(light.position);
+      out.push({ ...p, power: light.intensity / 14, color: light.color });
     }
     return out;
   }
@@ -826,6 +887,8 @@ export class TheatreView {
       budget: { ...this.budget },
       cue: this.cueId,
       curtainOpen: Math.round(this.curtainOpen * 1000) / 1000,
+      curtainPanels: this.curtainPanels.length,
+      stageLevel: Math.round(this.currentLevel * 1000) / 1000,
       performers: [...this.performers.values()].map((p) => ({ id: p.id, active: p.active, speaking: p.speaking, expression: p.expression })),
       gears: this.gears.length,
       washLights: this.washLights.filter((l) => l.visible).length,

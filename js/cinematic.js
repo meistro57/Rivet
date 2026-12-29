@@ -189,6 +189,7 @@ export class CinematicRenderer {
     this.fieldUniforms = {
       tPos: v(null), shift: v(new T.Vector3()), box: v(new T.Vector3(40, 20, 40)), wind: v(new T.Vector3()), dt: v(0), fall: v(1), swirl: v(1), side: v(side), size: v(0.03), stretch: v(0), pixel: v(0.002), kind: v(1),
       dryMin: v(this.world.dry?.min ?? NOWHERE), dryMax: v(this.world.dry?.max ?? NOWHERE),
+      dryTheatreMin: v(this.world.dryTheatre?.min ?? NOWHERE), dryTheatreMax: v(this.world.dryTheatre?.max ?? NOWHERE),
     };
     this.passes.move = this.#pass(FIELD_MOVE, this.fieldUniforms);
     const g = new T.InstancedBufferGeometry();
@@ -295,6 +296,9 @@ export class CinematicRenderer {
     let n = 0;
     for (const l of this.extraLamps) {
       if (n >= max) break;
+      // Optional venues must not take the whole renderer down with malformed lamps.
+      if (!l?.color?.isColor || l.power <= 0 ||
+        ![l.x, l.y, l.z, l.power, l.color.r, l.color.g, l.color.b].every(Number.isFinite)) continue;
       u.lampAt.value[n].set(l.x, l.y, l.z, l.power);
       u.lampColor.value[n++].copy(l.color);
     }

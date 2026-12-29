@@ -15,6 +15,11 @@ import {
   prepareExternalLaunch,
 } from "./arcade-core.js";
 
+// Avoid redundant writes to live regions or focused controls on timer refresh.
+const setChanged = (node, prop, value) => {
+  if (node[prop] !== value) node[prop] = value;
+};
+
 const TABS = Object.freeze([
   Object.freeze({ id: "catalog", label: "Game Catalog" }),
   Object.freeze({ id: "meetup", label: "Meetup Lounge" }),
@@ -323,11 +328,11 @@ export function createArcadePanel({
       }
     }
     if (meetupFeedback) {
-      meetupStatus.hidden = false;
-      meetupStatus.className = meetupFeedback.error ? "arcade-feedback error" : "arcade-feedback ok";
-      meetupStatus.textContent = meetupFeedback.text;
+      setChanged(meetupStatus, "hidden", false);
+      setChanged(meetupStatus, "className", meetupFeedback.error ? "arcade-feedback error" : "arcade-feedback ok");
+      setChanged(meetupStatus, "textContent", meetupFeedback.text);
     } else {
-      meetupStatus.hidden = true;
+      setChanged(meetupStatus, "hidden", true);
     }
   }
 
@@ -470,29 +475,29 @@ export function createArcadePanel({
   function renderPadStates() {
     for (const item of padButtons) {
       item.btn.classList.toggle("lit", item.pad.id === litPad);
-      item.btn.disabled = playingPattern || challengeState.status !== "ready";
+      setChanged(item.btn, "disabled", playingPattern || challengeState.status !== "ready");
     }
   }
 
   function renderChallenges(force = true) {
     const progress = getProgress();
     const best = Math.max(challengeState.best, progress.bestSequence ?? 0);
-    challengeStatus.textContent = challengeState.status === "ready"
+    setChanged(challengeStatus, "textContent", challengeState.status === "ready"
       ? `Round ${challengeState.round} · Streak ${challengeState.score} · Personal best ${best}`
-      : `Personal best streak: ${best}`;
+      : `Personal best streak: ${best}`);
     if (challengeState.status === "idle") {
-      patternCue.textContent = "Press Start to light up a 4-pad retro neon pattern.";
+      setChanged(patternCue, "textContent", "Press Start to light up a 4-pad retro neon pattern.");
     }
-    startChallengeBtn.textContent = challengeState.status === "ready" ? "Restart Sprint" : "Start Neon Sequence Sprint";
-    shareScoreBtn.disabled = best <= 0;
+    setChanged(startChallengeBtn, "textContent", challengeState.status === "ready" ? "Restart Sprint" : "Start Neon Sequence Sprint");
+    setChanged(shareScoreBtn, "disabled", best <= 0);
     renderPadStates();
 
     if (challengeFeedback) {
-      challengeMsg.hidden = false;
-      challengeMsg.className = challengeFeedback.error ? "arcade-feedback error" : "arcade-feedback ok";
-      challengeMsg.textContent = challengeFeedback.text;
+      setChanged(challengeMsg, "hidden", false);
+      setChanged(challengeMsg, "className", challengeFeedback.error ? "arcade-feedback error" : "arcade-feedback ok");
+      setChanged(challengeMsg, "textContent", challengeFeedback.text);
     } else {
-      challengeMsg.hidden = true;
+      setChanged(challengeMsg, "hidden", true);
     }
 
     const visited = new Set(progress.visitedZones ?? []);
@@ -525,13 +530,13 @@ export function createArcadePanel({
   function renderReturnBanner() {
     const ret = getReturnStatus();
     if (ret?.returned) {
-      returnBanner.hidden = false;
-      returnBanner.textContent = `Back in Meistro’s Circus Arcade. Your Rivet session is active.`;
+      setChanged(returnBanner, "hidden", false);
+      setChanged(returnBanner, "textContent", `Back in Meistro’s Circus Arcade. Your Rivet session is active.`);
     } else if (ret && !ret.returned) {
-      returnBanner.hidden = false;
-      returnBanner.textContent = `External tab requested (${ret.host}). Rivet stays here; check popup settings if no tab appeared.`;
+      setChanged(returnBanner, "hidden", false);
+      setChanged(returnBanner, "textContent", `External tab requested (${ret.host}). Rivet stays here; check popup settings if no tab appeared.`);
     } else {
-      returnBanner.hidden = true;
+      setChanged(returnBanner, "hidden", true);
     }
   }
 

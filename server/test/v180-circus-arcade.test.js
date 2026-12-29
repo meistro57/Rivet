@@ -617,7 +617,10 @@ test("arcade panel refresh preserves catalog DOM nodes and updates the return ba
     const node = {
       tagName: tag.toUpperCase(),
       className: "",
-      textContent: "",
+      _text: "",
+      textWrites: 0,
+      get textContent() { return this._text; },
+      set textContent(value) { this._text = value; this.textWrites++; },
       hidden: false,
       disabled: false,
       value: "",
@@ -656,9 +659,12 @@ test("arcade panel refresh preserves catalog DOM nodes and updates the return ba
       ],
     });
     let returnStatus = null;
+    let bestSequence = 0;
     const panel = createArcadePanel({
       catalog,
       getReturnStatus: () => returnStatus,
+      getProgress: () => ({ bestSequence, visitedZones: [], loungeWaved: false }),
+      onMeetHere: () => ({ ok: true }),
       onLaunch: (plan, game) => {
         returnStatus = { title: game.title, host: plan.host, launchedAt: Date.now(), returned: false };
         return { ok: true, requested: true };
@@ -692,6 +698,32 @@ test("arcade panel refresh preserves catalog DOM nodes and updates the return ba
       launchPostClick,
       "launch button preserved when return banner updates",
     );
+    // Repeated timer ticks must not re-announce identical live status text.
+    const count = (n) => n.textWrites;
+    const bannerWrites = count(banner);
+    panel.refresh(); panel.refresh();
+    assert.equal(count(banner), bannerWrites);
+    const button = (label) => panel.node.findAll((n) => n.tagName === "BUTTON" && n.children.includes(label))[0];
+    button("Meetup Lounge").listeners.click[0]();
+    button('Post "Meet Here" in Town Chat').listeners.click[0]();
+    const feedback = panel.node.findAll((n) => n.className === "arcade-feedback ok" && n.textContent.includes("Posted"))[0];
+    assert.match(feedback.textContent, /Posted/);
+    const feedbackWrites = count(feedback);
+    panel.refresh(); panel.refresh();
+    assert.equal(count(feedback), feedbackWrites);
+    button("Challenges").listeners.click[0]();
+    const status = panel.node.findAll((n) => n.className === "arcade-status")[0];
+    const cue = panel.node.findAll((n) => n.className === "arcade-pattern-cue")[0];
+    const statusWrites = count(status), cueWrites = count(cue);
+    panel.refresh(); panel.refresh();
+    assert.equal(count(status), statusWrites);
+    assert.equal(count(cue), cueWrites);
+    bestSequence = 4;
+    panel.refresh();
+    assert.match(status.textContent, /4/);
+    assert.equal(count(status), statusWrites + 1);
+    panel.refresh();
+    assert.equal(count(status), statusWrites + 1);
     panel.dispose();
   } finally {
     globalThis.document = prevDoc;

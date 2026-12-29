@@ -268,7 +268,6 @@ export class PublicWorksView {
     this.seenRevision = -1;
     this.tier = "";
     this.budget = publicWorksBudget("medium", { touch });
-    this.lamps = [];
     this.group = new T.Group();
     this.group.name = "public-works";
     scene.add(this.group);
@@ -498,12 +497,16 @@ export class PublicWorksView {
       this.group.add(light);
       this.lights.push(light);
     }
-    for (const [x, py, z] of [
-      [this.manifest.build.x - 3.2, this.padY + 6.4, this.manifest.build.z - 3.2],
-      [this.manifest.build.x + 3.2, this.padY + 6.4, this.manifest.build.z + 3.2],
-    ]) {
-      this.lamps.push([x, py, z]);
-    }
+  }
+
+  // Cinematic consumes coloured world-space light descriptors, not World.lamps
+  // coordinate triples. Derive them from the same active ceremony lights as Classic.
+  get lamps() {
+    return this.lights.filter((light) => light.userData.enabledBudget && light.visible && light.intensity > 0)
+      .map((light) => ({
+        x: light.position.x, y: light.position.y, z: light.position.z,
+        power: light.intensity * 0.25, color: light.color,
+      }));
   }
 
   setLayer(layer) {
