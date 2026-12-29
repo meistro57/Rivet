@@ -4,6 +4,8 @@ Updated **2026-12-29** · **v0.6.0** to **v0.12.0** are on main: Mission 05, foo
 
 Rivet is a human-first shared town. People already meet, ride trains, chat and play on desktop and mobile. The next step is to give that town durable institutions, interactive attractions, weather and construction, then introduce clearly identified AI residents with bounded roles.
 
+**v0.19.2 rendering hotfix:** Public Works/Cinematic light descriptors, creek foam shader, and football geometry warning; no live flag changes.
+
 ## The Misfits connection
 
 [Misfits](https://github.com/meistro57/Misfits) is Mark's earlier AI-first simulation project: its README describes individual AI personalities, memory, relationships, emergent dialogue, configurable chaos and an architect who changes the environment. Rivet reverses the order: **establish real human multiplayer first, then invite AI characters into a world people already inhabit**. Explore reusable concepts or adapters after reviewing Misfits' actual code; do not assume its features are already integrated or migrate its data blindly. Human agency and consent stay central. The town itself is not an experiment on unsuspecting participants.
