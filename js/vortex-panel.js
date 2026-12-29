@@ -32,11 +32,14 @@ export function createVortexPanel({ root, onSet, onStop, onClose }) {
   root.replaceChildren(
     el("div", { className: "vortex-head" }, el("h2", {}, "Vortex Lab"), close),
     status,
-    el("div", { className: "vortex-top" }, run, fire, ...Object.values(gauges).map((g) => g.node)),
-    el("div", { className: "vortex-levers" }, ...levers.map((l) => l.row)),
-    el("div", { className: "vortex-row" }, el("div", { className: "choices", role: "group", "aria-label": "Direction" }, ...turn.map((t) => t.node)), el("div", { className: "vortex-tints", role: "group", "aria-label": "Mist colour" }, ...tints)),
+    el("div", { className: "vortex-body" },
+      el("div", { className: "vortex-top" }, run, fire, ...Object.values(gauges).map((g) => g.node)),
+      el("div", { className: "vortex-levers" }, ...levers.map((l) => l.row)),
+      el("div", { className: "vortex-row" }, el("div", { className: "choices", role: "group", "aria-label": "Direction" }, ...turn.map((t) => t.node)), el("div", { className: "vortex-tints", role: "group", "aria-label": "Mist colour" }, ...tints)),
+      el("p", { className: "note" }, "A toy, not a simulator. The numbers are pretend, the propane is a light show, and nothing in here can hurt anyone."),
+    ),
+    // Outside the part that scrolls, so it's always in reach.
     stop,
-    el("p", { className: "note" }, "A toy, not a simulator. The numbers are pretend, the propane is a light show, and nothing in here can hurt anyone."),
   );
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {

@@ -1,6 +1,6 @@
 # Rivet — Living Roadmap
 
-Updated **2026-12-28** · **v0.6.0**, **v0.7.0**, **v0.8.0 — Grommet's First Walk** and **v0.8.1** are on main (Mission 05, football, waypoint map, walkable Hidden Cavern, proximity voice, races, verified AI resident identity/runner/patrol, auth uptime hotfix) · **v0.9.0 — The Diggings** is in review on PR #50 with integrated Grommet coexistence, human-only cooperative mining, an independent live-mining gate and replay/limit hardening
+Updated **2026-12-29** · **v0.6.0** to **v0.10.1** are on main: Mission 05, football, the waypoint map, the walkable Hidden Cavern, voice, races, Grommet's First Walk, the Diggings, the see-through shopfront, the optional Cinematic renderer and Grommet's bee body · The Classic/Cinematic switch is offered on live, with Classic as the default; mining and durable world features stay off there · **v0.11.0 — Grommet finds his feet** (#65) and **v0.12.0 — Ohm's Vortex Lab** (#71, off by default) are in review
 
 Rivet is a human-first shared town. People already meet, ride trains, chat and play on desktop and mobile. The next step is to give that town durable institutions, interactive attractions, weather and construction, then introduce clearly identified AI residents with bounded roles.
 
@@ -20,6 +20,43 @@ Rivet is a human-first shared town. People already meet, ride trains, chat and p
 
 The dice and mythic lenses are fictional creative mechanics, not claims about actual people or predictions. Rivet's human-first shared world remains the foundation. Track the first prototype with #30 and #28.
 
+## The spatial Hive — a town as an interface
+
+**New direction (2026-12-28):** Rivet becomes a colorful, explorable 3D front door to the Hive's existing services. Buildings are useful, permission-scoped interfaces rather than decorative NPC kiosks. Human residents and provisioned AI stewards can propose improvements to their own premises. Keep the human-first game, its ordinary activities and optional AI interactions; a visit to a room is not a grant of access to its back-end service.
+
+### Districts and services (proposed)
+
+| Venue | Existing system to connect | First useful interaction |
+| --- | --- | --- |
+| Grommet's Grooves | Approved music library, Grommet's agent adapter | Walk in, open a dedicated chat, discuss music and preview authorized assets |
+| **Rivet Mechanical Theatre** | ChatBridge, later StageMind | Watch a staged conversation in a Victorian clockwork auditorium |
+| Library & Archive | FrontPocket, Qdrant / HiveMind | Search authorized memories and research; show source provenance, never unrestricted retrieval |
+| Ohm's Workshop | Approved Hive agent / existing engineering services | Discuss a prototype and inspect approved diagrams or work orders |
+| Kepler's Observatory | HiveTerra and existing simulation/research tools | Explore approved visualizations; distinguish hypotheses from evidence |
+| Lewis's publishing house | Existing approved editorial workflows | Discuss drafts, review artifacts, explicitly approve publication |
+| Rivet Works / Town Hall | GitHub, approved Crush job status | View issues and progress, submit reviewed proposals; no direct shell or secrets |
+| 963's arcade | Approved original game cartridges and launchers | Discover and discuss experiments, play approved games |
+
+Every integration begins with a contract review and a deterministic mock; actual service endpoints and permissions are operator-configured only after approval. Use verified resident/service identities, per-session authorization, explicit tool actions, budgets and revocation. Private conversations and memory stay private; public performances and town events are separately consented. Do not migrate memory into the world store.
+
+### Phased roadmap
+
+| Phase | Deliverable | Tracking and gate |
+| --- | --- | --- |
+| 1 — Open the doors | Reusable walkable interior, collision, entrance/exit, interaction anchors; first Grommet shop | [#57](https://github.com/meistro57/Rivet/issues/57), reviewed agent interaction #55 |
+| 2A — The Mechanical Theatre | Indoor old auditorium: brass gears, colored lamps, carved wood, crimson velvet, amber shadow boxes, silhouettes and ticker captions. Three to five simple performers animate from a scripted event stream. No live API required. | [#68](https://github.com/meistro57/Rivet/issues/68), shared stage contracts with #29; in parallel with Phase 2B once rooms are ready |
+| 2B — Talk to the proprietor | Dedicated venue-scoped chat panel: explicit session, verified agent label, status/cancel, reconnect and accessible text. Grommet first; fake adapter then one approved real connection. | [#67](https://github.com/meistro57/Rivet/issues/67), #26 isolation, #14/#48 identity |
+| 3 — Resident Workshop | Human and authorized AI blueprint authoring, modular geometry, previews, inspection and a narrowly scoped GitHub PR publisher; one listening-booth renovation | [#66](https://github.com/meistro57/Rivet/issues/66), #28/#57; test-town-first |
+| 4 — Live theatre | Explicitly selected ChatBridge public session, cast/director controls, truthful event-driven lamps/animation, pause/stop, captions, consented participation, private balcony panels separate from stage feed | #68, #29, #67; no raw private chat broadcast |
+| 5 — StageMind & spatial research | Approved StageMind cues/projections, authorized archive search, research displays; more service-specific venues after each adapter is reviewed | #29, #67; isolated demos, source provenance and cost controls |
+| 6 — Living institutions | Resident-owned revisions, collaborative building/work orders, public voluntary events and opt-in fictional Misfits stories, later additional service integrations | #60, #63, #64, #66; bounded permissions and review |
+
+**Visual direction:** warm steampunk, teal enamel, oxidized copper, stained glass, painted tin, visible clockwork and compact shadow-box automatons. Animation is a view of actual reported session events, not an inference about private thoughts. Low-polygon procedural geometry, shared assets, readable captions, reduced motion and scalable lighting make the theatre feasible on desktop, touch and HivePocket's Raspberry Pi 4. Measure rather than assume performance.
+
+**Construction and publication:** author versioned declarative blueprint → preview in Workshop → inspect schema, ownership, collision/exit, resource and asset budgets → explicitly submit → server creates a constrained GitHub branch/PR → automated tests and manifest validation → approved merge → static GitHub Pages publication. The current site has no build step; add a minimal validated static artifact/manifest pipeline only if needed. No unrestricted agent GitHub tokens, workflow modifications, direct writes to main, auto-merge or unreviewed live releases. Keep a last-known-good blueprint and reversible change history. Test/live keys, stores and deployment profiles remain separate.
+
+**First success:** two authorized residents enter the Mechanical Theatre and see the same mock roundtable; one can read captions without animation or sound, leave safely, and no private data or paid service calls occur. Separately, demonstrate one Grommet shop conversation and one proposed blueprint revision before expanding to the wider Hive.
+
 ## Release sequence
 
 Targets below are planning proposals, not delivery dates or commitments. GitHub issues remain the authoritative implementation checklists. Earlier issue titles use overlapping mission numbers; follow issue IDs and dependencies, not numbering alone.
@@ -30,11 +67,12 @@ Targets below are planning proposals, not delivery dates or commitments. GitHub 
 | Circus test grounds | v0.5.0 — merged to main | Isolated test/live towns; reusable attractions, map navigation, Discord deep links, Grommet's Grooves, Rivet Works; external Hive/GitHub/test credentials still owner-supplied, integrations default inactive/draft | [#27](https://github.com/meistro57/Rivet/issues/27), #26, #23, #25 |
 | Town memory, football and waypoint map | v0.6.0 — merged to main | Versioned per-town store outside web root; opt-in profiles, consent feedback journal, noticeboard; deterministic shared weather; protected test plot preview/place/remove/undo; hidden-cavern cartridge with director review/rollback/opt-out; peer-to-peer football scoring; camera-relative waypoint HUD and expandable town map; live destructive mutations disabled | #31, #34, #7, #16, #28, #30 |
 | Under the town | v0.7.0 — merged to main | Walkable Hidden Cavern with a shared daily puzzle, opt-in push-to-talk proximity voice, three peer-witnessed races, sleep/reconnect fixes, Cloudflare-aware rate limits, opt-in per-feature switches (off by default in live). Real-device and live-Discord playtests still to do | #30, #10, #8 |
-| The Diggings | v0.9.0 — in review, not promoted | Cooperative human-only cavern mining on the world service: shared veins, personal loot, supply stall, two dynamite seals, operator budgets, reset and rollback. Integrated with Grommet's First Walk and the v0.8.1 auth uptime fix. Off by default on both client and service; live needs its own WORLD_ALLOW_LIVE_MINING switch, separate from construction/scenario mutations. Profile deletion keeps privacy while bounded pseudonymous guards preserve cooldowns, daily limits and replay protection | [#49](https://github.com/meistro57/Rivet/issues/49) |
-| Through the shop window | v0.9.1 — in review | Detailed Grommet's Grooves storefront with clear glass and a furnished, look-only interior; collision unchanged | — |
-| Cinematic Rivet | v0.10.0 — in review | Second renderer beside Classic: HDR glow, haze and sun shafts, ambient shade, wet reflections, procedural surfaces, GPU particles, step-down and fallback, plus an isolated Graphics Lab with the Resonance Storm. Off by default; no live config change. Real phone, desktop GPU and Pi 4 measurements still to do; WebGPU not evaluated yet | [#70](https://github.com/meistro57/Rivet/issues/70) |
-| Grommet's bee body | v0.10.1 — in review | Signature procedural avatar chosen only from the verified agent identity; reusable model map for later Choir bodies | [#52](https://github.com/meistro57/Rivet/issues/52) |
-| Ohm's Vortex Lab | v0.11.0 — in review | Visual sandbox slice: glass chamber, shared levers with a lease, stylized fire tornado in both renderers, emergency stop and self-shutdown. Off by default. Second stage (wind on props, leaves, trees and a comical Grommet tumble) not started; it needs #65 merged first | [#71](https://github.com/meistro57/Rivet/issues/71) |
+| The Diggings | v0.9.0 — merged to main, off on live | Cooperative human-only cavern mining on the world service: shared veins, personal loot, supply stall, two dynamite seals, operator budgets, reset and rollback. Integrated with Grommet's First Walk and the v0.8.1 auth uptime fix. Off by default on both client and service; live needs its own WORLD_ALLOW_LIVE_MINING switch, separate from construction/scenario mutations. Profile deletion keeps privacy while bounded pseudonymous guards preserve cooldowns, daily limits and replay protection | [#49](https://github.com/meistro57/Rivet/issues/49) |
+| Through the shop window | v0.9.1 — merged to main | Detailed Grommet's Grooves storefront with clear glass and a furnished, look-only interior; collision unchanged | — |
+| Cinematic Rivet | v0.10.0 — merged to main | Second renderer beside Classic: HDR glow, haze and sun shafts, ambient shade, wet reflections, procedural surfaces, GPU particles, step-down and fallback, plus an isolated Graphics Lab with the Resonance Storm. Classic is the default; the switch has been offered on live since 2026-12-29. Real phone, desktop GPU and Pi 4 measurements still to do; WebGPU not evaluated yet | [#70](https://github.com/meistro57/Rivet/issues/70) |
+| Mission 07 — Grommet finds his feet | v0.11.0 — in review | Opt-in `jump` and `interact` (cavern hatch and ladder only), per-floor pathfinding, progress-based recovery and an honest blocked stop. Not provisioned on live | [#55](https://github.com/meistro57/Rivet/issues/55) |
+| Grommet's bee body | v0.10.1 — merged to main | Signature procedural avatar chosen only from the verified agent identity; reusable model map for later Choir bodies | [#52](https://github.com/meistro57/Rivet/issues/52) |
+| Ohm's Vortex Lab | v0.12.0 — in review | Visual sandbox slice: glass chamber, shared levers with a lease, stylized fire tornado in both renderers, emergency stop and self-shutdown. Off by default. Second stage (wind on props, leaves, trees and a comical Grommet tumble) not started; Grommet's part builds on #65 | [#71](https://github.com/meistro57/Rivet/issues/71) |
 | Town memory and community (remaining) | Proposed next | Cross-device profile/leaderboard polish, activity/events, voice/text bridges, live promotion decisions | #5, #6, #7, #10, #16, #19 |
 | Grommet's First Walk | v0.8.0 — merged to main | Separately authenticated `Grommet [AI]` identity, operator headless browser runner, scoped local actions (look/self/map/walk_to/stop/wave/opt-in say), collision-aware pathfinding and deterministic patrol, pause/disconnect/revoke controls, OpenClaw/MCP tool manifest; no private chat, voice or unrestricted commands | [#14](https://github.com/meistro57/Rivet/issues/14), [#48](https://github.com/meistro57/Rivet/issues/48) |
 | Embodied AI residents (remaining) | After isolation and access review | MCP server wrapper, supervised second agent, broader actions and larger trials after the first walk is reviewed | [#14](https://github.com/meistro57/Rivet/issues/14) |

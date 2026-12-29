@@ -1,4 +1,4 @@
-# Ohm's Vortex Lab (v0.11.0, issue #71)
+# Ohm's Vortex Lab (v0.12.0, issue #71)
 
 A glass chamber with a tornado in it, on its own platform beyond the north-west
 corner of town. Walk up either ramp to the console and press E (or tap) to take the
@@ -27,7 +27,7 @@ was. It needs no server, account or world service. Try it in the test town first
 | Clockwise / Anticlockwise | Slows, stops and winds up the other way |
 | Pretend propane, Ignite / Put it out | Turns it into a fire tornado. Ignite needs a running vortex and some propane |
 | Mist colour | Five tints |
-| Emergency stop | Back to rest at once, and locked for three seconds |
+| Emergency stop | Back to rest at once, and locked for three seconds. Always in view, however far the desk is scrolled |
 | Step away (Esc) | Gives up the levers |
 
 The physical levers, gauges and warning light on the 3D console follow the real
@@ -67,7 +67,7 @@ makes it catch over a few seconds instead of with a whoosh.
 
 The follow-up notes on #71 ask for a second, separately switched stage: wind that
 sways trees, tumbles props and carries Grommet off for a laugh. None of that is here.
-It touches agent movement, so it should follow #65.
+It touches agent movement, so it should follow #65 (v0.11.0), which this branch already includes.
 
 Not measured: a real phone or desktop graphics chip.
 

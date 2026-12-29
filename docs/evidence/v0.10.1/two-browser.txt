@@ -1,11 +1,12 @@
 PASS  Two browsers sign in through the auth service and meet over WebRTC
 PASS  The test deployment shows its TEST badge  [Experimental Laboratory — TEST]
 PASS  The world service is reachable from the game
-PASS  Cinematic starts on a phone, touch screen and all  [{"backend":"Three.js WebGL 2","tier":"medium","width":281,"height":609,"particles":0,"particleBudget":4096,"bufferMB":5.1,"calls":158,"triangles":204127}]
+PASS  Cinematic starts on a phone, touch screen and all  [{"backend":"Three.js WebGL 2","tier":"medium","width":281,"height":609,"particles":0,"particleBudget":4096,"bufferMB":5.1,"calls":160,"triangles":202595}]
 PASS  One Cinematic and one Classic player share the town and see each other
 PASS  Switching back and forth keeps your place, your sign-in and your company
 PASS  Classic comes back exactly as it was, with nothing left behind
-PASS  Losing the graphics chip drops to Classic, says so and keeps you in town  [{"fellBack":true,"told":true,"peers":1,"calls":152}]
+PASS  Losing the graphics chip drops to Classic, says so and keeps you in town  [{"fellBack":true,"told":true,"peers":1,"calls":147}]
+PASS  A failure while drawing, resizing or changing detail lands on an untouched Classic  [{"drawing":true,"resizing":true,"changing detail":true}]
 PASS  The choice is saved on this browser
 PASS  The hatch stays hidden until the scenario director triggers it
 PASS  After the trigger, both players can see the hatch
@@ -20,7 +21,7 @@ PASS  A second tab with stale memory gives nothing
 PASS  The other player is told about it once
 PASS  Reading both chalk marks completes the director's scenario and posts one notice
 PASS  The town record opens and shows the completed scenario
-PASS  Looking across the Diggings costs no more than twice the crystal hall  [hall 69 draws, 36076 triangles; Diggings 21 draws, 33414 triangles]
+PASS  Looking across the Diggings costs no more than twice the crystal hall  [hall 68 draws, 36504 triangles; Diggings 20 draws, 33606 triangles]
 PASS  Grommet [AI] is connected and visible before the cooperative mining run
 PASS  Both players are offered the same vein, and the bag button shows  [mine the coal vein (0/3)]
 PASS  The other player sees the pickaxe swing
@@ -38,28 +39,28 @@ PASS  One stick was used
 PASS  What was behind it can be picked up
 PASS  The rich vein behind it can be mined  [mine the gold vein (0/6)]
 PASS  The crystal puzzle and Heart Rivet are untouched by all this
-PASS  Grommet remains connected and walking around town while two humans mine cooperatively  [walked 10.17m over 33 samples, state patrol]
+PASS  Grommet remains connected and walking around town while two humans mine cooperatively  [walked 9.90m over 31 samples, state patrol]
 PASS  Nothing has asked for a microphone so far
 PASS  Joining voice asks exactly once each
 PASS  In voice but not talking: no audio packets leave, nothing is heard  [packets 0, level 0]
-PASS  Holding V: packets flow and the other player hears it  [packets 107, level 1.024]
+PASS  Holding V: packets flow and the other player hears it  [packets 103, level 1.024]
 PASS  The other player sees who is talking
 PASS  Letting go of V: packets stop and it goes silent  [packets 0, level 0.0000]
 PASS  Losing window focus while holding V also stops it
 PASS  36 metres away: silent  [0.0000]
-PASS  Someone put out of town stops receiving the microphone, though still connected  [level before 1.026, audio senders after 0]
+PASS  Someone put out of town stops receiving the microphone, though still connected  [level before 1.024, audio senders after 0]
 PASS  They find each other again without a reload
 PASS  Leaving voice releases the microphone
 PASS  A finish with no run behind it is only ever listed as unseen
 PASS  Everyone on the start pad goes together
-PASS  A real run is confirmed by the other browser, which watched it  [Alice 32022 ms]
+PASS  A real run is confirmed by the other browser, which watched it  [Alice 32512 ms]
 PASS  The runner's best is saved
 PASS  Human browsers have no agent action API
 PASS  Grommet appears to a human browser with an [AI] label
 PASS  Grommet has his bee body, on his own screen and everyone else's, and people don't  [[{"kind":"human","bee":false},{"kind":"agent","bee":true}]]
 PASS  Grommet's server presence is kind agent from the hive source
 PASS  An agent session does not start automatic world-service actions
-PASS  Grommet walks to the town square via real player movement  [walk=true moved=0.30 arrived=true]
+PASS  Grommet walks to the town square via real player movement  [walk=true moved=0.31 arrived=true]
 PASS  Grommet's collision-aware path avoids the fountain and solid geometry  [{"ok":true,"points":5,"throughFountain":false,"safe":true}]
 PASS  Grommet's wave is visible to the human browser
 PASS  Grommet's say is disabled until explicitly enabled
@@ -68,8 +69,10 @@ PASS  Grommet's repeated say is rate-limited
 PASS  A paused operator agent refuses movement actions
 PASS  Grommet leaves the town cleanly on disconnect
 PASS  Grommet reconnects with a fresh credential and appears again
+PASS  A hostile lab address loads normally instead of hanging the tab  [{"still":true,"calm":false,"shot":"storm","view":"classic","tier":"high","ratio":1,"t":0,"warm":12,"width":480}]
+PASS  Benchmarks never overlap, and one that fails leaves the lab ready for the next  [{"runs":["fulfilled","rejected","rejected"],"after":true,"failed":true,"again":true,"disabled":false}]
 PASS  Ten minutes asleep doesn't sign you out
 PASS  No page errors in any browser
 PASS  config.js is untouched
 
-72 of 72 checks passed
+75 of 75 checks passed

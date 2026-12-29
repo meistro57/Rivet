@@ -223,7 +223,7 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
-### Ohm's Vortex Lab (v0.11.0)
+### Ohm's Vortex Lab (v0.12.0)
 
 A walk-up glass chamber beyond the north-west corner of town. Set
 `FEATURES: { VORTEX_LAB: true }` in `config.js` to build it. It needs no server.

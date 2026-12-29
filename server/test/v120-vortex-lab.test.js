@@ -1,4 +1,4 @@
-// filename: server/test/v110-vortex-lab.test.js
+// filename: server/test/v120-vortex-lab.test.js
 // Ohm's Vortex Lab (issue #71): bounded controls, who holds them, what happens
 // when people vanish or misbehave, and that the building is solid and walkable.
 import test from "node:test";

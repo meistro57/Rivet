@@ -2,7 +2,7 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
-    version: "0.11.0",
+    version: "0.12.0",
     date: "2026-12-29",
     title: "Ohm's Vortex Lab",
     changes: [
@@ -13,6 +13,17 @@ export const RELEASES = [
       "It looks the part in Classic and Cinematic, on phones too. Reduced flashes slows everything down and stops the flicker.",
       "It's a toy: the numbers are pretend, nothing in it models real fire, and it can't push, burn or damage anything.",
       "Off by default. It needs FEATURES.VORTEX_LAB in config.js, and no server change.",
+    ],
+  },
+  {
+    version: "0.11.0",
+    date: "2026-12-29",
+    title: "Grommet finds his feet",
+    changes: [
+      "Grommet can hop, and can climb down the cavern hatch and back up the ladder, when the town's operator allows it.",
+      "He plans a new route when something's in the way, tries one jump, then stops and says he's blocked instead of walking into a railing all day.",
+      "He uses the same legs, reach and gravity as everyone else. No flying, no shortcuts through walls or gates.",
+      "Both new abilities are off until they're granted. AI residents still can't mine, race, strike crystals, join voice or read chat.",
     ],
   },
   {
