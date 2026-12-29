@@ -2,6 +2,17 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.9.1",
+    date: "2026-12-28",
+    title: "Through the shop window",
+    changes: [
+      "Grommet's Grooves has a proper shopfront: brick, stone and timber, a scalloped awning, speakers on the sign and a big record hanging over the pavement.",
+      "Its windows are real see-through glass. Look in at the packed shelves, browsing bins, counter, horn gramophone and a turntable that spins at 33 1/3.",
+      "The glass picks up the sky as you walk past, the shop lights glow after dark, and snow stays outside.",
+      "You still can't walk in, and everything you can stand on or bump into is exactly where it was.",
+    ],
+  },
+  {
     version: "0.9.0",
     date: "2026-12-28",
     title: "The Diggings",

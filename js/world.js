@@ -11,6 +11,7 @@ import { Physics } from "./physics.js";
 import { track, turn, trackDistance, LOOP, DECK, RAIL } from "./train.js";
 import { ATTRACTIONS } from "./attractions.js";
 import { CAVERN_HATCH, CONSTRUCTION_PLOT, cellCenter } from "./plot.js";
+import { RECORD_SHOP, buildRecordShop, shopGlassMaterial, shopInteriorMaterial, spinningRecord } from "./record-shop.js";
 
 export const EDGE = 128; // how far you can walk from the middle
 export const CHUNK_SIZE = 64; // static mesh chunk size for frustum culling
@@ -59,6 +60,8 @@ export class World {
     this.windows = { lit: [], dark: [] };
     this.lamps = [];
     this.signs = [];
+    this.panes = []; // clear shop glass, drawn as one mesh
+    this.dry = null; // indoor space you can see into, where snow must not fall
     this.rand = seeded(1871);
 
     this.mats = {
@@ -66,6 +69,7 @@ export class World {
       facet: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
       steel: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 }),
       glow: new T.MeshStandardMaterial({ color: 0xfff0cc, emissive: 0xffc774, emissiveIntensity: 0 }),
+      inside: shopInteriorMaterial(),
     };
 
     this.#ground();
@@ -314,37 +318,48 @@ export class World {
       const brick = bricks[(i * 3 + k * 5) % 8];
       const trim = trims[(i + k) % 4];
       const base = 0.15;
-      this.#sideBox(k, u, base, v, w, h, d, brick);
+      // The record shop has its own hollow building in the same solid outline.
+      // It still draws its share of random numbers, so the rest of town stays put.
+      const p0 = turn(k, u, front);
+      const grooves = ATTRACTIONS.find((a) => a.id === RECORD_SHOP.id);
+      const special = Math.hypot(p0.x - grooves.front.x, p0.z - grooves.front.z) < 1;
+      if (special) {
+        this.physics.box(...this.#yRect(k, u, v, w, d, base, base + h));
+        this.#recordShop(p0.x, base, p0.z, -k * (Math.PI / 2));
+      } else this.#sideBox(k, u, base, v, w, h, d, brick);
       this.#sideBox(k, u, base + h, v, w + 0.3, 0.22, d + 0.3, trim, { solid: false });
       this.#sideBox(k, u, base + h + 0.2, v, w - 0.7, 0.04, d - 0.7, this.winter ? 0xe8edf0 : 0x5a5c5e, { solid: false });
       this.physics.box(...this.#yRect(k, u, v, w, d, base + h, base + h + 0.24));
       // Shop front.
-      this.#sideBox(k, u, base, front - 0.06, w - 0.5, 3, 0.16, trim, { solid: false });
+      if (!special) this.#sideBox(k, u, base, front - 0.06, w - 0.5, 3, 0.16, trim, { solid: false });
       const yaw = -k * (Math.PI / 2);
       const face = (du, y, out, ww, hh, chance) => {
+        if (special) return void r();
         const p = turn(k, u + du, front - out);
         this.#window(p.x, y, p.z, ww, hh, yaw, chance);
       };
       face(-w * 0.21, 1.55, 0.16, w * 0.4, 1.9, 0.9);
       face(w * 0.32, 1.55, 0.16, w * 0.2, 1.9, 0.9);
-      this.#sideBox(k, u + w * 0.1, base, front - 0.17, 1.05, 2.3, 0.08, 0x3b2a20, { solid: false });
-      const stripe = [0xc8452c, 0x2f6f5c, 0x31597a, 0xd8962c][(i + k * 3) % 4];
-      const n = 9;
-      for (let j = 0; j < n; j++) {
-        const p = turn(k, u + (j - (n - 1) / 2) * ((w - 0.8) / n), front - 0.75);
-        const g = new T.BoxGeometry((w - 0.8) / n, 0.07, 1.5).rotateX(0.38).rotateY(-k * (Math.PI / 2)).translate(p.x, 3.02, p.z);
-        this.#add(g, j % 2 ? 0xf2ead8 : stripe);
+      if (!special) {
+        this.#sideBox(k, u + w * 0.1, base, front - 0.17, 1.05, 2.3, 0.08, 0x3b2a20, { solid: false });
+        const stripe = [0xc8452c, 0x2f6f5c, 0x31597a, 0xd8962c][(i + k * 3) % 4];
+        const n = 9;
+        for (let j = 0; j < n; j++) {
+          const p = turn(k, u + (j - (n - 1) / 2) * ((w - 0.8) / n), front - 0.75);
+          const g = new T.BoxGeometry((w - 0.8) / n, 0.07, 1.5).rotateX(0.38).rotateY(-k * (Math.PI / 2)).translate(p.x, 3.02, p.z);
+          this.#add(g, j % 2 ? 0xf2ead8 : stripe);
+        }
+        const sp = turn(k, u, front - 0.2);
+        this.signs.push({ text: SIGNS[(k * 6 + i) % SIGNS.length], x: sp.x, y: 3.85, z: sp.z, w: w - 1.2, yaw });
+        this.#sideBox(k, u, 3.42, front - 0.08, w - 0.9, 0.86, 0.2, 0x24312f, { solid: false });
       }
-      const sp = turn(k, u, front - 0.2);
-      this.signs.push({ text: SIGNS[(k * 6 + i) % SIGNS.length], x: sp.x, y: 3.85, z: sp.z, w: w - 1.2, yaw });
-      this.#sideBox(k, u, 3.42, front - 0.08, w - 0.9, 0.86, 0.2, 0x24312f, { solid: false });
       // Upstairs windows, front and back.
       const cols = 3 + (i % 2);
       for (let y = 5.4; y < h - 0.5; y += 2.5)
         for (let c = 0; c < cols; c++) {
           const du = (c - (cols - 1) / 2) * (w / cols);
           face(du, y, 0.03, 1.05, 1.45, 0.45);
-          this.#sideBox(k, u + du, y - 0.9, front - 0.1, 1.35, 0.12, 0.24, trim, { solid: false });
+          if (!special) this.#sideBox(k, u + du, y - 0.9, front - 0.1, 1.35, 0.12, 0.24, trim, { solid: false });
           const back = turn(k, u + du, front + d + 0.03);
           this.#window(back.x, y, back.z, 1.05, 1.45, yaw + Math.PI, 0.4);
         }
@@ -354,24 +369,52 @@ export class World {
     });
   }
 
+  /** Builds js/record-shop.js at a shop front, turned to face its street. */
+  #recordShop(x, y, z, yaw) {
+    const place = new T.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
+    const shop = buildRecordShop(
+      {
+        rand: seeded(4501), // its own numbers, so stocking shelves can't move a tree
+        geo: (g, color, mat) => this.#add(g.applyMatrix4(place), color, mat),
+        glass: (gx, gy, gz, w, h) => this.panes.push(new T.PlaneGeometry(w, h).translate(gx, gy, gz).applyMatrix4(place)),
+        sign: (s) => {
+          const p = new T.Vector3(s.x, s.y, s.z).applyMatrix4(place);
+          this.signs.push({ ...s, x: p.x, y: p.y, z: p.z, yaw });
+        },
+      },
+      { winter: this.winter },
+    );
+    const { spinner } = shop;
+    const tilt = new T.Group();
+    tilt.position.set(spinner.x, spinner.y, spinner.z).applyMatrix4(place);
+    tilt.rotation.set(spinner.tilt, yaw, 0, "YXZ");
+    this.record = new T.Mesh(spinningRecord(spinner.radius), this.mats.inside);
+    tilt.add(this.record);
+    this.scene.add(tilt);
+    const half = RECORD_SHOP.width / 2;
+    this.dry = new T.Box3(new T.Vector3(-half, 0, -RECORD_SHOP.room.depth), new T.Vector3(half, RECORD_SHOP.height, 0)).applyMatrix4(place);
+  }
+
   #attractions() {
     for (const attraction of ATTRACTIONS) {
       if (attraction.kind === "plot") continue;
       const front = attraction.front;
-      const out = front.z - Math.sign(front.z || 1) * 0.2;
-      this.#box(front.x, attraction.signY - 0.45, out, 6.4, 0.9, 0.16, 0x24312f, { solid: false });
-      this.signs.push({
-        text: attraction.name,
-        x: front.x,
-        y: attraction.signY,
-        z: out + (front.z < 0 ? 0.1 : -0.1),
-        w: 5.6,
-        yaw: attraction.facing,
-      });
-      for (const side of [-1, 1]) {
-        const sx = front.x + side * 2.55;
-        this.#box(sx, 3.55, out + (front.z < 0 ? 0.12 : -0.12), 0.58, 0.84, 0.34, 0x1f2a28, { solid: false });
-        this.#box(sx, 3.7, out + (front.z < 0 ? 0.31 : -0.31), 0.4, 0.34, 0.06, 0xe6a92f, { solid: false });
+      if (attraction.id !== RECORD_SHOP.id) {
+        const out = front.z - Math.sign(front.z || 1) * 0.2;
+        this.#box(front.x, attraction.signY - 0.45, out, 6.4, 0.9, 0.16, 0x24312f, { solid: false });
+        this.signs.push({
+          text: attraction.name,
+          x: front.x,
+          y: attraction.signY,
+          z: out + (front.z < 0 ? 0.1 : -0.1),
+          w: 5.6,
+          yaw: attraction.facing,
+        });
+        for (const side of [-1, 1]) {
+          const sx = front.x + side * 2.55;
+          this.#box(sx, 3.55, out + (front.z < 0 ? 0.12 : -0.12), 0.58, 0.84, 0.34, 0x1f2a28, { solid: false });
+          this.#box(sx, 3.7, out + (front.z < 0 ? 0.31 : -0.31), 0.4, 0.34, 0.06, 0xe6a92f, { solid: false });
+        }
       }
       const standX = front.x + 3.35;
       const standZ = attraction.entrance.z;
@@ -779,7 +822,7 @@ export class World {
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
       const mesh = new T.Mesh(geometry, this.mats[mat]);
-      mesh.castShadow = mat !== "glow";
+      mesh.castShadow = mat !== "glow" && mat !== "inside";
       mesh.receiveShadow = true;
       this.scene.add(mesh);
       list.forEach((g) => g.dispose());
@@ -801,6 +844,14 @@ export class World {
       });
       this.scene.add(im);
     }
+
+    // Clear shop glass, after the signs so lettering behind it still shows.
+    this.shopGlass = shopGlassMaterial();
+    const panes = new T.Mesh(T.mergeGeometries(this.panes, false), this.shopGlass);
+    panes.name = "shop-glass";
+    panes.renderOrder = 1;
+    this.scene.add(panes);
+    this.panes.forEach((g) => g.dispose());
 
     // Pools of light under the lamps, visible at night.
     const c = document.createElement("canvas");
@@ -937,8 +988,8 @@ export class World {
     this.snowMat = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { t: { value: 0 }, eye: { value: new T.Vector3() }, shade: { value: 1 } },
-      vertexShader: `uniform float t; uniform vec3 eye; varying float a;
+      uniforms: { t: { value: 0 }, eye: { value: new T.Vector3() }, shade: { value: 1 }, dryMin: { value: this.dry.min }, dryMax: { value: this.dry.max } },
+      vertexShader: `uniform float t; uniform vec3 eye, dryMin, dryMax; varying float a;
         void main(){
           vec3 size = vec3(60., 30., 60.);
           vec3 p = position * size;
@@ -947,6 +998,7 @@ export class World {
           p = mod(p - eye, size) - size * .5 + eye;
           vec4 v = modelViewMatrix * vec4(p, 1.);
           a = smoothstep(32., 10., -v.z);
+          if (all(greaterThan(p, dryMin)) && all(lessThan(p, dryMax))) a = 0.;
           gl_PointSize = clamp(90. / -v.z, 1.5, 9.);
           gl_Position = projectionMatrix * v;
         }`,
@@ -1102,6 +1154,13 @@ export class World {
     const night = 1 - smooth(0.1, 0.6, light);
     this.mats.glow.emissiveIntensity = 0.1 + night * 2.2;
     this.litGlass.emissiveIntensity = night * 1.5;
+    this.mats.inside.emissiveIntensity = 0.3 + night * 0.55;
+    const g = this.shopGlass.uniforms;
+    g.sky.value.copy(u.low.value);
+    g.sun.value.copy(dir);
+    g.sunColor.value.copy(this.sun.color);
+    g.day.value = light;
+    this.record.rotation.y = -((now % 1.8) / 1.8) * Math.PI * 2; // 33 1/3 rpm
     this.signMat.emissiveIntensity = 0.12 + night * 0.7;
     this.poolMat.opacity = night * 0.8;
     this.pools.visible = night > 0.02;
