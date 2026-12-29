@@ -227,6 +227,13 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### Rendering hotfix (v0.19.2)
+
+The all-venues combination no longer sends malformed Public Works lamp coordinates
+into Cinematic; the creek water shader separates foam coverage from coloured
+illumination. Neither fix changes feature flags or service-side permissions.
+For the isolated regression commands, see [rendering hotfix verification](docs/render-hotfix.md).
+
 ### Cooperative Public Works (v0.19.0, proposed)
 
 Set `FEATURES: { CAVERN: true, MINING: true, PUBLIC_WORKS: true }` with
