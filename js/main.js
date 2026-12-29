@@ -968,6 +968,7 @@ function leaveDiscordTown(code) {
   world.setConstructionPreview(null);
   activeWorldView?.dispose?.();
   activeWorldView = null;
+  arcadeExternalReturn = null;
   worldState = null;
   profileApplied = false;
   void stopPresence();

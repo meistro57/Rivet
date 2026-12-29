@@ -129,9 +129,12 @@ cd server && npm test                                      # full combined suite
 node scripts/validate-assets.mjs                           # GLB/manifest SHA-256 check
 ```
 
-Recorded browser verification (desktop 1280×800 Classic & Cinematic, mobile
-390×844 touch, Places/Town Map waypoint, external tab launch + focus/reload
-session recovery, and SwiftShader draw-call/triangle metrics) is stored in
-[`docs/evidence/v0.18.0/`](evidence/v0.18.0/summary.md).
+Recorded browser verification from the original arcade branch (desktop
+1280×800 Classic & Cinematic, mobile 390×844 touch, Places/Town Map waypoint,
+external tab launch + focus/reload session recovery, and SwiftShader
+draw-call/triangle metrics) is stored in
+[`docs/evidence/v0.18.0/summary.md`](evidence/v0.18.0/summary.md), and the
+reconciled v0.19.1 integration verification is recorded in
+[`docs/evidence/v0.19.1/arcade-integration.md`](evidence/v0.19.1/arcade-integration.md).
 
 **Launcher note:** the browser intentionally withholds the new tab handle when opening with noopener/noreferrer. Rivet reports a launch request, not proof the external page opened. If no tab appears, check popup settings.

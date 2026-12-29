@@ -624,7 +624,7 @@ export class AgentController {
     if (!this.capabilities.has("interact")) return this.#fail("capability_denied");
     if (this.paused) return this.#fail("agent_paused");
     const wanted = input.target ?? "auto";
-    const interiorKinds = ["door", "browse", "listen", "seat", "stand", "director"];
+    const interiorKinds = ["door", "browse", "listen", "seat", "stand", "director", "converse", "arcade"];
     if (wanted !== "auto" && wanted !== "hatch" && wanted !== "ladder" && !interiorKinds.includes(wanted)) {
       return this.#fail("unknown_target");
     }
@@ -640,9 +640,11 @@ export class AgentController {
     } else if (target.kind === "hatch") {
       const result = this.ops.enterCavern?.();
       if (result && result.ok === false) return this.#fail(result.error ?? "interact_failed", { target: "hatch" });
-    } else {
+    } else if (target.kind === "ladder") {
       const result = this.ops.leaveCavern?.();
       if (result && result.ok === false) return this.#fail(result.error ?? "interact_failed", { target: "ladder" });
+    } else {
+      return this.#fail("unknown_target", { target: target.kind });
     }
     this.#holdMovement();
     const post = this.#position();

@@ -45,7 +45,12 @@ export function createArcadePanel({
   let challengeFeedback = null;
   let playingPattern = false;
   let litPad = -1;
+  let lastOffline = null;
+  let lastMeetupKey = "";
+  let lastTourKey = "";
   const timers = [];
+
+  const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
 
   const challenge = createNeonChallenge(6201 + (Date.now() % 97));
   let challengeState = challenge.snapshot();
@@ -114,6 +119,7 @@ export function createArcadePanel({
   }
 
   function renderCatalog() {
+    lastOffline = isOffline();
     for (const s of stationButtons) s.btn.setAttribute("aria-pressed", String(s.id === activeStation));
     const list = filteredGames();
     if (!selectedId || !list.some((g) => g.id === selectedId)) selectedId = list[0]?.id ?? null;
@@ -169,7 +175,7 @@ export function createArcadePanel({
     ];
 
     if (plan.ok) {
-      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      const offline = isOffline();
       const launchBtn = el(
         "button",
         {
@@ -177,7 +183,7 @@ export function createArcadePanel({
           className: "btn primary arcade-launch-btn",
           disabled: offline,
           onclick: () => {
-            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            if (isOffline()) {
               launchFeedback = { error: true, text: "You appear to be offline. Reconnect to open this external HTTPS game; your Rivet tab remains safe." };
               renderCatalog();
               return;
@@ -196,6 +202,7 @@ export function createArcadePanel({
                 text: res?.message || "Your browser blocked the new tab or the destination was unavailable. Allow pop-ups for this site and try again.",
               };
             }
+            renderReturnBanner();
             renderCatalog();
           },
         },
@@ -297,18 +304,23 @@ export function createArcadePanel({
     ),
   );
 
-  function renderMeetup() {
+  function renderMeetup(force = true) {
     const info = getMeetup();
-    meetupNotice.textContent = info.notice || safeCatalog.meetupNotice;
-    if (info.names.length) {
-      meetupRoster.replaceChildren(
-        el("p", { className: "note" }, `${info.count} verified resident${info.count === 1 ? "" : "s"} visible inside the arcade right now:`),
-        el("div", { className: "arcade-modes" }, ...info.names.map((n) => el("span", { className: "arcade-pill" }, n))),
-      );
-    } else {
-      meetupRoster.replaceChildren(
-        el("p", { className: "note" }, "You're holding down the Neon Lounge. Take a seat on a lounge stool or share an optional Meet Here note."),
-      );
+    const noticeText = info.notice || safeCatalog.meetupNotice;
+    const key = JSON.stringify([info.count, info.names, noticeText]);
+    if (force || key !== lastMeetupKey) {
+      lastMeetupKey = key;
+      meetupNotice.textContent = noticeText;
+      if (info.names.length) {
+        meetupRoster.replaceChildren(
+          el("p", { className: "note" }, `${info.count} verified resident${info.count === 1 ? "" : "s"} visible inside the arcade right now:`),
+          el("div", { className: "arcade-modes" }, ...info.names.map((n) => el("span", { className: "arcade-pill" }, n))),
+        );
+      } else {
+        meetupRoster.replaceChildren(
+          el("p", { className: "note" }, "You're holding down the Neon Lounge. Take a seat on a lounge stool or share an optional Meet Here note."),
+        );
+      }
     }
     if (meetupFeedback) {
       meetupStatus.hidden = false;
@@ -462,7 +474,7 @@ export function createArcadePanel({
     }
   }
 
-  function renderChallenges() {
+  function renderChallenges(force = true) {
     const progress = getProgress();
     const best = Math.max(challengeState.best, progress.bestSequence ?? 0);
     challengeStatus.textContent = challengeState.status === "ready"
@@ -484,14 +496,18 @@ export function createArcadePanel({
     }
 
     const visited = new Set(progress.visitedZones ?? []);
-    const items = ARCADE_FLOOR_ZONES.map((zone) => {
-      const done = visited.has(zone.id);
-      return el("li", { className: done ? "done" : "" }, `${done ? "✓" : "○"} Visit ${zone.name}`);
-    });
-    items.push(
-      el("li", { className: progress.loungeWaved ? "done" : "" }, `${progress.loungeWaved ? "✓" : "○"} Wave (1 / Emote) in the Meetup Lounge`),
-    );
-    tourList.replaceChildren(...items);
+    const tourKey = `${ARCADE_FLOOR_ZONES.map((z) => (visited.has(z.id) ? "1" : "0")).join("")}:${progress.loungeWaved ? "1" : "0"}`;
+    if (force || tourKey !== lastTourKey) {
+      lastTourKey = tourKey;
+      const items = ARCADE_FLOOR_ZONES.map((zone) => {
+        const done = visited.has(zone.id);
+        return el("li", { className: done ? "done" : "" }, `${done ? "✓" : "○"} Visit ${zone.name}`);
+      });
+      items.push(
+        el("li", { className: progress.loungeWaved ? "done" : "" }, `${progress.loungeWaved ? "✓" : "○"} Wave (1 / Emote) in the Meetup Lounge`),
+      );
+      tourList.replaceChildren(...items);
+    }
   }
 
   // ---------- Root assembly ----------
@@ -530,13 +546,22 @@ export function createArcadePanel({
     else renderChallenges();
   }
 
+  function refresh() {
+    renderReturnBanner();
+    if (activeTab === "catalog") {
+      if (isOffline() !== lastOffline) renderCatalog();
+    } else if (activeTab === "meetup") {
+      renderMeetup(false);
+    } else {
+      renderChallenges(false);
+    }
+  }
+
   render();
 
   return {
     node: root,
-    refresh() {
-      render();
-    },
+    refresh,
     dispose() {
       clearTimers();
     },

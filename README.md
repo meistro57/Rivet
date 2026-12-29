@@ -242,6 +242,7 @@ preserve the Rivet session. `rivet-arcade-catalog/1` prepares for future
 creator-approved Project963 integration without shipping any external assets or
 requests. No server change or live config edit is needed. See
 [docs/arcade.md](docs/arcade.md).
+
 ### Cooperative Public Works (v0.19.0, proposed)
 
 Set `FEATURES: { CAVERN: true, MINING: true, PUBLIC_WORKS: true }` with

@@ -27,7 +27,8 @@ import {
   seatPose,
   worldToLocal,
 } from "../../js/interior-core.js";
-import { findPath } from "../../js/agent-core.js";
+import { AgentController, findPath } from "../../js/agent-core.js";
+import { createArcadePanel } from "../../js/arcade-panel.js";
 import {
   ARCADE,
   ARCADE_AUDIO,
@@ -606,4 +607,139 @@ test("the arcade coexists cleanly with Grommet's Grooves, The Mechanical Theatre
     const y = world.physics.ground(pt.x, pt.z, 1);
     assert.equal(world.physics.collide({ x: pt.x, y, z: pt.z }, 0.34, 1.75), false, `entrance clear at ${pt.x},${pt.z}`);
   }
+});
+
+// ---------- Panel refresh focus safety & AI resident human_only enforcement ----------
+
+test("arcade panel refresh preserves catalog DOM nodes and updates the return banner on launch", () => {
+  const prevDoc = globalThis.document;
+  const makeNode = (tag) => {
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      hidden: false,
+      disabled: false,
+      value: "",
+      attrs: {},
+      listeners: {},
+      children: [],
+      classList: { toggle() {} },
+      addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = [...items]; },
+      findAll(pred, out = []) {
+        if (pred(this)) out.push(this);
+        for (const c of this.children) if (c && typeof c === "object" && c.findAll) c.findAll(pred, out);
+        return out;
+      },
+    };
+    return node;
+  };
+  globalThis.document = {
+    createElement: (tag) => makeNode(tag),
+    createTextNode: (text) => String(text),
+  };
+  try {
+    const catalog = buildArcadeCatalog({
+      ALLOWLIST_ORIGINS: ["https://arcade.example.org"],
+      CATALOG: [
+        {
+          id: "starlight-web",
+          title: "Starlight Web",
+          station: "starlight",
+          url: "https://arcade.example.org/starlight",
+          approved: true,
+          creatorPermission: true,
+        },
+      ],
+    });
+    let returnStatus = null;
+    const panel = createArcadePanel({
+      catalog,
+      getReturnStatus: () => returnStatus,
+      onLaunch: (plan, game) => {
+        returnStatus = { title: game.title, host: plan.host, launchedAt: Date.now(), returned: false };
+        return { ok: true, requested: true };
+      },
+    });
+    const cardsBefore = panel.node.findAll((n) => n.className.includes("arcade-card"));
+    const launchBefore = panel.node.findAll((n) => n.className.includes("arcade-launch-btn"))[0];
+    assert.ok(cardsBefore.length >= 1 && launchBefore);
+
+    // Periodic timer refresh must not tear down catalog cards or launch button.
+    panel.refresh();
+    const cardsAfter = panel.node.findAll((n) => n.className.includes("arcade-card"));
+    const launchAfter = panel.node.findAll((n) => n.className.includes("arcade-launch-btn"))[0];
+    assert.strictEqual(cardsAfter[0], cardsBefore[0], "catalog card DOM node preserved across refresh");
+    assert.strictEqual(launchAfter, launchBefore, "launch button DOM node preserved across refresh");
+
+    // Launching immediately reveals the return banner without waiting for a timer tick.
+    const banner = panel.node.findAll((n) => n.className === "arcade-return")[0];
+    assert.equal(banner.hidden, true);
+    launchAfter.listeners.click[0]();
+    assert.equal(banner.hidden, false);
+    assert.match(banner.textContent, /arcade\.example\.org/);
+
+    // Returning updates the banner while keeping the catalog buttons intact.
+    const launchPostClick = panel.node.findAll((n) => n.className.includes("arcade-launch-btn"))[0];
+    returnStatus.returned = true;
+    panel.refresh();
+    assert.match(banner.textContent, /Back in Meistro’s Circus Arcade/);
+    assert.strictEqual(
+      panel.node.findAll((n) => n.className.includes("arcade-launch-btn"))[0],
+      launchPostClick,
+      "launch button preserved when return banner updates",
+    );
+    panel.dispose();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test("AI resident interact on arcade and converse anchors routes to interactInterior and fails closed with human_only", () => {
+  const world = arcadeWorld();
+  const player = new Player(world.physics, NO_TRAIN);
+  const pos = arcadeLocalToWorld({ x: -1.55, y: ROOM.floorY, z: -17.6 });
+  player.teleport(pos.x, pos.y, pos.z, 0);
+
+  let currentTarget = { kind: "arcade", roomId: ROOM.id, anchorId: "pinball-alley", action: "arcade" };
+  const seen = [];
+  const controller = new AgentController({
+    name: "Grommet",
+    capabilities: ["interact"],
+    patrolEnabled: false,
+    ops: {
+      player,
+      physics: world.physics,
+      region: () => "surface",
+      hatchAvailable: () => false,
+      interiorTarget: () => currentTarget,
+      interactInterior: (target) => {
+        seen.push(target.kind);
+        if (target.kind === "arcade" || target.kind === "converse") return { ok: false, error: "human_only" };
+        return { ok: true };
+      },
+      leaveCavern: () => assert.fail("must not fall through to leaveCavern"),
+    },
+  });
+
+  const autoArcade = controller.execute({ action: "interact", target: "auto" });
+  assert.equal(autoArcade.ok, false);
+  assert.equal(autoArcade.error, "human_only");
+  assert.equal(autoArcade.target, "arcade");
+
+  const explicitArcade = controller.execute({ action: "interact", target: "arcade" });
+  assert.equal(explicitArcade.ok, false);
+  assert.equal(explicitArcade.error, "human_only");
+  assert.equal(explicitArcade.target, "arcade");
+
+  currentTarget = { kind: "converse", roomId: "grommet-grooves", anchorId: "counter", action: "converse" };
+  const autoConverse = controller.execute({ action: "interact", target: "auto" });
+  assert.equal(autoConverse.ok, false);
+  assert.equal(autoConverse.error, "human_only");
+  assert.equal(autoConverse.target, "converse");
+
+  assert.deepEqual(seen, ["arcade", "arcade", "converse"]);
 });
