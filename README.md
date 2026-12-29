@@ -224,6 +224,15 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### Asset Foundry (v0.15.0, proposed)
+
+An opt-in demonstration glade beyond the south-east of town for the original
+GLB/glTF asset pipeline: rocks, trees, a timber pavilion, benches and lanterns
+with automatic LODs, shared resources, instancing, spatial chunk streaming,
+budgets, procedural fallbacks and a live diagnostics panel. Set
+`FEATURES: { ASSET_FOUNDRY: true }` in `config.js` to build it; it needs no
+server. See [docs/asset-foundry.md](docs/asset-foundry.md).
+
 ### The Blast Pit (v0.13.0)
 
 A quarry beyond the south-west corner of town where thrown cartoon dynamite digs a

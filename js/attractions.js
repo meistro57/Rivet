@@ -6,6 +6,7 @@ import { CONSTRUCTION_PLOT } from "./plot.js";
 import { PIT_STAND, PLATFORM } from "./pit-core.js";
 import { LAB, STAND } from "./vortex-core.js";
 import { TRAIL } from "./trail-core.js";
+import { FOUNDRY } from "./foundry-core.js";
 
 const TOWN_ATTRACTIONS = Object.freeze([
   Object.freeze({
@@ -101,6 +102,17 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     entrance: Object.freeze({ ...TRAIL.trailhead }),
     arrivalRadius: 3.4,
     mapPoints: Object.freeze([Object.freeze({ ...TRAIL.overlook }), Object.freeze({ ...TRAIL.waterfall })]),
+  }),
+  Object.freeze({
+    id: FOUNDRY.id,
+    feature: FOUNDRY.feature,
+    name: FOUNDRY.name,
+    purpose: "See original wooden and stone assets with live LOD and streaming diagnostics.",
+    prompt: "open the Asset Foundry diagnostics",
+    kind: FOUNDRY.kind,
+    color: FOUNDRY.color,
+    entrance: Object.freeze({ ...FOUNDRY.entrance }),
+    arrivalRadius: FOUNDRY.arrivalRadius,
   }),
 ]);
 

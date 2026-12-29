@@ -1,0 +1,308 @@
+{
+  "schemaVersion": 1,
+  "name": "Rivet Asset Foundry",
+  "version": "1.0.0",
+  "generatedAt": "2026-12-29",
+  "license": "CC0-1.0",
+  "source": "Rivet original assets, generated offline by scripts/build-foundry-assets.mjs",
+  "generator": "scripts/build-foundry-assets.mjs",
+  "lods": [
+    "low",
+    "medium",
+    "high"
+  ],
+  "assets": {
+    "woodland_rock": {
+      "name": "Woodland Rock",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "cylinder",
+        "radius": 0.82,
+        "height": 1.15
+      },
+      "lods": {
+        "low": {
+          "url": "woodland_rock_low.glb",
+          "hash": "fcb78842b0ab3a2f3089ef8f00a5009c39df63015a294bb252645a8a6b78d7ed",
+          "bytes": 3708,
+          "triangles": 20,
+          "vertices": 60,
+          "materials": 1,
+          "textures": 1,
+          "estimate": {
+            "geometryBytes": 1920,
+            "textureBytes": 1365,
+            "gpuBytes": 3285
+          }
+        },
+        "medium": {
+          "url": "woodland_rock_medium.glb",
+          "hash": "915a5fbe6126bd0224f170ba75cdb61580c66a46ec22fc04ad1f30cb20bf8e0b",
+          "bytes": 12592,
+          "triangles": 100,
+          "vertices": 300,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 9600,
+            "textureBytes": 2730,
+            "gpuBytes": 12330
+          }
+        },
+        "high": {
+          "url": "woodland_rock_high.glb",
+          "hash": "8b6c77f47221bedb9a8f9a9fa8348f51681dbd63297832584df2f03c7167aa91",
+          "bytes": 43324,
+          "triangles": 420,
+          "vertices": 1260,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 40320,
+            "textureBytes": 2730,
+            "gpuBytes": 43050
+          }
+        }
+      }
+    },
+    "woodland_tree": {
+      "name": "Woodland Tree",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "cylinder",
+        "radius": 0.44,
+        "height": 4.2
+      },
+      "lods": {
+        "low": {
+          "url": "woodland_tree_low.glb",
+          "hash": "541823e680c7c6b85f6b030c67c2c0e0f809376ec6dfd9947908e99c10503e61",
+          "bytes": 11544,
+          "triangles": 90,
+          "vertices": 270,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 8640,
+            "textureBytes": 2730,
+            "gpuBytes": 11370
+          }
+        },
+        "medium": {
+          "url": "woodland_tree_medium.glb",
+          "hash": "29d85e1660148d0f686fb01db6470e0d701e44df95d9a673844346af5270df14",
+          "bytes": 20388,
+          "triangles": 182,
+          "vertices": 546,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 17472,
+            "textureBytes": 2730,
+            "gpuBytes": 20202
+          }
+        },
+        "high": {
+          "url": "woodland_tree_high.glb",
+          "hash": "c379a7b0fd2c421b1fa24f69068b198eeaa4a6c203271550baf1eacb389c0d4e",
+          "bytes": 72620,
+          "triangles": 726,
+          "vertices": 2178,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 69696,
+            "textureBytes": 2730,
+            "gpuBytes": 72426
+          }
+        }
+      }
+    },
+    "timber_pavilion": {
+      "name": "Timber Pavilion",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 2.85,
+        "halfZ": 2.05,
+        "height": 3.7
+      },
+      "lods": {
+        "low": {
+          "url": "timber_pavilion_low.glb",
+          "hash": "c12ecbb1f20ee4f7018589cfbeac3ea7df2fbe031edaa705f25a14b424a47fbd",
+          "bytes": 22456,
+          "triangles": 192,
+          "vertices": 576,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 18432,
+            "textureBytes": 4095,
+            "gpuBytes": 22527
+          }
+        },
+        "medium": {
+          "url": "timber_pavilion_medium.glb",
+          "hash": "f53dc9f57359165706ae966a330f75607d9acf0cad2998a25e2cfe91424855fd",
+          "bytes": 40896,
+          "triangles": 384,
+          "vertices": 1152,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 36864,
+            "textureBytes": 4095,
+            "gpuBytes": 40959
+          }
+        },
+        "high": {
+          "url": "timber_pavilion_high.glb",
+          "hash": "077dc55e77b2eb6efbdbd45068ac1cea29cca03746bb4780e430c6f1ca4d6712",
+          "bytes": 62024,
+          "triangles": 604,
+          "vertices": 1812,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 57984,
+            "textureBytes": 4095,
+            "gpuBytes": 62079
+          }
+        }
+      }
+    },
+    "trail_bench": {
+      "name": "Timber Bench",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "box",
+        "halfX": 1.06,
+        "halfZ": 0.36,
+        "height": 0.95
+      },
+      "lods": {
+        "low": {
+          "url": "trail_bench_low.glb",
+          "hash": "be3e0832a051644d98253f7c27a751c2d4793f795a53aad1974b5646225cff6b",
+          "bytes": 11020,
+          "triangles": 84,
+          "vertices": 252,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 8064,
+            "textureBytes": 2730,
+            "gpuBytes": 10794
+          }
+        },
+        "medium": {
+          "url": "trail_bench_medium.glb",
+          "hash": "5c62cff03dba3d9111048cd35ec5ed791377536e3a24e33ed884f1f4c9d34b9d",
+          "bytes": 13328,
+          "triangles": 108,
+          "vertices": 324,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 10368,
+            "textureBytes": 2730,
+            "gpuBytes": 13098
+          }
+        },
+        "high": {
+          "url": "trail_bench_high.glb",
+          "hash": "5628813fb733afbf72b78b352436c0bd8b66f99b8727f4e802f611588d13f022",
+          "bytes": 20240,
+          "triangles": 180,
+          "vertices": 540,
+          "materials": 2,
+          "textures": 2,
+          "estimate": {
+            "geometryBytes": 17280,
+            "textureBytes": 2730,
+            "gpuBytes": 20010
+          }
+        }
+      }
+    },
+    "foundry_lantern": {
+      "name": "Foundry Lantern",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "author": "Rivet original",
+      "source": "scripts/build-foundry-assets.mjs",
+      "retrievedAt": "2026-12-29",
+      "version": "1.0.0",
+      "collider": {
+        "type": "cylinder",
+        "radius": 0.2,
+        "height": 2.45
+      },
+      "lods": {
+        "low": {
+          "url": "foundry_lantern_low.glb",
+          "hash": "424711f6d97427f81e1c030a89c196fab4e05685a4740d1be2528e6fdf5c1002",
+          "bytes": 14928,
+          "triangles": 112,
+          "vertices": 336,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 10752,
+            "textureBytes": 4095,
+            "gpuBytes": 14847
+          }
+        },
+        "medium": {
+          "url": "foundry_lantern_medium.glb",
+          "hash": "182c37285b29aab5c4405cae802c7d65e14cbce0ad6f693a81cc82f1edd5f3b4",
+          "bytes": 16848,
+          "triangles": 132,
+          "vertices": 396,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 12672,
+            "textureBytes": 4095,
+            "gpuBytes": 16767
+          }
+        },
+        "high": {
+          "url": "foundry_lantern_high.glb",
+          "hash": "20d1c8b2d1f7acf3ee56550a73bbb87393f06ce853d2ed29bf0e78319195474e",
+          "bytes": 25684,
+          "triangles": 224,
+          "vertices": 672,
+          "materials": 3,
+          "textures": 3,
+          "estimate": {
+            "geometryBytes": 21504,
+            "textureBytes": 4095,
+            "gpuBytes": 25599
+          }
+        }
+      }
+    }
+  }
+}

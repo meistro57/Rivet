@@ -78,6 +78,9 @@ import { FINDS, PIT, PIT_GATE, PIT_RING, PitField, PitTimeline, aimAlong, aimAt,
 import { createPitPanel } from "./pit-panel.js";
 import { TrailView, trailVenue } from "./whispering-trail.js";
 import { trailAudioLevels } from "./trail-core.js";
+import { createFoundryArea } from "./foundry.js";
+import { createFoundryPanel } from "./asset-panel.js";
+import { foundryVenue } from "./foundry-core.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
@@ -248,7 +251,13 @@ await Promise.race([
 // Optional places open before anything is built, so the town and the map agree on them.
 const pitField = featureEnabled(config, "BLAST_PIT") ? new PitField(terrain) : null;
 const trailVenueObj = featureEnabled(config, "TRAIL") ? trailVenue(terrain) : null;
-const VENUES = { "vortex-lab": VORTEX_VENUE, "blast-pit": pitField && pitVenue(pitField), "whispering-creek-trail": trailVenueObj };
+const foundryOn = featureEnabled(config, "ASSET_FOUNDRY");
+const VENUES = {
+  "vortex-lab": VORTEX_VENUE,
+  "blast-pit": pitField && pitVenue(pitField),
+  "whispering-creek-trail": trailVenueObj,
+  "asset-foundry": foundryOn ? foundryVenue() : null,
+};
 const optionalPlaces = openAttractions((feature) => featureEnabled(config, feature));
 includeOnMap(optionalPlaces.flatMap((a) => [a.entrance, ...(a.mapPoints ?? [])]));
 
@@ -268,6 +277,8 @@ const pitView = pitField ? new PitView(scene, { touch, field: pitField, material
 const trailView = trailVenueObj ? new TrailView(scene, { touch, field: trailVenueObj.field, material: world.mats.matte, ground: world.physics.terrain, winter: world.winter }) : null;
 world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
+const foundry = foundryOn ? createFoundryArea({ scene, ground: world.physics.terrain, touch }) : null;
+foundry?.setLayer(world.surfaceLayer);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
 const mining = featureEnabled(config, "CAVERN") && featureEnabled(config, "MINING");
 world.physics.under = cavernPhysics(
@@ -418,6 +429,7 @@ $("hud").append(miniPlayer.root);
 let worldState = null;
 let worldClient = null;
 let activeWorldView = null;
+let foundryPanelTimer = null;
 let activeKioskKind = null;
 let profileApplied = false;
 
@@ -1261,6 +1273,7 @@ async function enter() {
   $("hud").hidden = false;
   inTown = true;
   input.enabled = true;
+  foundry?.start();
   if (discord) startPresence();
   player.spawn();
   profileApplied = false;
@@ -2891,6 +2904,16 @@ function tickTrail(dt, now, night, below) {
   sound.trail(levels);
 }
 
+// ---------- Asset Foundry ----------
+
+function tickFoundry(dt, now, night, below) {
+  if (!foundry) return;
+  const tier = cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode);
+  foundry.setQuality(tier, { touch });
+  const pending = foundry.update(camera, dt, { night, active: inTown && !below });
+  if (pending && typeof pending.catch === "function") pending.catch(() => {});
+}
+
 // ---------- Races ----------
 
 const STAND_STILL = Object.freeze({ x: 0, y: 0, run: false, jump: false });
@@ -3184,6 +3207,16 @@ function openKiosk(attraction) {
     });
     view.refresh(worldState ?? worldClient.state);
     void worldClient.refreshState();
+  } else if (attraction.kind === "foundry") {
+    const view = createFoundryPanel({ getSnapshot: () => foundry?.diagnostics() ?? null });
+    activeWorldView = view;
+    foundryPanelTimer = setInterval(() => view.refresh(), 350);
+    kioskModal.open({
+      title: "Asset Foundry diagnostics",
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
+    view.refresh();
   } else {
     const worksView = createWorksKioskView({
       config,
@@ -3208,6 +3241,10 @@ function openKiosk(attraction) {
 }
 
 function closeKiosk() {
+  if (foundryPanelTimer) {
+    clearInterval(foundryPanelTimer);
+    foundryPanelTimer = null;
+  }
   activeWorldView?.dispose?.();
   activeWorldView = null;
   activeKioskKind = null;
@@ -3443,6 +3480,7 @@ function tick(dt) {
   tickVortex(dt, now, night);
   tickPit(dt, now, night);
   tickTrail(dt, now, night, below);
+  tickFoundry(dt, now, night, below);
   if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
