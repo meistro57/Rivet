@@ -60,6 +60,7 @@ export class HiveVenueSession {
     this.error = null;
     this.notice = null;
     this.pending = null;
+    this.startRequestId = null;
     this.lastSeq = 0;
     this.expiresAt = 0;
     this.remainingMessages = HIVE_VENUE_LIMITS.maxMessagesPerSession;
@@ -157,12 +158,17 @@ export class HiveVenueSession {
       this.#emit();
       return false;
     }
+    if (!this.startRequestId) this.startRequestId = this.#newRequestId();
     this.status = "starting";
     this.#emit();
     try {
-      const response = await this.#call("start", {});
+      const response = await this.#call("start", {
+        operation: "converse",
+        requestId: this.startRequestId,
+      });
       if (epoch !== this.epoch) return false;
       this.#apply(response);
+      this.startRequestId = null;
       this.status = response.session.status === "active" ? "active" : response.session.status;
       this.error = null;
       this.#emit();
@@ -333,6 +339,7 @@ export class HiveVenueSession {
     this.cancelRequested = true;
     this.controller?.abort();
     this.pending = null;
+    this.startRequestId = null;
     this.error = null;
     this.notice = hadPending ? "Request cancelled." : "Conversation cancelled.";
     this.status = "cancelled";
@@ -363,6 +370,7 @@ export class HiveVenueSession {
     this.cancelRequested = true;
     this.controller?.abort();
     this.pending = null;
+    this.startRequestId = null;
     this.error = null;
     this.status = "ended";
     this.sessionId = null;
@@ -411,6 +419,7 @@ export class HiveVenueSession {
     this.epoch += 1;
     this.controller?.abort();
     this.pending = null;
+    this.startRequestId = null;
     this.sessionId = null;
     this.onUpdate = null;
   }

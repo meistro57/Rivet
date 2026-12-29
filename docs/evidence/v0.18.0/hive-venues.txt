@@ -7,13 +7,13 @@ Environment
 
 Automated regression
 $ cd server && npm test
-tests 401
-pass 401
+tests 409
+pass 409
 fail 0
 cancelled 0
 skipped 0
-duration_ms ~2867
-(384 baseline tests from v0.17.0 plus 17 new tests in test/v180-hive-venues.test.js.)
+duration_ms ~2888
+(384 baseline tests from v0.17.0 plus 25 new tests in test/v180-hive-venues.test.js.)
 
 Asset validation
 $ node scripts/validate-assets.mjs
@@ -64,15 +64,45 @@ New test coverage (server/test/v180-hive-venues.test.js)
     succeeds with same seq; invalid/oversized reply rejected; no credential,
     resident name or API token in browser response.
 14. Config fail-closed: unknown HIVE_VENUE_PROVIDER, chatbridge without URL,
-    and non-loopback HTTP URL rejected; mock enabled default accepted.
+    non-loopback HTTP URL, missing HIVE_VENUE_CHAT_APPROVED, missing or extra
+    HIVE_VENUE_CHAT_PERMISSIONS rejected; mock enabled default accepted.
 15. Browser fetch client: signed rivet-auth-v1|hive-venue proof succeeds for
     start/message, normalized identity/mock; wrong key and stale issuedAt get
     401 invalid_proof; aborted signal returns request_aborted.
+16. Hardening - concurrent reservation/dedupe: duplicate concurrent requestId
+    awaits one provider call and returns the same reply; competing requestId on
+    reserved seq -> 409 invalid_sequence; next seq while in flight -> 409
+    request_in_flight; same requestId different text -> 409 invalid_replay;
+    one user+agent commit, recovery for seq 2.
+17. Hardening - abort/late replies/revalidation: cancel and end abort the
+    upstream signal; late replies are discarded and never committed; resident
+    authorize callback false -> 401 invalid_session; agent paused mid-flight ->
+    503 agent_paused; session expiry cleanup aborts upstream -> 410
+    session_expired and removes session.
+18. Hardening - credential revocation during pending provider reply via HTTP:
+    store.revokeSession while provider request held -> 401 invalid_session, no
+    messages or request cache committed.
+19. Hardening - replay-safe session creation: identical signed start proof
+    returns same session id (sequential and concurrent); new proof makes new
+    session; client start requestId deduplicates across a fresh proof; replay
+    after end returns the same ended session; client session retries reuse the
+    start requestId and new conversations get a new one.
+20. Hardening - upstream bounds: redirect response rejected and never followed;
+    streamed oversized reply rejected; declared oversized content-length
+    rejected before body read and body cancelled; small reply still succeeds.
+21. Hardening - global provider concurrency: cap 1 holds first provider call,
+    second session message -> 503 provider_busy with retry-after, slot released
+    after completion, retry succeeds, max concurrent upstream calls == 1.
+22. Hardening - real provider approval/permissions: missing approval -> 403
+    provider_not_approved; extra or empty permissions -> 403
+    provider_permissions_denied; approved conversation-only service starts;
+    ChatBridge request body carries permissions:["conversation"].
 
 Measurements/limits in this build
 - Message text max 400 chars; reply max 600; history 24; user messages per
   session 40; default rate 20/min/resident; default session TTL 900 s;
-  default max active sessions 3.
+  default max active sessions 3; default max provider concurrency 4; default
+  max upstream reply body 16384 bytes.
 - World indicator: 8 small meshes, 0 added lights, cull 32 m, unload 46 m.
 - Live config.js untouched; no live deployment, no real provider credentials.
 

@@ -184,9 +184,15 @@ performance claims about new content.
   `localStorage`, record it, query private memory, expose credentials, run
   tools or call an invented/paid endpoint. Start makes zero upstream calls; a
   real ChatBridge adapter is explicit operator configuration only
-  (`HIVE_VENUE_PROVIDER=chatbridge` plus an approved `HIVE_VENUE_CHAT_URL`,
-  fail-closed, bounded reply, ignored tool fields). Leaving the venue/panel
-  must safely end the session. Keep the mock notice visible.
+  (`HIVE_VENUE_PROVIDER=chatbridge`, an approved `HIVE_VENUE_CHAT_URL`,
+  `HIVE_VENUE_CHAT_APPROVED=true` and conversation-only
+  `HIVE_VENUE_CHAT_PERMISSIONS=conversation`; fail-closed, bounded reply body,
+  redirects rejected, global provider concurrency capped, ignored tool fields).
+  Request ids/sequences are reserved before provider awaits with concurrent
+  dedupe, session creation is replay-safe, cancellation/expiry/termination
+  aborts upstream calls and discards late replies, and authorization/agent
+  state is revalidated before committing. Leaving the venue/panel must safely
+  end the session. Keep the mock notice visible.
 - **Asset pipeline:** only original or verified redistributable assets belong in
   `assets/`; record rights/hashes in the manifest and run
   `node scripts/validate-assets.mjs`. Runtime asset loading stays same-origin,

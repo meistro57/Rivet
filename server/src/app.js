@@ -183,7 +183,11 @@ export function createAuthService(config, deps = {}) {
       provider: config.hiveVenues?.provider ?? "mock",
       chatUrl: config.hiveVenues?.chatUrl ?? null,
       apiToken: config.hiveVenues?.apiToken ?? null,
+      approved: config.hiveVenues?.chatApproved === true,
+      permissions: config.hiveVenues?.chatPermissions ?? [],
       timeoutMs: config.hiveVenues?.timeoutMs ?? 5000,
+      maxReplyBytes: config.hiveVenues?.maxReplyBytes ?? 16384,
+      maxProviderConcurrency: config.hiveVenues?.maxProviderConcurrency ?? 4,
       sessionTtlMs: config.hiveVenues?.sessionTtlMs ?? 15 * 60 * 1000,
       maxMessagesPerSession: config.hiveVenues?.maxMessagesPerSession ?? 40,
       ratePerMinute: config.hiveVenues?.ratePerMinute ?? 20,
@@ -1022,6 +1026,18 @@ export function createAuthService(config, deps = {}) {
       sessionId,
       payload,
       residentId: credentialPayload.sub,
+      credentialId: credentialPayload.jti,
+      issuedAt: body.issuedAt,
+      authorize: () => {
+        if (typeof credentialPayload.exp === "number" && credentialPayload.exp * 1000 <= clock()) {
+          return false;
+        }
+        return store.hasActiveCredential({
+          credentialId: credentialPayload.jti,
+          residentId: credentialPayload.sub,
+          playerPublicKey: credentialPayload.pub,
+        });
+      },
     });
     sendJson(res, 200, result);
   }

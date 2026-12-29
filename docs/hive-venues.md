@@ -31,11 +31,15 @@ Server (private env file outside the repository, off by default):
 ```bash
 HIVE_VENUES_ENABLED=true
 HIVE_VENUE_PROVIDER=mock
-# optional real adapter, explicit only:
+# optional real adapter, explicit approval only:
 # HIVE_VENUE_PROVIDER=chatbridge
 # HIVE_VENUE_CHAT_URL=https://approved-chatbridge.example/venue
 # HIVE_VENUE_API_TOKEN=
+# HIVE_VENUE_CHAT_APPROVED=true
+# HIVE_VENUE_CHAT_PERMISSIONS=conversation
 HIVE_VENUE_TIMEOUT_MS=5000
+HIVE_VENUE_MAX_REPLY_BYTES=16384
+HIVE_VENUE_MAX_PROVIDER_CONCURRENCY=4
 HIVE_VENUE_SESSION_TTL_SECONDS=900
 HIVE_VENUE_MAX_MESSAGES=40
 HIVE_VENUE_RATE_PER_MINUTE=20
@@ -141,11 +145,11 @@ Action payloads:
 
 | Action | Payload | Effect |
 | --- | --- | --- |
-| `start` | `{ "operation"?: "converse" }` | Creates a private opaque session, stores a greeting, returns the contract snapshot |
-| `message` | `{ "requestId": "<16–64 url chars>", "seq": 1, "text": "..." }` | Checks ownership/order/idempotency/rate/message cap, gets one reply, appends user+agent messages |
+| `start` | `{ "operation"?: "converse", "requestId"?: "<16–64 url chars>" }` | Creates a private opaque session, stores a greeting, returns the contract snapshot; replay-safe |
+| `message` | `{ "requestId": "<16–64 url chars>", "seq": 1, "text": "..." }` | Reserves request id/sequence, deduplicates concurrent requests, checks ownership/order/rate/message cap, gets one reply, revalidates authorization and appends |
 | `resume` | `{}` | Returns current bounded history for an active owned session (reconnect) |
-| `cancel` | `{}` | Marks the session `cancelled` |
-| `end` | `{}` | Marks the session `ended` |
+| `cancel` | `{}` | Aborts any upstream request and marks the session `cancelled` |
+| `end` | `{}` | Aborts any upstream request and marks the session `ended` |
 
 The response snapshot contains `contract`, `venue`, `session`
 (`id`, `venueId`, `status`, `createdAt`, `expiresAt`, `lastSeq`,
@@ -182,12 +186,15 @@ build on are:
   stage work (see `docs/theatre.md`); it is **public performance** data, not a
   private conversation endpoint.
 
-For a future approved private adapter, an operator must set both
-`HIVE_VENUE_PROVIDER=chatbridge` and an explicit HTTPS `HIVE_VENUE_CHAT_URL`
-(loopback HTTP is accepted for local tests only). Fail-closed startup rejects
-an unknown provider, `chatbridge` without a URL, or a non-loopback HTTP URL.
-With `chatbridge` selected, the agent registry (`AGENTS_ENABLED`/`AGENTS_FILE`)
-must be configured and Grommet must be present, unpaused and unrevoked.
+For a future approved private adapter, an operator must explicitly approve it
+with `HIVE_VENUE_PROVIDER=chatbridge`, an HTTPS `HIVE_VENUE_CHAT_URL`
+(loopback HTTP is accepted for local tests only), `HIVE_VENUE_CHAT_APPROVED=true`
+and conversation-only `HIVE_VENUE_CHAT_PERMISSIONS=conversation`. Fail-closed
+startup rejects an unknown provider, `chatbridge` without a URL, a
+non-loopback HTTP URL, missing explicit approval, or any permission other than
+exactly `conversation`. With `chatbridge` selected, the agent registry
+(`AGENTS_ENABLED`/`AGENTS_FILE`) must be configured and Grommet must be present,
+unpaused and unrevoked.
 
 The server makes **one** POST per explicit user message (never on `start`, no
 automatic or background calls) to the operator URL:
@@ -197,6 +204,7 @@ automatic or background calls) to the operator URL:
   "contract": "rivet-hive-venue/1",
   "venue": { "id": "grommet-grooves", "name": "Grommet's Grooves" },
   "agent": { "id": "grommet", "displayName": "Grommet [AI]" },
+  "permissions": ["conversation"],
   "sessionId": "<opaque session>",
   "sequence": 1,
   "message": "bounded user text",
@@ -208,13 +216,41 @@ automatic or background calls) to the operator URL:
 Headers: `content-type: application/json`, `accept: application/json`,
 `user-agent: rivet-town-hive`, and optional `Authorization: Bearer
 <HIVE_VENUE_API_TOKEN>`. **No** credential, player key, resident id/name,
-refresh token, browser data or service secret is sent. The expected response
-is JSON with one bounded text field: `{ "reply": "..." }`,
-`{ "reply": { "text": "..." } }`, `{ "message": { "text": "..." } }` or
-`{ "text": "..." }`. Any tool, command, memory or extra field is ignored and
-never returned to the browser. Upstream errors, timeouts, non-JSON, empty or
-over-600-character replies fail with safe `502 provider_unavailable`; the
-message is rolled back so Retry can resend the same `requestId`/`seq`.
+refresh token, browser data or service secret is sent. Requests use
+`redirect: "error"`; upstream redirects are rejected and never followed.
+Response bodies are read through a byte bound (`HIVE_VENUE_MAX_REPLY_BYTES`,
+default 16 KiB; declared oversized `content-length` is rejected before reading)
+and upstream calls share a global concurrency cap
+(`HIVE_VENUE_MAX_PROVIDER_CONCURRENCY`, default 4; extra work gets
+`503 provider_busy` with `retry-after`). The expected response is JSON with one
+bounded text field: `{ "reply": "..." }`, `{ "reply": { "text": "..." } }`,
+`{ "message": { "text": "..." } }` or `{ "text": "..." }`. Any tool, command,
+memory or extra field is ignored and never returned to the browser. Upstream
+errors, timeouts, redirects, non-JSON, empty or over-600-character replies fail
+with safe `502 provider_unavailable`; the message is rolled back so Retry can
+resend the same `requestId`/`seq`.
+
+### Hardening guarantees
+
+- **Request reservation and concurrent dedupe:** `requestId` and `seq` are
+  reserved synchronously before awaiting the provider. Concurrent duplicates
+  with the same `requestId`/`seq`/text await one provider call and receive the
+  same response; a competing request id on a reserved sequence gets
+  `409 invalid_sequence`; a different sequence while a request is in flight
+  gets `409 request_in_flight`.
+- **Abort and late-reply discard:** `cancel`, `end`, session eviction/expiry
+  cleanup and timeout abort the upstream `AbortController`. Replies that arrive
+  late or ignore abort are discarded and never committed.
+- **Revalidate before commit:** after awaiting the provider the service checks
+  the session still exists, is active and unexpired; re-checks the agent
+  registry (paused/revoked) and the resident's active credential proof before
+  appending messages or caching a response.
+- **Replay-safe creation:** identical signed `start` requests within the proof
+  window return the same session; a client-supplied `start` `requestId` also
+  deduplicates across a fresh proof (for retrying a lost creation response).
+- **Explicit real-provider approval:** `chatbridge` requires
+  `HIVE_VENUE_CHAT_APPROVED=true` and exactly
+  `HIVE_VENUE_CHAT_PERMISSIONS=conversation`.
 
 ### Agent registry checks
 
@@ -244,11 +280,17 @@ registry, not from a request field.
   body size capped by `MAX_BODY_BYTES`, 15-minute session expiry (configurable),
   per-route IP rate limit.
 - **Replay/impersonation/injection:** 120 s proof window, signed action/venue/
-  session/payload digest, strictly increasing `seq`, cached idempotent
-  `requestId` (different content → `409 invalid_replay`), control-character
-  cleanup, plain text only, no HTML/`innerHTML` in the panel, fixed mock
-  replies that never echo input, bounded provider response validation, ignored
-  provider tool fields.
+  session/payload digest, strictly increasing `seq`, reserved in-flight
+  `requestId`/`seq` with concurrent deduplication, cached idempotent
+  `requestId` (different content → `409 invalid_replay`), replay-safe session
+  creation, control-character cleanup, plain text only, no HTML/`innerHTML` in
+  the panel, fixed mock replies that never echo input, bounded provider
+  response validation, ignored provider tool fields.
+- **Provider hardening:** explicit approval and conversation-only permission
+  check for the real provider; `redirect: "error"`; byte-bounded response body;
+  global provider concurrency cap; abort on cancel/end/expiry cleanup/timeout;
+  late replies discarded; authorization, agent state and session status
+  revalidated after every provider await before committing.
 - **No arbitrary tools, shell or memory:** no tool execution, no shell, no
   microphone, no recording, no file access, no private memory or town chat
   access, no credentials to the browser.
@@ -292,9 +334,16 @@ idempotent replay and sequence checks, message sanitization/injection,
 cross-resident isolation, credential revocation, session expiry, rate and
 message/session caps, agent missing/paused/revoked gating, optional ChatBridge
 request shape/no-secret/no-tool behavior + failure rollback/retry, fail-closed
-config, and browser-signed `fetchHiveVenue` success/wrong-key/stale/abort.
+config, browser-signed `fetchHiveVenue` success/wrong-key/stale/abort, plus
+hardening regressions: concurrent request dedupe and sequence reservation,
+upstream abort on cancel/end/expiry cleanup, late-reply discard, post-await
+agent/resident/session revalidation, credential revocation during a pending
+reply, replay-safe session creation (proof and client request id), rejected
+upstream redirects, byte-bounded response bodies (streamed and declared
+`content-length`), global provider concurrency caps and explicit real-provider
+approval/conversation-only permission checks.
 
-Measured in Node (`docs/evidence/v0.18.0/hive-venues.txt`): 17 new tests; full
+Measured in Node (`docs/evidence/v0.18.0/hive-venues.txt`): 25 new tests; full
 suite total recorded there. Indicator: 8 meshes, 0 lights, 32 m cull.
 
 ### Actual limitations (honest)

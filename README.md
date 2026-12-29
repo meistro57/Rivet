@@ -239,8 +239,12 @@ server endpoint authenticates every call with a resident proof bound to the
 action, venue, session and payload, isolates each resident's sessions, expires
 them and enforces bounded history, message, rate and size limits. The default
 provider is a clearly labelled deterministic local mock; a real
-ChatBridge/Hive adapter is explicit operator configuration only (no invented
-endpoint, automatic paid call, tools or shell access). The counter gets a warm
+ChatBridge/Hive adapter is explicit operator configuration only (approved URL,
+explicit `HIVE_VENUE_CHAT_APPROVED=true`, conversation-only permissions, no
+invented endpoint, automatic paid call, redirect following, tools or shell
+access), with replay-safe session creation, reserved/deduplicated concurrent
+requests, aborted and discarded late upstream replies, bounded response bodies
+and a global provider concurrency cap. The counter gets a warm
 world indicator and Grommet waves or cheers when his verified resident is
 nearby; leaving the venue ends the session safely. Off by default; no live
 `config.js` change. See [docs/hive-venues.md](docs/hive-venues.md).

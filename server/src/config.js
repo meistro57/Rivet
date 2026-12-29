@@ -379,7 +379,40 @@ export function loadConfig(env = process.env) {
   if (hiveVenueApiToken.length > 512 || /\s/.test(hiveVenueApiToken)) {
     throw new ConfigError("HIVE_VENUE_API_TOKEN is invalid");
   }
+  const hiveVenueChatApproved = booleanEnv(env, "HIVE_VENUE_CHAT_APPROVED", false);
+  const hiveVenueChatPermissions = [
+    ...new Set(
+      String(env.HIVE_VENUE_CHAT_PERMISSIONS ?? "")
+        .split(",")
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+  if (hiveVenueChatPermissions.some((value) => !/^[a-z][a-z0-9_-]{0,31}$/.test(value))) {
+    throw new ConfigError("HIVE_VENUE_CHAT_PERMISSIONS is invalid");
+  }
+  if (hiveVenueProvider === "chatbridge") {
+    if (!hiveVenueChatApproved) {
+      throw new ConfigError(
+        "HIVE_VENUE_PROVIDER=chatbridge requires explicit HIVE_VENUE_CHAT_APPROVED=true",
+      );
+    }
+    if (
+      hiveVenueChatPermissions.length !== 1 ||
+      hiveVenueChatPermissions[0] !== "conversation"
+    ) {
+      throw new ConfigError("HIVE_VENUE_CHAT_PERMISSIONS must be conversation only");
+    }
+  }
   const hiveVenueTimeoutMs = integerEnv(env, "HIVE_VENUE_TIMEOUT_MS", 5000, { min: 50, max: 30000 });
+  const hiveVenueMaxReplyBytes = integerEnv(env, "HIVE_VENUE_MAX_REPLY_BYTES", 16384, {
+    min: 256,
+    max: 65536,
+  });
+  const hiveVenueMaxProviderConcurrency = integerEnv(env, "HIVE_VENUE_MAX_PROVIDER_CONCURRENCY", 4, {
+    min: 1,
+    max: 100,
+  });
   const hiveVenueSessionTtlSeconds = integerEnv(env, "HIVE_VENUE_SESSION_TTL_SECONDS", 900, {
     min: 30,
     max: 3600,
@@ -474,7 +507,11 @@ export function loadConfig(env = process.env) {
       provider: hiveVenueProvider,
       chatUrl: hiveVenueChatUrl || null,
       apiToken: hiveVenueApiToken || null,
+      chatApproved: hiveVenueChatApproved,
+      chatPermissions: hiveVenueChatPermissions,
       timeoutMs: hiveVenueTimeoutMs,
+      maxReplyBytes: hiveVenueMaxReplyBytes,
+      maxProviderConcurrency: hiveVenueMaxProviderConcurrency,
       sessionTtlMs: hiveVenueSessionTtlSeconds * 1000,
       maxMessagesPerSession: hiveVenueMaxMessages,
       ratePerMinute: hiveVenueRatePerMinute,

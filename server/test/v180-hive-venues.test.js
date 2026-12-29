@@ -110,6 +110,66 @@ function messagePayload(seq, text, requestId = `request-${String(seq).padStart(8
   return { requestId, seq, text };
 }
 
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function jsonResponse(body, { contentLength = null } = {}) {
+  const text = JSON.stringify(body);
+  return {
+    ok: true,
+    headers: {
+      get: (name) =>
+        name.toLowerCase() === "content-length"
+          ? contentLength ?? String(Buffer.byteLength(text))
+          : null,
+    },
+    async text() {
+      return text;
+    },
+  };
+}
+
+function chatServiceTest({
+  fetchImpl = async () => {
+    throw new Error("fetch not stubbed");
+  },
+  clock = () => NOW,
+  agentState = { paused: false, revoked: false },
+  ...options
+} = {}) {
+  const agents = {
+    get: (id) =>
+      id === "grommet"
+        ? {
+            id,
+            displayName: "Grommet",
+            paused: agentState.paused,
+            revoked: agentState.revoked,
+            capabilities: [],
+          }
+        : null,
+  };
+  const service = new HiveVenueService({
+    enabled: true,
+    provider: "chatbridge",
+    chatUrl: "https://chatbridge.example/venue",
+    approved: true,
+    permissions: ["conversation"],
+    agents,
+    fetchImpl,
+    clock,
+    ...options,
+  });
+  return { service, agentState, agents };
+}
+
 async function enabledContext(t, env = {}, clock = () => NOW) {
   const ctx = await createTestContext(
     {
@@ -434,6 +494,8 @@ test("the session controller starts, exchanges ordered messages, stops and allow
   assert.equal(session.snapshot().lastSeq, 2);
   assert.equal(calls[0].action, "start");
   assert.equal(calls[0].sessionId, "");
+  assert.equal(calls[0].payload.operation, "converse");
+  assert.match(calls[0].payload.requestId, /^request-id-/);
   assert.equal(calls[1].action, "message");
   assert.equal(calls[1].payload.seq, 1);
   assert.match(calls[1].payload.requestId, /^[A-Za-z0-9_-]{16,64}$/);
@@ -445,6 +507,31 @@ test("the session controller starts, exchanges ordered messages, stops and allow
   assert.equal(calls.at(-1).action, "end");
   assert.equal(session.snapshot().canStart, true);
   assert.equal(await session.start(), true, "a fresh session can start after Stop");
+  assert.notEqual(calls.at(-1).payload.requestId, calls[0].payload.requestId, "a new conversation gets a new start request id");
+});
+
+test("a failed start retry reuses its start request id so session creation stays replay-safe", async () => {
+  let attempts = 0;
+  const { session, calls } = sessionHarness((args) => {
+    if (args.action === "start") {
+      attempts += 1;
+      if (attempts === 1) throw Object.assign(new Error("offline"), { code: "service_offline" });
+      return contractResponse();
+    }
+    return contractResponse({ status: "ended" });
+  });
+  assert.equal(await session.start(), false);
+  assert.equal(session.snapshot().status, "offline");
+  const firstStart = calls[0];
+  assert.equal(await session.retry(), true);
+  assert.equal(session.snapshot().status, "active");
+  const retryStart = calls[1];
+  assert.equal(retryStart.action, "start");
+  assert.equal(retryStart.payload.requestId, firstStart.payload.requestId);
+  assert.equal(retryStart.payload.operation, "converse");
+  await session.stop();
+  assert.equal(await session.start(), true);
+  assert.notEqual(calls.at(-1).payload.requestId, firstStart.payload.requestId);
 });
 
 test("cancel aborts an in-flight send, clears the draft and can start again", async () => {
@@ -759,7 +846,7 @@ test("the mock provider is deterministic, local and clearly labelled; messages s
   const key = makeClientKey();
   const login = await completeLogin(ctx, key, { code: "allowed-code" });
   const a = await hiveVenueCall(ctx, key, login.data, { action: "start" });
-  const b = await hiveVenueCall(ctx, key, login.data, { action: "start" });
+  const b = await hiveVenueCall(ctx, key, login.data, { action: "start", issuedAt: NOW + 1000 });
   const first = await hiveVenueCall(ctx, key, login.data, { action: "message", sessionId: a.data.session.id, payload: messagePayload(1, prompt) });
   const second = await hiveVenueCall(ctx, key, login.data, { action: "message", sessionId: b.data.session.id, payload: messagePayload(1, prompt) });
   assert.equal(first.res.status, 200);
@@ -889,11 +976,13 @@ test("private venue sessions expire, enforce message and session caps and rate l
   // Session cap: with max 2 active sessions, starting a third ends the oldest.
   current += 61_000;
   const a = await hiveVenueCall(ctx, key, login.data, { action: "start", issuedAt: current });
-  const b = await hiveVenueCall(ctx, key, login.data, { action: "start", issuedAt: current });
-  const c = await hiveVenueCall(ctx, key, login.data, { action: "start", issuedAt: current });
+  const b = await hiveVenueCall(ctx, key, login.data, { action: "start", issuedAt: current + 1 });
+  const c = await hiveVenueCall(ctx, key, login.data, { action: "start", issuedAt: current + 2 });
   assert.equal(a.res.status, 200);
   assert.equal(b.res.status, 200);
   assert.equal(c.res.status, 200);
+  assert.notEqual(a.data.session.id, b.data.session.id);
+  assert.notEqual(b.data.session.id, c.data.session.id);
   const oldest = await hiveVenueCall(ctx, key, login.data, { action: "resume", sessionId: a.data.session.id, issuedAt: current });
   assert.equal(oldest.res.status, 410);
   assert.equal(oldest.data.error, "session_ended");
@@ -971,6 +1060,8 @@ test("the optional ChatBridge provider is explicit, operator-supplied and never 
     HIVE_VENUE_PROVIDER: "chatbridge",
     HIVE_VENUE_CHAT_URL: url,
     HIVE_VENUE_API_TOKEN: "chatbridge_secret_token_never_to_browser",
+    HIVE_VENUE_CHAT_APPROVED: "true",
+    HIVE_VENUE_CHAT_PERMISSIONS: "conversation",
     AGENTS_ENABLED: "true",
     AGENTS_FILE: join(dir, "agents.json"),
   });
@@ -1002,6 +1093,7 @@ test("the optional ChatBridge provider is explicit, operator-supplied and never 
   assert.equal(sent.body.venue.id, VENUE_ID);
   assert.equal(sent.body.agent.id, "grommet");
   assert.equal(sent.body.agent.displayName, "Grommet [AI]");
+  assert.deepEqual(sent.body.permissions, ["conversation"]);
   assert.equal(sent.body.message, payload.text);
   assert.equal(sent.body.sequence, 1);
   assert.equal(sent.body.messages.at(-1).text, payload.text);
@@ -1064,9 +1156,35 @@ test("venue configuration fails closed for unknown providers and missing or unsa
       () => loadConfig({ ...base, HIVE_VENUE_PROVIDER: "chatbridge", HIVE_VENUE_CHAT_URL: "http://example.com/venue" }),
       /HIVE_VENUE_CHAT_URL/,
     );
-    const real = loadConfig({ ...base, HIVE_VENUES_ENABLED: "true", HIVE_VENUE_PROVIDER: "chatbridge", HIVE_VENUE_CHAT_URL: "https://chatbridge.example.com/venue" });
+    const chatUrl = "https://chatbridge.example.com/venue";
+    assert.throws(
+      () => loadConfig({ ...base, HIVE_VENUES_ENABLED: "true", HIVE_VENUE_PROVIDER: "chatbridge", HIVE_VENUE_CHAT_URL: chatUrl }),
+      /HIVE_VENUE_CHAT_APPROVED/,
+    );
+    assert.throws(
+      () => loadConfig({ ...base, HIVE_VENUES_ENABLED: "true", HIVE_VENUE_PROVIDER: "chatbridge", HIVE_VENUE_CHAT_URL: chatUrl, HIVE_VENUE_CHAT_APPROVED: "true" }),
+      /HIVE_VENUE_CHAT_PERMISSIONS/,
+    );
+    assert.throws(
+      () => loadConfig({ ...base, HIVE_VENUES_ENABLED: "true", HIVE_VENUE_PROVIDER: "chatbridge", HIVE_VENUE_CHAT_URL: chatUrl, HIVE_VENUE_CHAT_APPROVED: "true", HIVE_VENUE_CHAT_PERMISSIONS: "conversation,tools" }),
+      /HIVE_VENUE_CHAT_PERMISSIONS/,
+    );
+    const real = loadConfig({
+      ...base,
+      HIVE_VENUES_ENABLED: "true",
+      HIVE_VENUE_PROVIDER: "chatbridge",
+      HIVE_VENUE_CHAT_URL: chatUrl,
+      HIVE_VENUE_CHAT_APPROVED: "true",
+      HIVE_VENUE_CHAT_PERMISSIONS: "conversation",
+      HIVE_VENUE_MAX_REPLY_BYTES: "2048",
+      HIVE_VENUE_MAX_PROVIDER_CONCURRENCY: "2",
+    });
     assert.equal(real.hiveVenues.provider, "chatbridge");
-    assert.equal(real.hiveVenues.chatUrl, "https://chatbridge.example.com/venue");
+    assert.equal(real.hiveVenues.chatUrl, chatUrl);
+    assert.equal(real.hiveVenues.chatApproved, true);
+    assert.deepEqual(real.hiveVenues.chatPermissions, ["conversation"]);
+    assert.equal(real.hiveVenues.maxReplyBytes, 2048);
+    assert.equal(real.hiveVenues.maxProviderConcurrency, 2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1150,4 +1268,622 @@ test("the browser venue client signs rivet-auth-v1 proofs and rejects wrong keys
     signal: aborted.signal,
   }).then(() => null, (error) => error);
   assert.equal(cancelled?.code, "request_aborted");
+});
+
+// ---------- Hardening: concurrency, abort, replay-safe creation, upstream bounds ----------
+
+test("concurrent duplicate requests deduplicate and reserve request ids and sequences before awaiting the provider", async () => {
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  let fetchCalls = 0;
+  const { service } = chatServiceTest({
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+        return jsonResponse({ reply: { text: "Only one reply" } });
+      }
+      return jsonResponse({ reply: { text: "Second reply" } });
+    },
+  });
+  const started = await service.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-concurrent",
+  });
+  const request = { requestId: "request-00000001", seq: 1, text: "Hello Grommet" };
+  const first = service.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: started.session.id,
+    residentId: "resident-concurrent",
+    payload: request,
+  });
+  await firstStarted.promise;
+  const duplicate = service.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: started.session.id,
+    residentId: "resident-concurrent",
+    payload: { ...request },
+  });
+  await Promise.resolve();
+  await assert.rejects(
+    service.handle({
+      action: "message",
+      venueId: VENUE_ID,
+      sessionId: started.session.id,
+      residentId: "resident-concurrent",
+      payload: { requestId: "request-00000002", seq: 1, text: "Hello Grommet" },
+    }),
+    (error) => error.code === "invalid_sequence" && error.status === 409,
+  );
+  await assert.rejects(
+    service.handle({
+      action: "message",
+      venueId: VENUE_ID,
+      sessionId: started.session.id,
+      residentId: "resident-concurrent",
+      payload: { requestId: "request-00000003", seq: 2, text: "Too soon" },
+    }),
+    (error) => error.code === "request_in_flight" && error.status === 409,
+  );
+  await assert.rejects(
+    service.handle({
+      action: "message",
+      venueId: VENUE_ID,
+      sessionId: started.session.id,
+      residentId: "resident-concurrent",
+      payload: { requestId: "request-00000001", seq: 1, text: "Different text" },
+    }),
+    (error) => error.code === "invalid_replay" && error.status === 409,
+  );
+  releaseFirst.resolve();
+  const [one, two] = await Promise.all([first, duplicate]);
+  assert.equal(fetchCalls, 1, "concurrent duplicate uses one provider call");
+  assert.equal(one.reply.text, "Only one reply");
+  assert.deepEqual(two, one);
+  const session = service.sessions.get(started.session.id);
+  assert.equal(session.messages.length, 3, "one user and one agent message were committed");
+  assert.equal(session.lastSeq, 1);
+  assert.equal(session.reservedSeq, 1);
+  assert.equal(session.inflight.size, 0);
+  assert.equal(session.requests.size, 1);
+  const next = await service.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: started.session.id,
+    residentId: "resident-concurrent",
+    payload: { requestId: "request-00000004", seq: 2, text: "Next" },
+  });
+  assert.equal(next.reply.text, "Second reply");
+  assert.equal(next.session.lastSeq, 2);
+});
+
+test("provider calls abort on cancel/end, discard late replies and revalidate authorization before commit", async () => {
+  // Cancel aborts the upstream controller and rolls back the reservation.
+  const startedSignal = deferred();
+  let cancelSignal = null;
+  const { service: cancelService } = chatServiceTest({
+    fetchImpl: (url, options) => {
+      cancelSignal = options.signal;
+      startedSignal.resolve();
+      return new Promise((resolve, reject) => {
+        options.signal.addEventListener("abort", () =>
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+        );
+      });
+    },
+  });
+  const cancelStart = await cancelService.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-cancel",
+  });
+  const cancelPending = cancelService.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: cancelStart.session.id,
+    residentId: "resident-cancel",
+    payload: messagePayload(1, "Cancel me"),
+  });
+  await startedSignal.promise;
+  const cancelled = await cancelService.handle({
+    action: "cancel",
+    venueId: VENUE_ID,
+    sessionId: cancelStart.session.id,
+    residentId: "resident-cancel",
+  });
+  assert.equal(cancelled.session.status, "cancelled");
+  assert.equal(cancelSignal.aborted, true);
+  await assert.rejects(cancelPending, (error) => error.code === "session_ended" && error.status === 410);
+  const cancelledState = cancelService.sessions.get(cancelStart.session.id);
+  assert.equal(cancelledState.messages.length, 1);
+  assert.equal(cancelledState.lastSeq, 0);
+  assert.equal(cancelledState.reservedSeq, 0);
+  assert.equal(cancelledState.requests.size, 0);
+  assert.equal(cancelledState.inflight.size, 0);
+
+  // End aborts too, and a late provider reply that ignores abort is discarded.
+  const endStarted = deferred();
+  let releaseLate = null;
+  let endSignal = null;
+  const { service: endService } = chatServiceTest({
+    fetchImpl: (url, options) => {
+      endSignal = options.signal;
+      endStarted.resolve();
+      return new Promise((resolve) => {
+        releaseLate = () => resolve(jsonResponse({ reply: { text: "late after end" } }));
+      });
+    },
+  });
+  const endStart = await endService.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-end",
+  });
+  const endPending = endService.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: endStart.session.id,
+    residentId: "resident-end",
+    payload: messagePayload(1, "End me"),
+  });
+  await endStarted.promise;
+  const ended = await endService.handle({
+    action: "end",
+    venueId: VENUE_ID,
+    sessionId: endStart.session.id,
+    residentId: "resident-end",
+  });
+  assert.equal(ended.session.status, "ended");
+  assert.equal(endSignal.aborted, true);
+  releaseLate();
+  await assert.rejects(endPending, (error) => error.code === "session_ended");
+  const endedState = endService.sessions.get(endStart.session.id);
+  assert.equal(endedState.messages.length, 1);
+  assert.equal(endedState.lastSeq, 0);
+  assert.equal(endedState.requests.size, 0);
+  assert.equal(endedState.inflight.size, 0);
+
+  // Resident authorization is revalidated after the provider awaits.
+  let allowed = true;
+  const authStarted = deferred();
+  const releaseAuth = deferred();
+  const { service: authService } = chatServiceTest({
+    fetchImpl: async () => {
+      authStarted.resolve();
+      await releaseAuth.promise;
+      return jsonResponse({ reply: { text: "Should not commit" } });
+    },
+  });
+  const authStart = await authService.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-auth",
+  });
+  const authPending = authService.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: authStart.session.id,
+    residentId: "resident-auth",
+    payload: messagePayload(1, "Check authorization"),
+    authorize: async () => allowed,
+  });
+  await authStarted.promise;
+  allowed = false;
+  releaseAuth.resolve();
+  await assert.rejects(authPending, (error) => error.code === "invalid_session" && error.status === 401);
+  const authState = authService.sessions.get(authStart.session.id);
+  assert.equal(authState.messages.length, 1);
+  assert.equal(authState.lastSeq, 0);
+  assert.equal(authState.reservedSeq, 0);
+
+  // Agent revocation/pause during the await is revalidated before commit.
+  const agentStarted = deferred();
+  const releaseAgent = deferred();
+  const { service: agentService, agentState } = chatServiceTest({
+    fetchImpl: async () => {
+      agentStarted.resolve();
+      await releaseAgent.promise;
+      return jsonResponse({ reply: { text: "Should not commit" } });
+    },
+  });
+  const agentStart = await agentService.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-agent",
+  });
+  const agentPending = agentService.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: agentStart.session.id,
+    residentId: "resident-agent",
+    payload: messagePayload(1, "Check agent"),
+  });
+  await agentStarted.promise;
+  agentState.paused = true;
+  releaseAgent.resolve();
+  await assert.rejects(agentPending, (error) => error.code === "agent_paused" && error.status === 503);
+  assert.equal(agentService.sessions.get(agentStart.session.id).messages.length, 1);
+
+  // Session expiry during the await aborts the provider and discards any reply.
+  let current = NOW;
+  const expiryStarted = deferred();
+  let expirySignal = null;
+  const { service: expiryService } = chatServiceTest({
+    clock: () => current,
+    fetchImpl: (url, options) => {
+      expirySignal = options.signal;
+      expiryStarted.resolve();
+      return new Promise((resolve, reject) => {
+        options.signal.addEventListener("abort", () =>
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+        );
+      });
+    },
+  });
+  const expiryStart = await expiryService.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-expiry",
+  });
+  const expiryState = expiryService.sessions.get(expiryStart.session.id);
+  const expiryPending = expiryService.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: expiryStart.session.id,
+    residentId: "resident-expiry",
+    payload: messagePayload(1, "Slow"),
+  });
+  await expiryStarted.promise;
+  current += 16 * 60 * 1000;
+  expiryService.cleanup();
+  assert.equal(expirySignal.aborted, true);
+  await assert.rejects(expiryPending, (error) => error.code === "session_expired" && error.status === 410);
+  assert.equal(expiryService.sessions.has(expiryStart.session.id), false);
+  assert.equal(expiryState.messages.length, 1);
+  assert.equal(expiryState.lastSeq, 0);
+});
+
+test("credential revocation during a pending provider reply is revalidated before committing", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "rivet-hive-venue-revoke-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const received = deferred();
+  const release = deferred();
+  const upstream = await import("node:http").then(({ default: http }) =>
+    http.createServer(async (req, res) => {
+      for await (const _chunk of req) {
+        /* drain */
+      }
+      received.resolve();
+      await release.promise;
+      res.statusCode = 200;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ reply: { text: "Late reply after revocation" } }));
+    }),
+  );
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    upstream.closeAllConnections?.();
+    return new Promise((resolve) => upstream.close(() => resolve()));
+  });
+  const ctx = await enabledContext(t, {
+    HIVE_VENUE_PROVIDER: "chatbridge",
+    HIVE_VENUE_CHAT_URL: `http://127.0.0.1:${upstream.address().port}/venue`,
+    HIVE_VENUE_CHAT_APPROVED: "true",
+    HIVE_VENUE_CHAT_PERMISSIONS: "conversation",
+    AGENTS_ENABLED: "true",
+    AGENTS_FILE: join(dir, "agents.json"),
+  });
+  ctx.service.agents.create({
+    id: "grommet",
+    displayName: "Grommet",
+    capabilities: ["look", "self", "map", "walk_to", "stop", "wave"],
+  });
+  const key = makeClientKey();
+  const login = await completeLogin(ctx, key, { code: "allowed-code" });
+  const started = await hiveVenueCall(ctx, key, login.data, { action: "start" });
+  const pending = hiveVenueCall(ctx, key, login.data, {
+    action: "message",
+    sessionId: started.data.session.id,
+    payload: messagePayload(1, "Revoke me mid-flight"),
+  });
+  await received.promise;
+  ctx.service.store.revokeSession(login.data.refreshToken, key.publicKeyRaw);
+  release.resolve();
+  const result = await pending;
+  assert.equal(result.res.status, 401);
+  assert.equal(result.data.error, "invalid_session");
+  const session = ctx.service.hiveVenues.sessions.get(started.data.session.id);
+  assert.equal(session.messages.length, 1);
+  assert.equal(session.lastSeq, 0);
+  assert.equal(session.requests.size, 0);
+  assert.equal(session.inflight.size, 0);
+});
+
+test("session creation is replay-safe for the same signed start request", async (t) => {
+  const ctx = await enabledContext(t);
+  const key = makeClientKey();
+  const login = await completeLogin(ctx, key, { code: "allowed-code" });
+  const first = await hiveVenueCall(ctx, key, login.data, { action: "start" });
+  assert.equal(first.res.status, 200);
+  const replay = await hiveVenueCall(ctx, key, login.data, { action: "start" });
+  assert.equal(replay.res.status, 200);
+  assert.equal(replay.data.session.id, first.data.session.id);
+  assert.equal(replay.data.messages.length, 1);
+  const [concurrentA, concurrentB] = await Promise.all([
+    hiveVenueCall(ctx, key, login.data, { action: "start" }),
+    hiveVenueCall(ctx, key, login.data, { action: "start" }),
+  ]);
+  assert.equal(concurrentA.data.session.id, first.data.session.id);
+  assert.equal(concurrentB.data.session.id, first.data.session.id);
+  assert.equal(ctx.service.hiveVenues.sessions.size, 1);
+
+  const other = await hiveVenueCall(ctx, key, login.data, { action: "start", issuedAt: NOW + 1000 });
+  assert.notEqual(other.data.session.id, first.data.session.id);
+  assert.equal(ctx.service.hiveVenues.sessions.size, 2);
+
+  // A client-generated start request id also deduplicates across a fresh proof (retry after a lost reply).
+  const requested = await hiveVenueCall(ctx, key, login.data, {
+    action: "start",
+    issuedAt: NOW + 2000,
+    payload: { operation: "converse", requestId: "start-request-0001" },
+  });
+  const requestedRetry = await hiveVenueCall(ctx, key, login.data, {
+    action: "start",
+    issuedAt: NOW + 3000,
+    payload: { operation: "converse", requestId: "start-request-0001" },
+  });
+  assert.equal(requestedRetry.data.session.id, requested.data.session.id);
+  assert.equal(ctx.service.hiveVenues.sessions.size, 3);
+
+  const ended = await hiveVenueCall(ctx, key, login.data, {
+    action: "end",
+    sessionId: first.data.session.id,
+  });
+  assert.equal(ended.data.session.status, "ended");
+  const replayEnded = await hiveVenueCall(ctx, key, login.data, { action: "start" });
+  assert.equal(replayEnded.data.session.id, first.data.session.id);
+  assert.equal(replayEnded.data.session.status, "ended");
+  assert.equal(ctx.service.hiveVenues.sessions.size, 3);
+});
+
+test("the real provider rejects redirects and oversized response bodies", async (t) => {
+  let followed = 0;
+  let mode = "redirect";
+  const upstream = await import("node:http").then(({ default: http }) =>
+    http.createServer(async (req, res) => {
+      for await (const _chunk of req) {
+        /* drain */
+      }
+      if (req.url === "/followed") {
+        followed += 1;
+        res.statusCode = 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ reply: { text: "Should not be followed" } }));
+        return;
+      }
+      if (mode === "redirect") {
+        res.statusCode = 302;
+        res.setHeader("location", "/followed");
+        res.end();
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader("content-type", "application/json");
+      if (mode === "huge") {
+        res.write('{"reply":{"text":"');
+        for (let i = 0; i < 200; i += 1) res.write("x".repeat(100));
+        res.end('"}}');
+        return;
+      }
+      res.end(JSON.stringify({ reply: { text: "Small reply" } }));
+    }),
+  );
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    upstream.closeAllConnections?.();
+    return new Promise((resolve) => upstream.close(() => resolve()));
+  });
+  const url = `http://127.0.0.1:${upstream.address().port}/venue`;
+  const { service } = chatServiceTest({
+    chatUrl: url,
+    maxReplyBytes: 512,
+    fetchImpl: (...args) => fetch(...args),
+  });
+  const started = await service.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-provider",
+  });
+  const send = () =>
+    service.handle({
+      action: "message",
+      venueId: VENUE_ID,
+      sessionId: started.session.id,
+      residentId: "resident-provider",
+      payload: messagePayload(1, "Bounds check"),
+    });
+  await assert.rejects(send(), (error) => error.code === "provider_unavailable" && error.status === 502);
+  assert.equal(followed, 0, "redirects are rejected, never followed");
+  mode = "huge";
+  await assert.rejects(send(), (error) => error.code === "provider_unavailable" && error.status === 502);
+  mode = "small";
+  const ok = await send();
+  assert.equal(ok.reply.text, "Small reply");
+  assert.equal(ok.session.lastSeq, 1);
+
+  // Declared oversized content-length is rejected before reading the body.
+  let cancelled = false;
+  const oversized = chatServiceTest({
+    fetchImpl: async () => ({
+      ok: true,
+      headers: { get: (name) => (name.toLowerCase() === "content-length" ? "999999" : null) },
+      body: {
+        async cancel() {
+          cancelled = true;
+        },
+        getReader() {
+          throw new Error("body should not be read");
+        },
+      },
+    }),
+    maxReplyBytes: 256,
+  }).service;
+  const bigStart = await oversized.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-header",
+  });
+  await assert.rejects(
+    oversized.handle({
+      action: "message",
+      venueId: VENUE_ID,
+      sessionId: bigStart.session.id,
+      residentId: "resident-header",
+      payload: messagePayload(1, "Header bound"),
+    }),
+    (error) => error.code === "provider_unavailable" && error.status === 502,
+  );
+  assert.equal(cancelled, true);
+
+  // A fetch implementation that ignores redirect:"error" is still rejected by status.
+  const redirecting = chatServiceTest({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 302,
+      headers: { get: () => null },
+      body: { cancel() {} },
+    }),
+  }).service;
+  const redirectStart = await redirecting.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-status",
+  });
+  await assert.rejects(
+    redirecting.handle({
+      action: "message",
+      venueId: VENUE_ID,
+      sessionId: redirectStart.session.id,
+      residentId: "resident-status",
+      payload: messagePayload(1, "Status redirect"),
+    }),
+    (error) => error.code === "provider_unavailable" && error.status === 502,
+  );
+});
+
+test("global provider concurrency is bounded and releases slots after completion or refusal", async () => {
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  let calls = 0;
+  let active = 0;
+  let maxActive = 0;
+  const { service } = chatServiceTest({
+    maxProviderConcurrency: 1,
+    fetchImpl: async () => {
+      calls += 1;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      if (calls === 1) {
+        firstStarted.resolve();
+        await releaseFirst.promise;
+        active -= 1;
+        return jsonResponse({ reply: { text: "First reply" } });
+      }
+      active -= 1;
+      return jsonResponse({ reply: { text: "Second reply" } });
+    },
+  });
+  const firstSession = await service.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-one",
+  });
+  const secondSession = await service.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-two",
+  });
+  const first = service.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: firstSession.session.id,
+    residentId: "resident-one",
+    payload: messagePayload(1, "Hold the slot"),
+  });
+  await firstStarted.promise;
+  assert.equal(service.providerInflight, 1);
+  await assert.rejects(
+    service.handle({
+      action: "message",
+      venueId: VENUE_ID,
+      sessionId: secondSession.session.id,
+      residentId: "resident-two",
+      payload: messagePayload(1, "Wait for the slot"),
+    }),
+    (error) => error.code === "provider_busy" && error.status === 503 && error.retryAfter === 1,
+  );
+  assert.equal(calls, 1);
+  assert.equal(service.providerInflight, 1);
+  releaseFirst.resolve();
+  const settled = await first;
+  assert.equal(settled.reply.text, "First reply");
+  assert.equal(service.providerInflight, 0);
+  const retried = await service.handle({
+    action: "message",
+    venueId: VENUE_ID,
+    sessionId: secondSession.session.id,
+    residentId: "resident-two",
+    payload: messagePayload(1, "Wait for the slot"),
+  });
+  assert.equal(retried.reply.text, "Second reply");
+  assert.equal(calls, 2);
+  assert.equal(maxActive, 1);
+  assert.equal(service.sessions.get(secondSession.session.id).lastSeq, 1);
+});
+
+test("the real provider requires explicit approval and conversation-only permissions", async () => {
+  const activeAgents = {
+    get: (id) =>
+      id === "grommet"
+        ? { id, displayName: "Grommet", paused: false, revoked: false, capabilities: [] }
+        : null,
+  };
+  const base = {
+    enabled: true,
+    provider: "chatbridge",
+    chatUrl: "https://chatbridge.example/venue",
+    agents: activeAgents,
+    fetchImpl: async () => jsonResponse({ reply: { text: "Should not run" } }),
+    clock: () => NOW,
+  };
+  const unapproved = new HiveVenueService({ ...base, approved: false, permissions: ["conversation"] });
+  await assert.rejects(
+    unapproved.handle({ action: "start", venueId: VENUE_ID, residentId: "resident-x" }),
+    (error) => error.code === "provider_not_approved" && error.status === 403,
+  );
+  const extraPermission = new HiveVenueService({
+    ...base,
+    approved: true,
+    permissions: ["conversation", "tools"],
+  });
+  await assert.rejects(
+    extraPermission.handle({ action: "start", venueId: VENUE_ID, residentId: "resident-x" }),
+    (error) => error.code === "provider_permissions_denied" && error.status === 403,
+  );
+  const noPermission = new HiveVenueService({ ...base, approved: true, permissions: [] });
+  await assert.rejects(
+    noPermission.handle({ action: "start", venueId: VENUE_ID, residentId: "resident-x" }),
+    (error) => error.code === "provider_permissions_denied" && error.status === 403,
+  );
+  const allowed = new HiveVenueService({ ...base, approved: true, permissions: ["conversation"] });
+  const started = await allowed.handle({
+    action: "start",
+    venueId: VENUE_ID,
+    residentId: "resident-x",
+  });
+  assert.equal(started.session.status, "active");
 });
