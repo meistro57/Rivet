@@ -9,6 +9,7 @@ export const RELEASES = [
       "Public Works now supplies active coloured ceremony lights in the Cinematic format. Bad optional lamp descriptors are ignored rather than causing a renderer fallback.",
       "Fixed the creek ribbon fragment shader: foam coverage is a scalar; RGB illumination affects its colour, not the scalar opacity calculation.",
       "Removed a redundant non-indexed football geometry conversion and its startup warning.",
+      "The Whispering Creek trailhead opens its local route guide, not Rivet Works. Unknown attractions cannot fall through to the GitHub kiosk.",
       "The live feature flags, auth service and world rules are unchanged.",
     ],
   },
