@@ -127,13 +127,13 @@ async function agentLogin() {
 }
 const testConfig = `export default ${JSON.stringify({
   ENVIRONMENT: "test", TOWN_NAME: "Rivet E2E", FOUNDER: "", APP_ID: "rivet-e2e", MAX_GENERATIONS: 6, INVITE_DAYS: 14, MAX_PLAYERS: 16, TURN_SERVERS: [],
-  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
+  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true, CINEMATIC: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
   DISCORD_AUTH: { ENABLED: true, AUTH_BASE_URL: ctx.authServer.url, ISSUER: ctx.config.issuer, AUDIENCE: ctx.config.audience, ISSUER_KEY_ID: ctx.config.signingKeyId, ISSUER_PUBLIC_KEY: issuerKey, RETURN_URL: `${ORIGIN}/` },
 })};`;
 const hook = `
 window.E2E = { player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
   get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace, nearbyPrompt, calmEffects,
-  get mineView() { return mineView; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
+  get mineView() { return mineView; }, setRenderer, scene, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
 const errors = [];
 async function open(name, saved, { phone = false, clock = false } = {}) {
@@ -205,6 +205,50 @@ try {
   check("The test deployment shows its TEST badge", await a.page.isVisible("#environment"), await a.page.innerText("#environment"));
   check("The world service is reachable from the game", await until(() => a.page.evaluate(() => E2E.worldState?.ok === true)));
 
+  // ---------- Classic and Cinematic in the same town ----------
+  const classicTown = await a.page.evaluate(() => E2E.scene.children.filter((o) => o.isMesh).map((o) => o.material.uuid).join());
+  for (const p of [a, b]) await at(p, p === a ? -1.2 : 1.2, 0.2, 21, Math.PI);
+  await sleep(800);
+  await shot(a, "classic-desktop");
+  const cineOn = (p) => p.page.evaluate(() => {
+    E2E.setRenderer("cinematic");
+    if (E2E.cineGuard) E2E.cineGuard.gaveUp = true; // software rendering is slow; the step-down rules have their own tests
+    return Boolean(E2E.cine);
+  });
+  check("Cinematic starts on a phone, touch screen and all", await cineOn(b), await b.page.evaluate(() => JSON.stringify(E2E.cine?.info())));
+  await sleep(2500);
+  check("One Cinematic and one Classic player share the town and see each other", (await a.page.evaluate(() => !E2E.cine && [...E2E.others.values()][0]?.avatar.root.visible)) && (await b.page.evaluate(() => E2E.cine && [...E2E.others.values()][0]?.avatar.root.visible)));
+  await shot(b, "cinematic-phone");
+  const where = await a.page.evaluate(() => ({ x: E2E.player.pos.x, z: E2E.player.pos.z, yaw: E2E.player.cam.yaw, jti: E2E.discordSession.payload.jti, peers: E2E.others.size }));
+  let switched = true;
+  for (let i = 0; i < 4; i++) {
+    switched &&= await cineOn(a);
+    await sleep(700);
+    if (i === 3) {
+      await sleep(1500);
+      await shot(a, "cinematic-desktop");
+    }
+    await a.page.evaluate(() => E2E.setRenderer("classic"));
+    await sleep(300);
+  }
+  const after = await a.page.evaluate(() => ({ x: E2E.player.pos.x, z: E2E.player.pos.z, yaw: E2E.player.cam.yaw, jti: E2E.discordSession.payload.jti, peers: E2E.others.size }));
+  check("Switching back and forth keeps your place, your sign-in and your company", switched && JSON.stringify(after) === JSON.stringify(where));
+  check("Classic comes back exactly as it was, with nothing left behind", (await a.page.evaluate(() => E2E.scene.children.filter((o) => o.isMesh).map((o) => o.material.uuid).join())) === classicTown && (await a.page.evaluate(() => !E2E.scene.environment && !E2E.scene.getObjectByName("cinematic-weather") && E2E.renderer.info.autoReset)));
+  await cineOn(a);
+  await sleep(500);
+  const survived = await a.page.evaluate(async () => {
+    const lose = E2E.renderer.getContext().getExtension("WEBGL_lose_context");
+    lose.loseContext();
+    await new Promise((r) => setTimeout(r, 500));
+    const fellBack = !E2E.cine;
+    lose.restoreContext();
+    await new Promise((r) => setTimeout(r, 1500));
+    return { fellBack, told: document.getElementById("toasts").textContent.includes("Classic"), peers: E2E.others.size, calls: E2E.renderer.info.render.calls };
+  });
+  check("Losing the graphics chip drops to Classic, says so and keeps you in town", survived.fellBack && survived.told && survived.peers === 1 && survived.calls > 10, JSON.stringify(survived));
+  check("The choice is saved on this browser", (await b.page.evaluate(() => JSON.parse(localStorage.getItem("rivet:/")).renderer)) === "cinematic");
+  await a.page.evaluate(() => { E2E.setRenderer("classic"); document.getElementById("toasts").replaceChildren(); });
+
   // ---------- Cavern and scenario director ----------
   check("The hatch stays hidden until the scenario director triggers it", !(await a.page.evaluate(() => E2E.hatchAvailable())));
   ctx.service.world.adminDirectorTrigger({ seed: "e2e" });
@@ -217,7 +261,11 @@ try {
   check("The world service records both discoveries", await until(async () => Object.keys(ctx.service.world.store.snapshot().scenario.discovered).length === 2));
 
   await under(b, 0, 0);
-  await sleep(500);
+  await sleep(1500);
+  check("Cinematic draws the cavern too, with no sky or rain down there", await b.page.evaluate(() => E2E.cine && E2E.cine.mood.falling === "dust" && E2E.cine.stats.calls > 5));
+  await shot(b, "cinematic-cavern-phone");
+  await b.page.evaluate(() => E2E.setRenderer("classic"));
+  await sleep(300);
   await b.page.evaluate(() => {
     const first = E2E.puzzle.answer[0];
     E2E.net.broadcast(E2E.net.cave, { ...E2E.puzzle.message("strike", first), rev: 5, progress: [first] });

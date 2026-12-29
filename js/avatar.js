@@ -344,7 +344,14 @@ function label(text, { size, pad, bg, fg, wrap = 2000 }) {
   rows.forEach((l, i) => g.fillText(l, c.width / 2, pad * 0.75 + size * 1.2 * (i + 0.5)));
   const map = new T.CanvasTexture(c);
   map.colorSpace = T.SRGBColorSpace;
-  const sprite = new T.Sprite(new T.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  const material = new T.SpriteMaterial({
+    map, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+    blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneMinusSrcAlphaFactor,
+  });
+  const sprite = new T.Sprite(material);
+  // On screen this is ordinary blending. In the Cinematic renderer's own buffer it
+  // also marks the tag in alpha, so haze meant for the background stays off it.
+  sprite.onBeforeRender = (renderer) => (material.blendSrcAlpha = renderer.getRenderTarget() ? T.ZeroFactor : T.OneFactor);
   sprite.scale.set(c.width * 0.0062, c.height * 0.0062, 1);
   return sprite;
 }

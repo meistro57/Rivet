@@ -831,7 +831,7 @@ export class World {
 
     // Windows: one draw call for lit ones, one for dark ones.
     this.litGlass = new T.MeshStandardMaterial({ color: 0x8aa4ab, roughness: 0.2, metalness: 0.3, emissive: 0xffbd66, emissiveIntensity: 0 });
-    const darkGlass = new T.MeshStandardMaterial({ color: 0x5b737c, roughness: 0.2, metalness: 0.4 });
+    const darkGlass = (this.darkGlass = new T.MeshStandardMaterial({ color: 0x5b737c, roughness: 0.2, metalness: 0.4 }));
     const dummy = new T.Object3D();
     for (const [list, mat] of [[this.windows.lit, this.litGlass], [this.windows.dark, darkGlass]]) {
       const im = new T.InstancedMesh(new T.BoxGeometry(1, 1, 0.08), mat, list.length);

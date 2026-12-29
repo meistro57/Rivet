@@ -91,6 +91,8 @@ import {
   presetFor,
   stepGovernor,
 } from "./quality.js";
+import { CALM_MOOD, RENDERERS, RENDERER_LABELS, cleanRenderer, createGuard, easeMood, fallbackText, moodFor, startTier, stepGuard } from "./cinematic-core.js";
+import { CinematicRenderer } from "./cinematic.js";
 import * as sound from "./sound.js";
 import { foundTown, makeInvite, readInvite, claimInvite, parsePass, checkPass, cleanName, Ledger, b64, unb64 } from "./invite.js";
 import {
@@ -150,6 +152,7 @@ function persist() {
 save.look = cleanLook(save.look ?? { coat: Math.floor(Math.random() * COATS.length), skin: Math.floor(Math.random() * SKINS.length), hat: Math.floor(Math.random() * 3) });
 save.rivets = Array.isArray(save.rivets) ? save.rivets : [];
 save.graphics = cleanQuality(save.graphics);
+save.renderer = cleanRenderer(save.renderer);
 save.perf = save.perf === true;
 const loadedAudio = sound.configureAudio(save);
 save.muted = loadedAudio.muted;
@@ -210,7 +213,10 @@ function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 70 : 58;
   camera.updateProjectionMatrix();
+  onResized();
 }
+// Filled in once the renderers exist; the first resize happens before that.
+let onResized = () => {};
 addEventListener("resize", resize);
 resize();
 
@@ -408,13 +414,88 @@ worldClient = new WorldClient({
   onError: () => {},
 });
 
+// ---------- Classic and Cinematic ----------
+// Two ways to draw one town. Classic is always there to fall back to, and the
+// choice is this browser's own: it is never sent anywhere.
+
+let cine = null;
+let cineGuard = null;
+let cineMood = CALM_MOOD;
+let cineBelow = false;
+onResized = () => cine?.resize();
+const cinematicOffered = () => featureEnabled(config, "CINEMATIC");
+
+function stopCinematic(reason = null) {
+  if (!cine) return;
+  const old = cine;
+  cine = null;
+  try {
+    old.dispose();
+  } catch {
+    /* the graphics chip may already have let go of it */
+  }
+  weatherView.setOverlay(true);
+  renderer.setRenderTarget(null);
+  renderer.shadowMap.needsUpdate = true;
+  if (reason) toast(fallbackText(reason), true, 9000);
+  if (openPanel === "you") showPanel("you");
+}
+
+function startCinematic() {
+  if (cine || !cinematicOffered()) return;
+  try {
+    const tier = startTier(qualityMode);
+    cine = new CinematicRenderer({ renderer, scene, world, touch, tier });
+    cine.attach();
+    cineGuard = createGuard(tier);
+    weatherView.setOverlay(false);
+  } catch (error) {
+    console.error(error);
+    cine?.dispose();
+    cine = null;
+    toast(fallbackText(error?.reason ?? "failed"), true, 9000);
+  }
+}
+
+/** Changes how the town is drawn. Where you are, who's here and what's happening don't change. */
+function setRenderer(mode) {
+  save.renderer = cleanRenderer(mode);
+  persist();
+  if (save.renderer === "cinematic") startCinematic();
+  else stopCinematic();
+}
+
+function drawTown(dt, now, night) {
+  if (!cine) return renderer.render(scene, camera);
+  cineMood = easeMood(cineMood, moodFor(worldState?.weather ?? null, { winter: world.winter, below: wasBelow }), dt, wasBelow === cineBelow ? 5 : 0);
+  cineBelow = wasBelow;
+  cine.mood = cineMood;
+  cine.flash.level = weatherView.flashNow;
+  try {
+    cine.render(camera, { dt, now, night, below: wasBelow });
+  } catch (error) {
+    console.error(error);
+    stopCinematic("failed");
+    renderer.render(scene, camera);
+  }
+}
+
+function watchCinematic(dtMs) {
+  if (!cine) return;
+  const verdict = stepGuard(cineGuard, { dtMs, hidden: document.hidden, atFloor: !governor.adaptive || governor.pixelRatio <= governor.minPixelRatio + 0.01 });
+  if (verdict === "step") cine.setTier(cineGuard.tier);
+  // The saved choice stays: next visit may be on a better day.
+  else if (verdict === "giveup") stopCinematic("slow");
+}
+canvas.addEventListener("webglcontextlost", () => stopCinematic("lost"));
+
 // ---------- Graphics quality and diagnostics ----------
 
 const perf = { visible: save.perf, timer: 0, frames: 0, fps: 0 };
 
 function updatePerfStatic() {
   $("perf-scale").textContent = `${pixelRatio.toFixed(2)}×`;
-  $("perf-preset").textContent = qualityPreset.label;
+  $("perf-preset").textContent = cine ? `${qualityPreset.label} · Cinematic ${cine.budget.tier}` : qualityPreset.label;
 }
 
 function applyPerfVisibility() {
@@ -440,7 +521,7 @@ function updatePerfOverlay(raw) {
     perf.fps = perf.frames / perf.timer;
     perf.timer = 0;
     perf.frames = 0;
-    const info = renderer.info.render;
+    const info = cine ? cine.stats : renderer.info.render;
     $("perf-fps").textContent = perf.fps.toFixed(0);
     $("perf-calls").textContent = String(info.calls);
     $("perf-tris").textContent = info.triangles.toLocaleString();
@@ -463,6 +544,10 @@ function applyQuality(mode) {
   pixelRatio = governor.pixelRatio;
   resize();
   renderer.shadowMap.needsUpdate = true;
+  if (cine) {
+    cineGuard = createGuard(startTier(qualityMode));
+    if (cine.budget.tier !== cineGuard.tier) cine.setTier(cineGuard.tier);
+  }
   updatePerfStatic();
 }
 
@@ -1798,6 +1883,18 @@ const PANELS = {
             },
           }, QUALITY_LABELS[mode]))),
       el("p", { className: "note" }, "Auto adapts resolution and recovers when frames improve. High keeps full detail; Low lowers shadow cost first."));
+    const rendererPicker = cinematicOffered() && el("fieldset", {}, el("legend", {}, "Renderer"),
+      el("div", { className: "choices" },
+        ...RENDERERS.map((mode) =>
+          el("button", {
+            type: "button",
+            "aria-pressed": String((cine ? "cinematic" : "classic") === mode),
+            onclick: () => {
+              setRenderer(mode);
+              showPanel("you");
+            },
+          }, RENDERER_LABELS[mode]))),
+      el("p", { className: "note" }, "Cinematic adds real light glow, haze, reflections and thicker weather. It works on phones too, but asks more of the graphics chip and battery. If it can't keep up it steps down, then goes back to Classic."));
     const perfPicker = el("fieldset", {}, el("legend", {}, "Performance diagnostics"),
       el("div", { className: "choices" },
         ...[["Off", false], ["On", true]].map(([label, on]) =>
@@ -1831,6 +1928,7 @@ const PANELS = {
         featureEnabled(config, "VOICE") && voiceControls(),
         audioPicker,
         ...(featureEnabled(config, "RACES") ? raceControls() : []),
+        rendererPicker,
         graphicsPicker,
         perfPicker,
         flashPicker,
@@ -1851,6 +1949,7 @@ const PANELS = {
       featureEnabled(config, "VOICE") && voiceControls(),
       audioPicker,
       ...(featureEnabled(config, "RACES") ? raceControls() : []),
+      rendererPicker,
       graphicsPicker,
       perfPicker,
       flashPicker,
@@ -2944,7 +3043,8 @@ function tick(dt) {
       sound.play("drip");
     }
   } else raceView.update(race, now, camera.position);
-  const { day } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
+  const { day, night } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
+  nightNow = night;
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
@@ -2966,14 +3066,17 @@ function tick(dt) {
   }
 }
 const ORIGIN = new T.Vector3();
+let nightNow = 0;
 
 function frame(t) {
   requestAnimationFrame(frame);
   const raw = (t - last) / 1000;
   last = t;
-  tick(Math.min(0.05, Math.max(0.001, raw)));
-  renderer.render(scene, camera);
+  const dt = Math.min(0.05, Math.max(0.001, raw));
+  tick(dt);
+  drawTown(dt, Date.now() / 1000, nightNow);
   updatePerfOverlay(raw);
+  if (inTown) watchCinematic(raw * 1000);
   if (inTown && qualityPreset.adaptive) {
     stepGovernor(governor, {
       dtMs: raw * 1000,
@@ -2999,5 +3102,6 @@ addEventListener("blur", () => voice.setTalking(false));
 document.addEventListener("visibilitychange", () => document.hidden && voice.setTalking(false));
 $("race-quit").addEventListener("click", stopRace);
 applyPerfVisibility();
+if (save.renderer === "cinematic") startCinematic();
 requestAnimationFrame(frame);
 openGate();
