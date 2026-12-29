@@ -11,14 +11,14 @@ import { World } from "../js/world.js";
 import { Train } from "../js/train.js";
 import { Avatar } from "../js/avatar.js";
 import { WeatherView } from "../js/weather.js";
-import { LAB_SHOTS, STORM, TIERS, getShot, mixMood, moodFor, percentiles, shotCamera, fallbackText } from "../js/cinematic-core.js";
+import { LAB_LIMITS, LAB_SHOTS, STORM, boundedNumber, getShot, labOptions, mixMood, moodFor, percentiles, safePixelRatio, shotCamera, fallbackText } from "../js/cinematic-core.js";
 import { CinematicRenderer, detectSupport } from "../js/cinematic.js";
 import { ResonanceStorm } from "../js/resonance-storm.js";
 
 const $ = (id) => document.getElementById(id);
-const params = new URLSearchParams(location.search);
-const still = params.get("still") === "1";
 const touch = matchMedia("(pointer: coarse)").matches;
+const options = labOptions(location.search, { touch, devicePixelRatio });
+const { still } = options;
 const canvas = $("view");
 
 let renderer;
@@ -32,7 +32,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
-const pixelRatio = Number(params.get("ratio")) || Math.min(devicePixelRatio, touch ? 1.25 : 1.5);
+let pixelRatio = options.ratio;
 const camera = new T.PerspectiveCamera(58, 1, 0.1, 600);
 
 await Promise.race([
@@ -41,12 +41,11 @@ await Promise.race([
 ]).catch(() => {});
 
 const support = detectSupport(renderer);
-let view = ["classic", "cinematic", "split"].includes(params.get("view")) ? params.get("view") : "split";
+let { view, tier } = options;
 if (!support.ok) view = "classic";
-let tier = TIERS.includes(params.get("tier")) ? params.get("tier") : touch ? "medium" : "high";
 let split = 0.5;
-let calm = params.get("calm") === "1" || matchMedia("(prefers-reduced-motion: reduce)").matches;
-let shot = getShot(params.get("shot") ?? "storm");
+let calm = options.calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
+let shot = getShot(options.shot);
 let turn = 0;
 let tilt = 0;
 
@@ -77,11 +76,36 @@ function cinematic(set) {
   try {
     set.cine = new CinematicRenderer({ renderer, scene: set.scene, world: set.world, touch, tier });
   } catch (error) {
-    console.error(error);
-    view = "classic";
-    $("status").textContent = fallbackText(error.reason);
+    dropCinematic(error);
   }
   return set.cine;
+}
+/** Something in Cinematic failed: put every set back as Classic has it, and say so. */
+function dropCinematic(error) {
+  console.error(error);
+  support.ok = false;
+  view = "classic";
+  for (const s of sets.values()) {
+    try {
+      s.cine?.dispose();
+    } catch {
+      /* it may not have been finished */
+    }
+    s.cine = null;
+  }
+  renderer.setRenderTarget(null);
+  buttons();
+  $("status").textContent = fallbackText(error?.reason);
+}
+/** Runs one step of Cinematic. Returns false, on Classic, if it throws. */
+function tryCinematic(step) {
+  try {
+    step();
+    return true;
+  } catch (error) {
+    dropCinematic(error);
+    return false;
+  }
 }
 
 const weatherView = new WeatherView({ canvas: $("weather"), flash: $("flash"), getReducedFlash: () => calm, getQuality: () => "high", getTouch: () => touch, isMuted: () => true });
@@ -103,7 +127,7 @@ function show(id) {
   if (set.storm) set.storm.group.visible = Boolean(shot.storm);
   turn = tilt = 0;
   started = performance.now();
-  if (set.cine && set.cine.budget.tier !== tier) set.cine.setTier(tier);
+  if (set.cine && set.cine.budget.tier !== tier) tryCinematic(() => set.cine.setTier(tier));
   weatherView.setWeather(shot.storm ? { type: "thunder", intensity: 0.9, wind: { speed: 5 } } : shot.weather);
   buttons();
 }
@@ -112,12 +136,14 @@ function show(id) {
 
 const focus = new T.Vector3();
 function resize() {
+  // Worked out from the real window every time, so no address or window can ask for a giant canvas.
+  pixelRatio = safePixelRatio(innerWidth, innerHeight, options.ratio, { maxAxis: renderer.capabilities.maxTextureSize });
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 72 : 58;
   camera.updateProjectionMatrix();
-  for (const s of sets.values()) s.cine?.resize();
+  tryCinematic(() => sets.forEach((s) => s.cine?.resize()));
   placeSplit();
 }
 
@@ -157,7 +183,7 @@ function draw(t, dt, which = view) {
   }
   if (which !== "classic") {
     const cine = cinematic(set);
-    if (cine) {
+    if (cine) tryCinematic(() => {
       cine.attach();
       cine.mood = mood;
       cine.flash.level = shot.storm ? storm.flash : 0;
@@ -168,14 +194,32 @@ function draw(t, dt, which = view) {
       // The storm brings its own dark, so the clock's daylight fades with it.
       cine.render(camera, { dt, now: now + t, night: Math.max(night, shot.storm ? storm.level * 0.85 : 0) });
       if (both) cine.detach();
-    }
+    });
   }
   renderer.setScissorTest(false);
 }
 
 // ---------- Benchmark ----------
 
+let busy = false;
+let report = null;
+
+/** One at a time. Whatever happens, the lab is left ready to carry on. */
 async function benchmark(frames = 60) {
+  if (busy) throw new Error("A benchmark is already running");
+  busy = true;
+  $("bench").disabled = true;
+  try {
+    return await measure(boundedNumber(frames, { min: 1, max: LAB_LIMITS.frames, fallback: 60, whole: true }));
+  } finally {
+    set.cine?.detach();
+    renderer.info.autoReset = true;
+    busy = false;
+    $("bench").disabled = false;
+  }
+}
+
+async function measure(frames) {
   const gl = renderer.getContext();
   const out = [];
   const at = shot.storm ? 24 : 4;
@@ -195,6 +239,7 @@ async function benchmark(frames = 60) {
       times.push(performance.now() - t0);
       if (i % 6 === 5) await new Promise((r) => setTimeout(r));
     }
+    if (which === "cinematic" && !set.cine) throw new Error("Cinematic stopped during the benchmark");
     const { calls, triangles } = renderer.info.render;
     out.push({ renderer: which, firstFrameMs: Number(first.toFixed(1)), ...percentiles(times), calls, triangles, ...(which === "cinematic" ? set.cine.info() : {}) });
     set.cine?.detach();
@@ -209,13 +254,17 @@ async function benchmark(frames = 60) {
   };
 }
 
-let busy = false;
-let report = null;
 $("bench").addEventListener("click", async () => {
-  busy = true;
+  if (busy) return;
   $("status").textContent = "Measuring…";
   await new Promise((r) => setTimeout(r, 60));
-  report = await benchmark();
+  try {
+    report = await benchmark();
+  } catch (error) {
+    console.error(error);
+    $("status").textContent = "The benchmark didn't finish. Try it again.";
+    return;
+  }
   const rows = [["Frame time, median", (r) => `${r.median} ms`], ["Frame time, p95", (r) => `${r.p95} ms`], ["Draw calls", (r) => r.calls], ["Triangles", (r) => r.triangles.toLocaleString()], ["Particles", (r) => (r.particles ?? 0).toLocaleString()], ["Effect buffers", (r) => (r.bufferMB ? `${r.bufferMB} MB` : "none")]];
   const cell = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
   const line = (tag, cells) => {
@@ -226,7 +275,6 @@ $("bench").addEventListener("click", async () => {
   $("results").querySelector("thead").replaceChildren(line("th", [shot.name, ...report.results.map((r) => (r.renderer === "classic" ? "Classic" : `Cinematic, ${r.tier}`))]));
   $("results").querySelector("tbody").replaceChildren(...rows.map(([name, get]) => line("td", [name, ...report.results.map(get)])));
   $("bench-note").textContent = `${report.canvas.width} × ${report.canvas.height}, ${report.gpu}. Each frame waits for the graphics chip, so these are full costs, not smoothed frame rates.`;
-  busy = false;
   $("results").showModal();
 });
 $("shut").addEventListener("click", () => $("results").close());
@@ -263,7 +311,7 @@ function buttons() {
   });
   make("tiers", [["low", "Low"], ["medium", "Medium"], ["high", "High"]], tier, (id) => {
     tier = id;
-    set.cine?.setTier(id);
+    if (set.cine) tryCinematic(() => set.cine.setTier(id));
   });
   $("calm").setAttribute("aria-pressed", String(calm));
   $("replay").hidden = !shot.storm;
@@ -314,11 +362,11 @@ if (still) for (const id of ["split", "tag-classic", "tag-cinematic"]) $(id).hid
 if (still) document.querySelector("header").hidden = true;
 
 if (still) {
-  const t = Number(params.get("t")) || 0;
+  const { t, warm } = options;
   // Let the particles spread out and the haze settle first.
-  for (let i = 0; i < (Number(params.get("warm")) || 12); i++) draw(Math.max(0, t - 0.4 + (i / 30)), 1 / 30);
+  for (let i = 0; i < warm; i++) draw(Math.max(0, t - 0.4 + (i / 30)), 1 / 30);
   draw(t, 1 / 60);
-  window.__LAB = { ready: true, info: set.cine?.info() ?? null, benchmark };
+  window.__LAB = { ready: true, info: set.cine?.info() ?? null, options, benchmark };
 } else {
   let last = performance.now();
   let shown = 0;
@@ -339,5 +387,5 @@ if (still) {
     }
   };
   requestAnimationFrame(frame);
-  window.__LAB = { ready: true, benchmark };
+  window.__LAB = { ready: true, options, benchmark };
 }
