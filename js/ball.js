@@ -14,7 +14,9 @@ export class Ball {
     this.home = home;
     this.seq = 0;
     this.mine = false;
-    const g = new T.IcosahedronGeometry(R, 1).toNonIndexed();
+    const shape = new T.IcosahedronGeometry(R, 1);
+    const g = shape.index ? shape.toNonIndexed() : shape;
+    if (g !== shape) shape.dispose();
     const col = new Float32Array(g.attributes.position.count * 3);
     for (let i = 0; i < col.length / 9; i++) col.fill(i % 5 === 0 ? 0.06 : 0.92, i * 9, i * 9 + 9);
     g.setAttribute("color", new T.BufferAttribute(col, 3));
