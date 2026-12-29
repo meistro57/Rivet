@@ -478,7 +478,7 @@ ${bricks ? `
     float line = smoothstep(.5 - .014 - mx / 1.5, .5 - .004, max(f.x, f.y)), show = 1. - smoothstep(.05, .3, mx);
     k *= mix(1., .86 + .24 * hash12(floor(b)), show);
     k *= 1. - .42 * line * show;
-  } else if (face.y > .8 && base.g > base.r && base.g > base.b) { // grass
+  } else if (face.y > .8 && base.g > base.r * 1.15 && base.g > base.b * 1.15) { // grass
     k *= .82 + .42 * vnoise(q * vec2(26., 7.)) * close + .18 * (1. - close);
   }` : ""}
   diffuseColor.rgb *= k;

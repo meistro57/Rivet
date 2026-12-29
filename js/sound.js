@@ -152,6 +152,15 @@ const SOUNDS = {
     tone(62, t + 0.32, 1.2, "sine", 0.3, 0.5);
     [0.7, 0.85, 1.05].forEach((d) => tone(150 + Math.random() * 120, t + d, 0.12, "triangle", 0.1, 0.5));
   },
+  lever: (t) => {
+    tone(150, t, 0.07, "square", 0.06, 0.6);
+    tone(520, t + 0.03, 0.05, "triangle", 0.08, 0.7);
+  },
+  whoosh: (t) => {
+    tone(70, t, 0.9, "sawtooth", 0.14, 2.4);
+    tone(140, t + 0.08, 1.1, "triangle", 0.2, 0.5);
+  },
+  clunk: (t) => [180, 95].forEach((f, i) => tone(f, t + i * 0.09, 0.22, "square", 0.12, 0.5)),
   thunder: (t) => {
     tone(58, t, 1.5, "sawtooth", 0.22, 0.55);
     tone(41, t + 0.18, 1.8, "sine", 0.18, 0.5);
@@ -163,6 +172,45 @@ export function play(name) {
   if (!ctx || !mixer || muted || settings.masterVolume <= 0 || settings.effectsVolume <= 0) return;
   if (ctx.state === "suspended") ctx.resume();
   SOUNDS[name]?.(ctx.currentTime);
+}
+
+let blow = null;
+/**
+ * A steady rush of air for as long as something is blowing. `level` is 0 to 1 and
+ * already includes distance; `heat` adds a low roar. Zero lets it fade and stop.
+ */
+export function rush(level, heat = 0) {
+  if (!ctx || !mixer || (!blow && !(level > 0.002))) return;
+  const t = ctx.currentTime;
+  if (!blow) {
+    if (ctx.state === "suspended") return;
+    const length = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    let low = 0;
+    for (let i = 0; i < length; i++) d[i] = low += (Math.random() * 2 - 1 - low) * 0.18;
+    for (let i = 0; i < 2000; i++) d[i] = d[i] * (i / 2000) + d[length - 2000 + i] * (1 - i / 2000); // no click where it loops
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopEnd = (length - 2000) / ctx.sampleRate;
+    const tone = ctx.createBiquadFilter();
+    tone.type = "lowpass";
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(tone).connect(gain).connect(mixer.effects);
+    source.start();
+    blow = { source, tone, gain, quiet: 0 };
+  }
+  blow.gain.gain.setTargetAtTime(Math.min(0.55, level * (0.3 + 0.25 * heat)), t, 0.25);
+  blow.tone.frequency.setTargetAtTime(220 + 1100 * Math.min(1, level) * (1 - 0.55 * heat), t, 0.3);
+  if (level > 0.002) blow.quiet = 0;
+  else if (!blow.quiet) blow.quiet = t;
+  else if (t - blow.quiet > 2) {
+    blow.source.stop();
+    blow.gain.disconnect();
+    blow = null;
+  }
 }
 
 export async function playPreviewCue() {

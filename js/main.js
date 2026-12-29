@@ -12,6 +12,7 @@ import {
   createNavigationState,
   distanceToAttraction,
   getAttraction,
+  openAttractions,
   parseDestinationHash,
   promptAttraction,
   selectAttraction,
@@ -20,7 +21,7 @@ import {
 } from "./attractions.js";
 import { fillWaypointGuidance } from "./waypoint-guidance.js";
 import { createWaypointHud } from "./waypoint-hud.js";
-import { drawCompactMap } from "./town-map.js";
+import { drawCompactMap, includeOnMap } from "./town-map.js";
 import { createTownMapView } from "./town-map-view.js";
 import { KioskModal } from "./kiosk-modal.js";
 import { createGrommetKioskView, createMiniPlayer } from "./grommet-kiosk.js";
@@ -69,6 +70,9 @@ import {
   validTime,
 } from "./race-core.js";
 import { RaceView } from "./race.js";
+import { LAB, RENEW_MS, STAND, VIEWPOINT, VortexControl, plausibleOperator } from "./vortex-core.js";
+import { VORTEX_VENUE, VortexView } from "./vortex-lab.js";
+import { createVortexPanel } from "./vortex-panel.js";
 import { ProximityVoice, VOICE_FAR } from "./voice.js";
 import { FootballScoring, FOOTBALL_END_LABELS, detectFootballGoal } from "./football-scoring.js";
 import { Input } from "./input.js";
@@ -208,13 +212,21 @@ let pixelRatio = governor.pixelRatio;
 
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(58, 1, 0.1, 600);
+let deskOpen = false;
 function resize() {
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = camera.aspect < 0.8 ? 70 : 58;
+  frameDesk();
   camera.updateProjectionMatrix();
   onResized();
+}
+/** While someone works the Vortex Lab's desk, the chamber sits in the part of the screen the desk leaves free. */
+function frameDesk() {
+  if (!deskOpen) return camera.clearViewOffset();
+  const tall = innerWidth <= 700 && innerHeight > innerWidth;
+  camera.setViewOffset(innerWidth, innerHeight, tall ? 0 : Math.min(180, innerWidth * 0.2), tall ? innerHeight * 0.22 : 0, innerWidth, innerHeight);
 }
 // Filled in once the renderers exist; the first resize happens before that.
 let onResized = () => {};
@@ -227,7 +239,12 @@ await Promise.race([
   new Promise((r) => setTimeout(r, 2500)),
 ]).catch(() => {});
 
-const world = new World(scene, { touch });
+// Optional places open before anything is built, so the town and the map agree on them.
+const VENUES = { "vortex-lab": VORTEX_VENUE };
+const optionalPlaces = openAttractions((feature) => featureEnabled(config, feature));
+includeOnMap(optionalPlaces.map((a) => a.entrance));
+
+const world = new World(scene, { touch, venues: optionalPlaces.map((a) => VENUES[a.id]) });
 world.setQuality({ shadowMapSize: qualityPreset.shadowMapSize, snowScale: qualityPreset.snowScale });
 const train = new Train(scene);
 const player = new Player(world.physics, train);
@@ -238,6 +255,7 @@ const board = new RaceBoard();
 for (const [id, ms] of Object.entries(save.races)) board.record(id, "me", "You", ms);
 const raceView = new RaceView(scene);
 raceView.group.visible = featureEnabled(config, "RACES");
+const vortexView = featureEnabled(config, "VORTEX_LAB") ? new VortexView(scene, { touch }) : null;
 world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const puzzle = new CavernPuzzle({ saved: save.cavern, town: townSalt(config) });
@@ -1274,6 +1292,7 @@ async function enter() {
         if (puzzle.rev > 0 || puzzle.open) net.send(net.cave, puzzle.message(), id);
         if (Object.keys(save.races).length) net.send(net.race, { k: "bests", times: save.races }, id);
         if (football.view().rev > 0) net.send(net.score, football.snapshot(), id);
+        if (vortexView && vortex.rev > 0) net.send(net.lab, vortex.message("sync"), id);
       }
       if (!agentMode && p.kind !== "agent") voice.greet(id, net);
       refreshPeople();
@@ -1282,6 +1301,7 @@ async function enter() {
       music.forgetPeer(id);
       football.forgetPeer(id);
       voice.forget(id);
+      if (vortex.forget(id)) labNews(`The lab shut itself down when ${peerName(p)} left`);
       others.get(id)?.avatar.dispose();
       others.delete(id);
       if (removed === null) lastSeen.set(p.pass.player, performance.now());
@@ -1341,6 +1361,7 @@ async function enter() {
     },
     cave: receiveCave,
     race: receiveRace,
+    lab: receiveLab,
     voice: (id, d) =>
       others.has(id) &&
       others.get(id).kind !== "agent" &&
@@ -1422,7 +1443,10 @@ async function enter() {
   }
   try {
     await net.start(profile());
-    if (net.self) football.setPeerId(net.self);
+    if (net.self) {
+      football.setPeerId(net.self);
+      vortex.self = net.self;
+    }
   } catch (e) {
     console.error(e);
     toast("Couldn't start multiplayer. You can look around, but nobody else will show up until you reload.", true, 12000);
@@ -2002,7 +2026,7 @@ const townMapView = createTownMapView({
   },
 });
 function openTownMap() {
-  if (!inTown || kioskModal.isOpen || mapModal.isOpen) return;
+  if (!inTown || kioskModal.isOpen || mapModal.isOpen || deskOpen) return;
   if (openPanel) closePanel();
   document.exitPointerLock?.();
   input.cancel();
@@ -2500,6 +2524,140 @@ function updateMineHud() {
   fuseSecond = key;
 }
 
+// ---------- Ohm's Vortex Lab ----------
+
+const vortex = new VortexControl();
+let labMessage = null; // the newest thing we haven't sent yet
+let labSentAt = 0;
+let labRenewedAt = 0;
+let labWas = { on: false, lit: false };
+let deskView = 0; // 0 is the usual camera, 1 is the lab's
+const deskEye = new T.Vector3();
+const deskLook = new T.Vector3();
+/** Swings the camera out to where the whole chamber fits, and back again after. */
+function placeDeskCamera(dt) {
+  deskView = Math.min(1, Math.max(0, deskView + (deskOpen ? dt : -dt) / (calmEffects() ? 0.01 : 0.9)));
+  if (!deskView) return;
+  const k = deskView * deskView * (3 - 2 * deskView);
+  camera.getWorldDirection(deskLook).multiplyScalar(10).add(camera.position);
+  deskEye.set(VIEWPOINT.x, VIEWPOINT.y, VIEWPOINT.z);
+  camera.position.lerp(deskEye, k);
+  camera.lookAt(deskLook.lerp(deskEye.set(LAB.x, VIEWPOINT.lookY, LAB.z), k));
+}
+const vortexPanel = vortexView
+  ? createVortexPanel({
+      root: $("vortex"),
+      onSet: (patch) => {
+        const message = vortex.set(patch);
+        if (!message) return refreshDesk();
+        labMessage = message;
+        labRenewedAt = performance.now();
+        if (!("swirl" in patch || "lift" in patch || "wobble" in patch || "dust" in patch || "mist" in patch || "fuel" in patch)) sound.play("lever");
+        refreshDesk();
+      },
+      onStop: () => {
+        labMessage = null;
+        net?.broadcast(net.lab, vortex.stop());
+        sound.play("clunk");
+        refreshDesk();
+      },
+      onClose: () => closeDesk(),
+    })
+  : null;
+
+const labHolder = () => (vortex.free ? null : vortex.mine ? "You" : (others.get(vortex.holder)?.name ?? "Someone"));
+function refreshDesk() {
+  if (deskOpen) vortexPanel.refresh({ controls: vortex.controls, mine: vortex.mine, locked: vortex.locked, holder: labHolder() });
+}
+function labNews(text) {
+  if (vortexView && Math.hypot(player.pos.x - STAND.x, player.pos.z - STAND.z) < 40) toast(text, false, 5000);
+}
+
+function openDesk() {
+  if (!vortexPanel || deskOpen || agentMode) return;
+  if (openPanel) closePanel();
+  document.exitPointerLock?.();
+  input.cancel();
+  input.enabled = false;
+  deskOpen = true;
+  player.yaw = player.cam.yaw = Math.PI * 1.25;
+  $("vortex").hidden = false;
+  $("hud").classList.add("at-desk");
+  $("prompt").hidden = true;
+  resize();
+  const message = vortex.claim();
+  if (message) net?.broadcast(net.lab, message);
+  labRenewedAt = performance.now();
+  refreshDesk();
+  vortexPanel.focus();
+}
+function closeDesk() {
+  if (!deskOpen) return;
+  const message = vortex.release();
+  labMessage = null;
+  if (message) net?.broadcast(net.lab, message);
+  deskOpen = false;
+  $("vortex").hidden = true;
+  $("hud").classList.remove("at-desk");
+  resize();
+  if (inTown) input.enabled = true;
+  document.activeElement?.blur?.();
+  updatePoiHud();
+}
+document.addEventListener("keydown", (e) => {
+  if (deskOpen && e.key === "Escape") closeDesk();
+});
+
+function receiveLab(id, d) {
+  const o = others.get(id);
+  if (agentMode || !vortexView || !o || !allowed(o, "lab", 10, 20)) return;
+  if (vortex.receive(d, id, { near: plausibleOperator(o.seenAt) })) refreshDesk();
+}
+
+function tickVortex(dt, now, night) {
+  if (!vortexView) return;
+  const at = performance.now();
+  const why = vortex.tick();
+  if (why) {
+    labNews(why === "lost" ? "Nobody's at the controls. The lab shut itself down." : "The lab has wound itself down.");
+    refreshDesk();
+  }
+  if (deskOpen) {
+    if (vortex.mine ? at - labRenewedAt > RENEW_MS : vortex.free && at - labRenewedAt > 1000) {
+      labRenewedAt = at;
+      labMessage = vortex.claim() ?? labMessage;
+      refreshDesk();
+    }
+    vortexPanel.needles(vortexView.flow);
+    if (at - (deskLookAt ?? 0) > 500) {
+      deskLookAt = at;
+      refreshDesk();
+    }
+  }
+  // Dragging a lever makes dozens of changes a second; only the latest needs sending.
+  if (labMessage && at - labSentAt > 120) {
+    labSentAt = at;
+    net?.broadcast(net.lab, labMessage);
+    labMessage = null;
+  }
+  if (wasBelow) return sound.rush(0);
+  const calm = calmEffects();
+  vortexView.setQuality(cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode), { cinematic: Boolean(cine) });
+  const { off, wind, heat } = vortexView.update(vortex.controls, dt, {
+    camera, now, night, calm, sun: world.sun, hemi: world.hemi, sky: scene.fog.color,
+    pixel: (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, innerHeight * pixelRatio),
+  });
+  const { on, lit } = vortex.controls;
+  if (off < 45) {
+    if (lit && !labWas.lit) sound.play("whoosh");
+    if (on !== labWas.on) sound.play("clunk");
+  }
+  labWas = { on, lit };
+  sound.rush(sound.muted ? 0 : wind * Math.max(0, 1 - off / 60) ** 2, heat);
+  if (cine) cine.extraLamps = vortexView.lamps;
+}
+let deskLookAt = 0;
+
 // ---------- Races ----------
 
 const STAND_STILL = Object.freeze({ x: 0, y: 0, run: false, jump: false });
@@ -2680,7 +2838,7 @@ function tickVoice() {
 }
 
 function handleNearbyInteraction() {
-  if (!inTown || travelling || kioskModal.isOpen || mapModal.isOpen) return;
+  if (!inTown || travelling || kioskModal.isOpen || mapModal.isOpen || deskOpen) return;
   if (isBelow()) return useCavern();
   if (nearHatch()) return enterCavern();
   if (openPanel || race.active) return;
@@ -2692,7 +2850,7 @@ function handleNearbyInteraction() {
 
 /** What the E key would do right now, in words, or null. */
 function nearbyPrompt() {
-  if (kioskModal.isOpen || mapModal.isOpen || travelling) return null;
+  if (kioskModal.isOpen || mapModal.isOpen || travelling || deskOpen) return null;
   if (isBelow()) {
     const spot = cavernInteraction(player.pos, { open: puzzle.open, taken: heartTaken(), ledger: hasLedger() });
     if (!spot) return mining ? minePrompt(mineInteraction(player.pos, mineState(), serviceNow()), mineState(), serviceNow()) : null;
@@ -2703,7 +2861,7 @@ function nearbyPrompt() {
   const course = featureEnabled(config, "RACES") ? nearStart(player.pos) : null;
   if (course) return `race ${course.name}${save.races[course.id] ? ` (best ${formatTime(save.races[course.id])})` : ""}`;
   const near = promptAttraction(player.pos);
-  return near ? `open ${near.name}` : null;
+  return near ? (near.prompt ?? `open ${near.name}`) : null;
 }
 
 function updatePoiHud() {
@@ -2744,6 +2902,7 @@ function updatePoiHud() {
 
 function openKiosk(attraction) {
   if (!inTown || !attraction || kioskModal.isOpen || mapModal.isOpen) return;
+  if (attraction.kind === "lab") return openDesk();
   if (openPanel) closePanel();
   document.exitPointerLock?.();
   input.enabled = false;
@@ -2994,6 +3153,7 @@ function tick(dt) {
     avatar.animate(dt, player.speed, !player.grounded);
     if (!agentMode) tickRace();
     player.placeCamera(camera, dt);
+    if (vortexView) placeDeskCamera(dt);
     if (shake > 0) {
       shake = Math.max(0, shake - dt * 1.6);
       camera.position.y += Math.sin(performance.now() / 28) * 0.07 * shake;
@@ -3046,6 +3206,7 @@ function tick(dt) {
   } else raceView.update(race, now, camera.position);
   const { day, night } = world.update(now, camera.position, inTown ? avatar.root.position : ORIGIN);
   nightNow = night;
+  tickVortex(dt, now, night);
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");
