@@ -51,5 +51,20 @@ export default {
 
   // Owner-approved v0.7.0 live features. Voice still requires each player's opt-in.
   WORLD: { ENABLED: true },
-  FEATURES: { CAVERN: true, RACES: true, VOICE: true, CINEMATIC: true, VORTEX_LAB: true, BLAST_PIT: true, TRAIL: true, ASSET_FOUNDRY: true, INTERIORS: true, THEATRE: true },
+  FEATURES: {
+    CAVERN: true,
+    RACES: true,
+    VOICE: true,
+    CINEMATIC: true,
+    VORTEX_LAB: true,
+    BLAST_PIT: true,
+    TRAIL: true,
+    ASSET_FOUNDRY: true,
+    INTERIORS: true,
+    THEATRE: true,
+    MINING: true,
+    HIVE_VENUES: true,
+    PUBLIC_WORKS: true,
+    ARCADE: true,
+  },
 };
