@@ -2,6 +2,41 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.10.1",
+    date: "2026-12-29",
+    title: "Grommet's bee body",
+    changes: [
+      "Grommet looks like himself: a round bumblebee with stripes, a fluffy collar, boots, wings and headphones.",
+      "He walks, stops and patrols exactly as before. His wave is now a whole-bee wiggle, and his wings buzz when he moves. He still can't fly.",
+      "Only the verified Grommet [AI] gets this body. Naming yourself Grommet doesn't do it, and other AI residents keep the usual look for now.",
+    ],
+  },
+  {
+    version: "0.10.0",
+    date: "2026-12-29",
+    title: "Cinematic Rivet",
+    changes: [
+      "There's a second way to draw the town. Under You, Renderer switches between Classic and Cinematic without moving you, signing you out or interrupting anyone.",
+      "Cinematic adds glowing windows and streetlights, sun shafts, haze, moving clouds, brick and paving, and reflections on wet streets and the creek.",
+      "Snow, rain, leaves and dust are real particles in the air, moved by the graphics chip and lit by the lamps they fall past.",
+      "Works on phones as well as desktops. It steps itself down if it can't keep up, and goes back to Classic with a note if it has to.",
+      "Reduced flashes still means reduced flashes, and your choice stays on your device.",
+      "New Graphics Lab at /lab/: the same scene drawn both ways, side by side, with a benchmark and the Resonance Storm. No sign-in, and it never touches the live town.",
+      "Classic is still the default. The switch only appears when a town sets FEATURES.CINEMATIC in config.js.",
+    ],
+  },
+  {
+    version: "0.9.1",
+    date: "2026-12-28",
+    title: "Through the shop window",
+    changes: [
+      "Grommet's Grooves has a proper shopfront: brick, stone and timber, a scalloped awning, speakers on the sign and a big record hanging over the pavement.",
+      "Its windows are real see-through glass. Look in at the packed shelves, browsing bins, counter, horn gramophone and a turntable that spins at 33 1/3.",
+      "The glass picks up the sky as you walk past, the shop lights glow after dark, and snow stays outside.",
+      "You still can't walk in, and everything you can stand on or bump into is exactly where it was.",
+    ],
+  },
+  {
     version: "0.9.0",
     date: "2026-12-28",
     title: "The Diggings",

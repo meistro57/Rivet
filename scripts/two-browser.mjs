@@ -127,13 +127,13 @@ async function agentLogin() {
 }
 const testConfig = `export default ${JSON.stringify({
   ENVIRONMENT: "test", TOWN_NAME: "Rivet E2E", FOUNDER: "", APP_ID: "rivet-e2e", MAX_GENERATIONS: 6, INVITE_DAYS: 14, MAX_PLAYERS: 16, TURN_SERVERS: [],
-  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
+  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true, CINEMATIC: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
   DISCORD_AUTH: { ENABLED: true, AUTH_BASE_URL: ctx.authServer.url, ISSUER: ctx.config.issuer, AUDIENCE: ctx.config.audience, ISSUER_KEY_ID: ctx.config.signingKeyId, ISSUER_PUBLIC_KEY: issuerKey, RETURN_URL: `${ORIGIN}/` },
 })};`;
 const hook = `
-window.E2E = { player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
+window.E2E = { get avatar() { return avatar; }, player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
   get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace, nearbyPrompt, calmEffects,
-  get mineView() { return mineView; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
+  get mineView() { return mineView; }, setRenderer, applyQuality, scene, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
 const errors = [];
 async function open(name, saved, { phone = false, clock = false } = {}) {
@@ -205,6 +205,69 @@ try {
   check("The test deployment shows its TEST badge", await a.page.isVisible("#environment"), await a.page.innerText("#environment"));
   check("The world service is reachable from the game", await until(() => a.page.evaluate(() => E2E.worldState?.ok === true)));
 
+  // ---------- Classic and Cinematic in the same town ----------
+  const classicTown = await a.page.evaluate(() => E2E.scene.children.filter((o) => o.isMesh).map((o) => o.material.uuid).join());
+  for (const p of [a, b]) await at(p, p === a ? -1.2 : 1.2, 0.2, 21, Math.PI);
+  await sleep(800);
+  await shot(a, "classic-desktop");
+  const cineOn = (p) => p.page.evaluate(() => {
+    E2E.setRenderer("cinematic");
+    if (E2E.cineGuard) E2E.cineGuard.gaveUp = true; // software rendering is slow; the step-down rules have their own tests
+    return Boolean(E2E.cine);
+  });
+  check("Cinematic starts on a phone, touch screen and all", await cineOn(b), await b.page.evaluate(() => JSON.stringify(E2E.cine?.info())));
+  await sleep(2500);
+  check("One Cinematic and one Classic player share the town and see each other", (await a.page.evaluate(() => !E2E.cine && [...E2E.others.values()][0]?.avatar.root.visible)) && (await b.page.evaluate(() => E2E.cine && [...E2E.others.values()][0]?.avatar.root.visible)));
+  await shot(b, "cinematic-phone");
+  const where = await a.page.evaluate(() => ({ x: E2E.player.pos.x, z: E2E.player.pos.z, yaw: E2E.player.cam.yaw, jti: E2E.discordSession.payload.jti, peers: E2E.others.size }));
+  let switched = true;
+  for (let i = 0; i < 4; i++) {
+    switched &&= await cineOn(a);
+    await sleep(700);
+    if (i === 3) {
+      await sleep(1500);
+      await shot(a, "cinematic-desktop");
+    }
+    await a.page.evaluate(() => E2E.setRenderer("classic"));
+    await sleep(300);
+  }
+  const after = await a.page.evaluate(() => ({ x: E2E.player.pos.x, z: E2E.player.pos.z, yaw: E2E.player.cam.yaw, jti: E2E.discordSession.payload.jti, peers: E2E.others.size }));
+  check("Switching back and forth keeps your place, your sign-in and your company", switched && JSON.stringify(after) === JSON.stringify(where));
+  check("Classic comes back exactly as it was, with nothing left behind", (await a.page.evaluate(() => E2E.scene.children.filter((o) => o.isMesh).map((o) => o.material.uuid).join())) === classicTown && (await a.page.evaluate(() => !E2E.scene.environment && !E2E.scene.getObjectByName("cinematic-weather") && E2E.renderer.info.autoReset)));
+  await cineOn(a);
+  await sleep(500);
+  const survived = await a.page.evaluate(async () => {
+    const lose = E2E.renderer.getContext().getExtension("WEBGL_lose_context");
+    lose.loseContext();
+    await new Promise((r) => setTimeout(r, 500));
+    const fellBack = !E2E.cine;
+    lose.restoreContext();
+    await new Promise((r) => setTimeout(r, 1500));
+    return { fellBack, told: document.getElementById("toasts").textContent.includes("Classic"), peers: E2E.others.size, calls: E2E.renderer.info.render.calls };
+  });
+  check("Losing the graphics chip drops to Classic, says so and keeps you in town", survived.fellBack && survived.told && survived.peers === 1 && survived.calls > 10, JSON.stringify(survived));
+  // Break one drawing step, one resize and one change of detail, as a flaky graphics chip might.
+  const lights = () => a.page.evaluate(() => JSON.stringify([E2E.scene.fog.near, E2E.scene.fog.far, E2E.renderer.toneMapping, E2E.renderer.autoClear, E2E.renderer.info.autoReset, Boolean(E2E.scene.environment), E2E.scene.children.filter((o) => o.isMesh).map((o) => o.material.uuid)]));
+  const wholeTown = await lights();
+  const broke = {};
+  for (const [name, breakIt] of [
+    ["drawing", () => { const { render } = E2E.renderer; let n = 0; E2E.renderer.render = function (...args) { if (++n === 4) { E2E.renderer.render = render; throw new Error("injected"); } return render.apply(this, args); }; }],
+    ["resizing", () => { const { resize } = E2E.cine; E2E.cine.resize = () => { E2E.cine.resize = resize; throw new Error("injected"); }; dispatchEvent(new Event("resize")); }],
+    ["changing detail", () => { E2E.cine.setTier = () => { throw new Error("injected"); }; E2E.applyQuality("low"); }],
+  ]) {
+    await cineOn(a);
+    await sleep(400);
+    await a.page.evaluate(() => document.getElementById("toasts").replaceChildren());
+    await a.page.evaluate(`(${breakIt})()`);
+    await sleep(700);
+    const told = await a.page.evaluate(() => !E2E.cine && document.getElementById("toasts").textContent.includes("on Classic now"));
+    broke[name] = told && (await lights()) === wholeTown && (await a.page.evaluate(() => E2E.others.size)) === 1;
+    if (name === "changing detail") await a.page.evaluate(() => { E2E.applyQuality("auto"); E2E.renderer.setPixelRatio(0.4); });
+  }
+  check("A failure while drawing, resizing or changing detail lands on an untouched Classic", Object.values(broke).every(Boolean), JSON.stringify(broke));
+  check("The choice is saved on this browser", (await b.page.evaluate(() => JSON.parse(localStorage.getItem("rivet:/")).renderer)) === "cinematic");
+  await a.page.evaluate(() => { E2E.setRenderer("classic"); document.getElementById("toasts").replaceChildren(); });
+
   // ---------- Cavern and scenario director ----------
   check("The hatch stays hidden until the scenario director triggers it", !(await a.page.evaluate(() => E2E.hatchAvailable())));
   ctx.service.world.adminDirectorTrigger({ seed: "e2e" });
@@ -217,7 +280,11 @@ try {
   check("The world service records both discoveries", await until(async () => Object.keys(ctx.service.world.store.snapshot().scenario.discovered).length === 2));
 
   await under(b, 0, 0);
-  await sleep(500);
+  await sleep(1500);
+  check("Cinematic draws the cavern too, with no sky or rain down there", await b.page.evaluate(() => E2E.cine && E2E.cine.mood.falling === "dust" && E2E.cine.stats.calls > 5));
+  await shot(b, "cinematic-cavern-phone");
+  await b.page.evaluate(() => E2E.setRenderer("classic"));
+  await sleep(300);
   await b.page.evaluate(() => {
     const first = E2E.puzzle.answer[0];
     E2E.net.broadcast(E2E.net.cave, { ...E2E.puzzle.message("strike", first), rev: 5, progress: [first] });
@@ -479,6 +546,8 @@ try {
     const self = await agentBrowser.page.evaluate(() => window.rivetAgent?.status());
     return self?.label === "Grommet [AI]" && seen.some((o) => o.kind === "agent" && o.name === "Grommet [AI]");
   }, 60_000));
+  const bodies = await a.page.evaluate(() => [...E2E.others.values()].map((o) => ({ kind: o.kind, bee: Boolean(o.avatar.wings) })));
+  check("Grommet has his bee body, on his own screen and everyone else's, and people don't", bodies.length === 2 && bodies.every((o) => o.bee === (o.kind === "agent")) && (await agentBrowser.page.evaluate(() => Boolean(E2E.avatar.wings))) && !(await a.page.evaluate(() => Boolean(E2E.avatar.wings))), JSON.stringify(bodies));
   check("Grommet's server presence is kind agent from the hive source", await until(async () =>
     ctx.service.presence.list().some((resident) => resident.kind === "agent" && resident.displayName === "Grommet" && resident.source === "hive"),
   20_000));
@@ -548,6 +617,27 @@ try {
   60_000));
   await agentBrowser.page.evaluate(() => { window.rivetAgent.disconnect().catch(() => {}); }).catch(() => {});
   await sleep(500);
+
+  // ---------- The Graphics Lab ----------
+  const lab = await a.browser.newPage({ viewport: { width: 480, height: 300 } });
+  lab.on("pageerror", (e) => errors.push(`Lab: ${e.message}`));
+  await lab.goto(`${ORIGIN}/lab/?still=1&view=classic&warm=Infinity&ratio=1e999&t=-Infinity`);
+  const hostile = await lab.waitForFunction(() => window.__LAB?.ready, null, { timeout: 90_000 }).then(() => lab.evaluate(() => ({ ...window.__LAB.options, width: document.getElementById("view").width })), () => null);
+  check("A hostile lab address loads normally instead of hanging the tab", hostile?.warm === 12 && hostile.t === 0 && hostile.width <= 480 * 1.5, JSON.stringify(hostile));
+  const clash = await lab.evaluate(async () => {
+    const runs = await Promise.allSettled([__LAB.benchmark(2), __LAB.benchmark(2), __LAB.benchmark(Infinity)]);
+    const after = await __LAB.benchmark(1).then(() => true, () => false);
+    // Now have one fail half-way.
+    const gl = document.getElementById("view").getContext("webgl2");
+    const { readPixels } = gl;
+    gl.readPixels = () => { throw new Error("injected"); };
+    const failed = await __LAB.benchmark(1).then(() => false, () => true);
+    gl.readPixels = readPixels;
+    const again = await __LAB.benchmark(1).then(() => true, () => false);
+    return { runs: runs.map((r) => r.status), after, failed, again, disabled: document.getElementById("bench").disabled };
+  });
+  check("Benchmarks never overlap, and one that fails leaves the lab ready for the next", JSON.stringify(clash.runs) === '["fulfilled","rejected","rejected"]' && clash.after && clash.failed && clash.again && !clash.disabled, JSON.stringify(clash));
+  await lab.close();
 
   // ---------- Sleep ----------
   ctx.mock.registerUser({ code: "third-code", userId: "100000000000000003", username: "cy", globalName: "Cy", refreshToken: "discord-refresh-3" });

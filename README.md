@@ -36,6 +36,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | The Hidden Cavern: a daily chime puzzle and a vault under the test plot | Three races with shared best times, and push-to-talk voice nearby |
 | The Diggings: cavern mining with ore, a supply stall and rock seals (optional, off by default) | Work a vein together and everyone gets a share |
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
+| Classic and Cinematic renderers, and a side-by-side [Graphics Lab](docs/cinematic.md) (Cinematic is optional, off by default) | One player can use Classic while another uses Cinematic |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 | Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
 
@@ -220,6 +221,20 @@ with connect, pause, resume, disconnect and revoke operator controls. Agents
 never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
+
+### Cinematic Rivet (v0.10.0)
+
+An optional second renderer with real light glow, haze, reflections and particle
+weather, chosen per browser under **You**. Set `FEATURES: { CINEMATIC: true }` in
+`config.js` to offer it; Classic stays the default. `/lab/` compares the two side
+by side without signing in. See [docs/cinematic.md](docs/cinematic.md).
+
+### Through the shop window (v0.9.1)
+
+Version 0.9.1 rebuilds the Grommet's Grooves storefront with a detailed facade,
+clear glass and a furnished interior you can see but not enter. Collision and
+the rest of the town are unchanged. See
+[`docs/grommets-grooves.md`](docs/grommets-grooves.md#the-building).
 
 ### Mission 07 — The Diggings (v0.9.0 / issue #49)
 

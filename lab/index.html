@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- filename: lab/index.html -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1a1c">
+  <title>Rivet Graphics Lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./lab.css">
+</head>
+<body>
+  <canvas id="view" aria-label="A fixed view of the town, drawn two ways"></canvas>
+  <canvas id="weather" aria-hidden="true"></canvas>
+  <div id="flash" aria-hidden="true"></div>
+  <div id="split" role="slider" tabindex="0" aria-label="Where Classic ends and Cinematic begins" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><i></i></div>
+  <div class="side left" id="tag-classic">Classic</div>
+  <div class="side right" id="tag-cinematic">Cinematic</div>
+  <header>
+    <h1>Graphics Lab</h1>
+    <p id="status" role="status">Building the town…</p>
+  </header>
+  <section id="controls" aria-label="Lab controls" hidden>
+    <div class="row" id="shots" role="group" aria-label="Scene"></div>
+    <div class="row">
+      <div class="group" id="views" role="group" aria-label="Renderer"></div>
+      <div class="group" id="tiers" role="group" aria-label="Cinematic detail"></div>
+      <div class="group">
+        <button type="button" id="calm" aria-pressed="false">Reduced flashes</button>
+        <button type="button" id="replay" hidden>Replay storm</button>
+        <button type="button" id="bench">Benchmark</button>
+      </div>
+    </div>
+  </section>
+  <dialog id="results" aria-label="Benchmark results">
+    <h2>Benchmark</h2>
+    <table><thead></thead><tbody></tbody></table>
+    <p class="note" id="bench-note"></p>
+    <div class="row"><button type="button" id="copy">Copy JSON</button><button type="button" id="shut">Close</button></div>
+  </dialog>
+  <script type="module" src="./lab.js"></script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 # Grommet's Grooves — Hive library storefront (Mission 04 / issue #23)
 
-Grommet's Grooves is a storefront-face kiosk in Rivet (no interior). Its
+Grommet's Grooves is a storefront-face kiosk in Rivet. Since v0.9.1 it has a
+furnished interior you can see through clear glass but not enter; see
+[The building](#the-building). Its
 speakers are fixed at the shop front in the world; opted-in residents hear the
 same authorized track from that position with smooth distance fade. Metadata
 is shared between verified peers, never audio bytes.
@@ -149,3 +151,17 @@ refresh button pick up new releases without redeploying Rivet.
    personal mode, sign-out cleanup, offline catalog error and retry.
 5. Leave the integration disabled and use silent fixtures if any external
    requirement is still unconfirmed.
+
+## The building
+
+`js/record-shop.js` builds the shop from code, in its own local coordinates.
+`World#recordShop()` places it and passes in the shared geometry helpers.
+
+- **Collision is unchanged.** The shop keeps the same solid box as before, so
+  roof jumps, races and AI pathfinding are not affected.
+- **The town layout is unchanged.** The shop stocks its shelves from its own
+  seed and still uses up the numbers the old front drew from the town's.
+- **Glass** is one mesh with a small shader: nearly clear face on, more sky at
+  an angle. It never writes depth. `World.dry` keeps snow out of the rooms.
+- **Shop lights** are emissive vertex colours, not extra light sources.
+- **Art** on the sleeves is made-up shapes. No real covers are used.

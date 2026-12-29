@@ -64,6 +64,7 @@ export default {
   // service switch (off by default, does not enable construction/scenarios).
   FEATURES: {
     CAVERN: true,
+    CINEMATIC: true, // offers the Classic/Cinematic switch; Classic stays the default
     MINING: true,
     RACES: true,
     VOICE: true,
