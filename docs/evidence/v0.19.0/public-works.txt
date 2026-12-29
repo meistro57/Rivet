@@ -1,0 +1,61 @@
+Cooperative Public Works (v0.19.0, issue #59) verification evidence
+====================================================================
+
+Environment
+-----------
+Repository: Rivet (feat/59-cooperative-public-works)
+Date: 2026-12-29
+Node: 26.x (>=20.6 required), ESM, no npm dependencies
+Headless Chrome/Playwright: not installed in this workspace
+  -> recorded checks below cover geometry, collision, walkability, rules,
+     responsive DOM structure, CSS media queries and quality budgets.
+     Real desktop/mobile screenshot capture is an operator playtest step.
+
+Site geometry and protected placement
+-------------------------------------
+Manifest: riveted-step-pyramid (kind: monument, contract: rivet-public-works/1)
+Clear square: x -116..-90, z -43..-17 (half 13 around -103,-30)
+Pad: x -115..-96.5, z -40..-20, top y=1.8, bottom y=-0.2
+Ramp: x -96.5..-93.5, z -31.8..-28.2, height 1.8 -> 0.05
+Interaction spots:
+  entrance    (-93, 0.15, -30) radius 4.2
+  delivery    (-99.2, 1.8, -26.2) radius 3.2
+  noticeboard (-97.7, 1.8, -34.5) radius 3.2
+Build footprint: center (-107,-30), base half 6.4, four tiers, total height 4.1
+Railway distance at clearing center: 41 m (test requires > 5 m)
+Terrain unchanged: World with venue matches plain world terrain at sampled
+points across town and outside the clearing; venue has clear only (no dig).
+Walkability (real Player + Physics, 30 Hz):
+  entrance -> delivery station: reached (-98.97, 1.8, -26.34) in 60 steps
+  delivery -> noticeboard: reached (-97.75, 1.8, -34.21) in 68 steps
+  noticeboard -> entrance: reached (-93.15, 0.0, -30.27) in 61 steps
+Blocks: 52 deterministic blocks across 4 stages (16 + 16 + 16 + 4)
+Dynamic tier colliders: 4, disabled until that tier has progress
+
+Material recipes (defaults)
+---------------------------
+foundation     coal 12, copper 8, iron 8
+lower-terrace  copper 8, iron 8
+upper-terrace  iron 6, gold 2
+capstone       gold 2, crystal 2
+Totals: coal 12, copper 16, iron 22, gold 4, crystal 2 (56 units)
+Override syntax: WORLD_PUBLIC_WORKS_REQUIREMENTS=project/stage/material:count
+
+Quality budgets (publicWorksBudget)
+-----------------------------------
+low:    particles 16, confetti 12, lights 1, shadows false, capGlow false
+medium: particles 28, confetti 24, lights 2, shadows false, capGlow true
+high:   particles 44, confetti 40, lights 3, shadows true,  capGlow true
+touch (high): lights 2, shadows false, effects scaled by 0.65
+calm (reduced motion high): effects scaled by 0.35, confetti not animated
+CSS: responsive panel layouts at 620px and 520px height, 44px touch buttons,
+disabled motion transition under prefers-reduced-motion.
+
+Commands run
+------------
+cd server && node --test test/v190-public-works.test.js
+  tests 19 / pass 19 / fail 0
+cd server && node --test test/v080-agent-auth.test.js
+  includes /world/public-works/act agent scope denial
+cd server && npm test
+  tests 428 / pass 428 / fail 0

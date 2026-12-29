@@ -39,6 +39,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Classic and Cinematic renderers, and a side-by-side [Graphics Lab](docs/cinematic.md) (Cinematic is optional, off by default) | One player can use Classic while another uses Cinematic |
 | Ohm's Vortex Lab: build a tornado in a glass chamber (optional, off by default) | One person has the levers, everyone watches the same vortex |
 | The Blast Pit: throw cartoon dynamite in a quarry (optional, off by default) | Everyone digs the same hole, and can walk down into it |
+| Cooperative Public Works: deliver mined materials to a stepped pyramid site (optional, off by default) | Shared stages, persistent milestones and a completion ceremony |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 | Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
 
@@ -145,6 +146,7 @@ Each browser checks a new peer's pass before exchanging town data with that peer
 | `ENVIRONMENT` | `live` | Set `test` (or `development`) for an isolated Experimental Laboratory deployment; shows a TEST badge |
 | `HIVE_LIBRARY` | Disabled | Optional Grommet's Grooves Hive catalog/media settings (see `docs/grommets-grooves.md`); silent fixtures when off |
 | `FEATURES.HIVE_VENUES` | Disabled | Optional Grommet's counter private conversation (also needs `INTERIORS` and test service `HIVE_VENUES_ENABLED=true`; see `docs/hive-venues.md`); mock-only by default |
+| `FEATURES.PUBLIC_WORKS` | Disabled | Optional Cooperative Public Works stepped pyramid and material deliveries (also needs `WORLD`, `MINING` and test service `WORLD_PUBLIC_WORKS_ENABLED=true`; see `docs/public-works.md`) |
 | `WORKS` | Disabled | Optional Rivet Works live GitHub submission setting (see `docs/rivet-works.md`); draft-only when off |
 | `WORLD` | Disabled | Optional Mission 05 durable world memory UI (requires test service `WORLD_STATE_ENABLED`; see `docs/world-state.md`) |
 
@@ -224,6 +226,25 @@ with connect, pause, resume, disconnect and revoke operator controls. Agents
 never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
+
+### Cooperative Public Works (v0.19.0, proposed)
+
+Set `FEATURES: { CAVERN: true, MINING: true, PUBLIC_WORKS: true }` with
+`WORLD: { ENABLED: true }` in a test `config.js` and
+`WORLD_PUBLIC_WORKS_ENABLED=true` on a test service to open the construction
+site beyond the west houses. Deliver mined coal, copper, iron, gold and crystal
+at the material delivery station and watch the shared stepped pyramid rise
+through four stages. Deliveries are atomic, idempotent transfers from the
+existing cavern bag, bound to the mining sequence and signed resident proof;
+everyone sees the same progress, milestones and optional signed
+acknowledgements persist across restarts, new blocks animate in, and completion
+lights a short ceremony. A reusable declarative manifest engine covers future
+monuments, bridges, towers and shops; operator-only audited reset and rollback
+are in `world-admin.js`. Contributions are human-only today: the proposed
+`rivet-public-works-agent/1` contract for issue #63 records supervised Grommet
+participation without granting new agent mutation, mining or inventory
+authority. Off by default; the live `config.js` is unchanged. See
+[docs/public-works.md](docs/public-works.md).
 
 ### The Spatial Hive — venue conversations (v0.18.0, proposed)
 
@@ -381,6 +402,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/hive-library.js`](js/hive-library.js) | Authorized Hive catalog client and clearly marked silent fixtures |
 | [`js/hive-venues-core.js`](js/hive-venues-core.js) / [`js/hive-venue-session.js`](js/hive-venue-session.js) / [`js/hive-venue-panel.js`](js/hive-venue-panel.js) / [`js/hive-venue-view.js`](js/hive-venue-view.js) | Spatial Hive venue registry, private session controller, responsive panel and world counter indicator |
 | [`server/src/hive-venues.js`](server/src/hive-venues.js) + [`docs/hive-venues.md`](docs/hive-venues.md) | Versioned `rivet-hive-venue/1` private venue adapter, deterministic mock, optional operator ChatBridge provider and security/limits contract |
+| [`js/public-works-core.js`](js/public-works-core.js) / [`js/public-works-view.js`](js/public-works-view.js) / [`js/public-works-panel.js`](js/public-works-panel.js) + [`docs/public-works.md`](docs/public-works.md) | Cooperative Public Works declarative project engine, construction site/pyramid view and delivery/noticeboard panel; rules in `server/src/public-works.js` |
 | [`js/works-kiosk.js`](js/works-kiosk.js) / [`js/works-submission.js`](js/works-submission.js) | Rivet Works UI, preview/validation and proof digest helpers |
 | [`js/shared-playback.js`](js/shared-playback.js) / [`js/environment.js`](js/environment.js) | Metadata-only shop playback state and deployment profile helpers |
 | [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |

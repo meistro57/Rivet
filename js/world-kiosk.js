@@ -60,6 +60,14 @@ export function describeWorldError(code) {
       pit_live: "Not while there's a fuse burning.",
       pit_busy: "Someone's still digging. Give them a few seconds.",
       outside_pit: "Keep it inside the railing.",
+      public_works_disabled: "Cooperative Public Works is shut: the town service hasn't switched it on.",
+      live_public_works_disabled: "Cooperative Public Works is shut on the live town until the owner opens it.",
+      insufficient_inventory: "You don't have that much mined material in your bag. Mine more in the cavern first.",
+      material_not_needed: "The project doesn't need any more of that material yet.",
+      over_delivery: "That would deliver more than the project still needs.",
+      unknown_project: "That public works project is not registered.",
+      invalid_material: "Choose a mined material from the cavern.",
+      invalid_amount: "Deliver a whole number from 1 to 20.",
       invalid_idempotency_key: "That action could not be prepared; try again.",
     }[code] ?? `World action failed (${code || "unknown error"}).`
   );

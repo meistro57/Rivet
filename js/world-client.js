@@ -90,6 +90,7 @@ export class WorldClient {
       // A poll that set off before our last swing must not wind the mine back.
       if (newer(this.state?.mine, state.mine)) state.mine = this.state.mine;
       if (newer(this.state?.pit, state.pit)) state.pit = this.state.pit;
+      if (newer(this.state?.publicWorks, state.publicWorks)) state.publicWorks = this.state.publicWorks;
       this.state = state;
       this.onState(state);
       return state;
@@ -271,5 +272,51 @@ export class WorldClient {
       this.onState(this.state);
     }
     return result.outcome;
+  }
+
+  /**
+   * One Cooperative Public Works delivery: { projectId, material, amount,
+   * acknowledge? }. It spends from the same mined bag atomically on the
+   * service. A lost answer is asked for once more with the same key.
+   */
+  async publicWorksAct({ projectId, material, amount, acknowledge = false }) {
+    const seq = this.state?.publicWorks?.you?.seq ?? this.state?.mine?.you?.seq;
+    if (!Number.isSafeInteger(seq)) throw new WorldClientError(this.state?.publicWorks?.reason ?? "world_unavailable");
+    const send = {
+      action: "public-works-act",
+      path: "/world/public-works/act",
+      payload: {
+        idempotencyKey: this.#key(),
+        seq,
+        act: "deliver",
+        projectId,
+        material,
+        amount,
+        acknowledge: acknowledge === true,
+      },
+    };
+    let result;
+    try {
+      result = await this.request(send).catch((error) => {
+        if (error.code !== "service_offline") throw error;
+        return this.request(send);
+      });
+    } catch (error) {
+      void this.refreshState();
+      throw error;
+    }
+    if (this.state) {
+      let changed = false;
+      if (result.mine && !newer(this.state.mine, result.mine)) {
+        this.state = { ...this.state, mine: result.mine };
+        changed = true;
+      }
+      if (result.publicWorks && !newer(this.state.publicWorks, result.publicWorks)) {
+        this.state = { ...this.state, publicWorks: result.publicWorks };
+        changed = true;
+      }
+      if (changed) this.onState(this.state);
+    }
+    return result;
   }
 }

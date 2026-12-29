@@ -129,6 +129,11 @@ try {
     if (!["reset", "rollback"].includes(action)) throw new Error("pit action must be reset or rollback");
     if (!flag("confirm")) throw new Error(`pit ${action} requires --confirm`);
     output(action === "reset" ? world.adminPitReset() : world.adminPitRollback());
+  } else if (command === "public-works") {
+    const action = args[1];
+    if (!["reset", "rollback"].includes(action)) throw new Error("public-works action must be reset or rollback");
+    if (!flag("confirm")) throw new Error(`public-works ${action} requires --confirm`);
+    output(action === "reset" ? world.adminPublicWorksReset() : world.adminPublicWorksRollback());
   } else if (command === "export-feedback") {
     const dest = option("out");
     if (!dest) throw new Error("export-feedback requires --out <path>");

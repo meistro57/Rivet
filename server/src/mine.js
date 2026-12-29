@@ -301,6 +301,32 @@ export function forgetMiner(mine, residentId, { now = Date.now(), retainGuard = 
   return known;
 }
 
+// ---------- Shared inventory access ----------
+// Cooperative projects spend mined materials from this same bag, atomically
+// inside the world store's update. The resident's sequence number advances so
+// an old delivery request can never be applied twice.
+
+export function minerSnapshot(mine, residentId, now = Date.now()) {
+  const miner = minerNow(mine, residentId, now);
+  return { seq: miner.seq, bag: { ...miner.bag }, tokens: miner.tokens };
+}
+
+export function spendMineResource(mine, residentId, { material, amount, seq }, now, rules) {
+  if (!MINE_MATERIALS.includes(material)) refuse("invalid_material", 400);
+  if (!Number.isSafeInteger(amount) || amount < 1) refuse("invalid_amount", 400);
+  pruneGuards(mine, now);
+  const miner = copy(minerNow(mine, residentId, now));
+  if (seq !== miner.seq) refuse("stale_action");
+  if (miner.bag[material] < amount) refuse("insufficient_inventory");
+  miner.bag[material] -= amount;
+  miner.seq += 1;
+  miner.lastAt = now;
+  mine.miners[residentId] = miner;
+  if (mine.guards) delete mine.guards[guardKey(residentId)];
+  mine.revision += 1;
+  return { material, amount, bag: { ...miner.bag }, seq: miner.seq };
+}
+
 // ---------- What a resident is shown ----------
 
 export function publicMineState(mine, residentId, now, rules) {

@@ -2,6 +2,19 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.19.0",
+    date: "2026-12-29",
+    title: "Cooperative Public Works",
+    changes: [
+      "With PUBLIC_WORKS switched on, a new construction site opens beyond the west houses: a stone construction pad with a ramp, a walkable apron, scaffolding, two cranes, a material delivery station, a live project noticeboard and a stepped pyramid that rises block by block.",
+      "Deliver mined coal, copper, iron, gold and crystal straight from your cavern bag at the delivery station. The town service performs each delivery as one atomic, idempotent transfer bound to your mining sequence and signed resident proof; short bags, altered replays and agent credentials are refused and nothing is double-credited.",
+      "Everyone sees the same shared progress. Four ordered construction stages complete together, milestones and contributor acknowledgements survive restarts, new blocks animate into place, and completion lights up the pyramid with a ceremony and a shared notice. Contributor names are optional and signed; raw resident ids are never stored or shown.",
+      "A reusable declarative project engine describes locations, protected geometry, collision, material recipes and stages for future monuments, bridges, towers and shops. Configurable material requirements use WORLD_PUBLIC_WORKS_REQUIREMENTS on a test service; operator-only audited reset and rollback are available through world-admin.",
+      "Human-only for now: the proposed rivet-public-works-agent/1 contract for issue #63 records supervised Grommet mining and delivery without granting any new agent world-mutation, mining or inventory authority. Agent credentials remain denied on the delivery endpoint.",
+      "Off by default: set FEATURES.PUBLIC_WORKS in a test config.js and WORLD_PUBLIC_WORKS_ENABLED=true (plus WORLD_STATE_ENABLED) on a test service. The live config.js is unchanged; live play needs the separate WORLD_ALLOW_LIVE_PUBLIC_WORKS switch and owner review.",
+    ],
+  },
+  {
     version: "0.18.0",
     date: "2026-12-29",
     title: "The Spatial Hive",
