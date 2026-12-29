@@ -295,6 +295,43 @@ export function shotCamera(shot, t) {
   return [0, 1, 2].map((i) => shot.from[i] + (shot.to[i] - shot.from[i]) * k);
 }
 
+/** A number from a web address: finite and in range, or the default. Blank, words and Infinity all mean the default. */
+export function boundedNumber(raw, { min, max, fallback, whole = false }) {
+  if (raw === null || raw === undefined || String(raw).trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  const v = Math.min(max, Math.max(min, n));
+  return whole ? Math.round(v) : v;
+}
+
+export const LAB_LIMITS = Object.freeze({ ratio: 3, pixels: 3840 * 2160, axis: 4096, warm: 60, seconds: 600, frames: 300 });
+
+/** The pixel ratio to really use, so the canvas itself never goes past the pixel and side limits. */
+export function safePixelRatio(width, height, wanted, { maxAxis = LAB_LIMITS.axis } = {}) {
+  const w = Math.max(1, Number(width) || 1);
+  const h = Math.max(1, Number(height) || 1);
+  const axis = Math.min(LAB_LIMITS.axis, maxAxis > 0 ? maxAxis : LAB_LIMITS.axis);
+  const ask = Number.isFinite(wanted) && wanted > 0 ? Math.min(wanted, LAB_LIMITS.ratio) : 1;
+  return Math.min(ask, axis / w, axis / h, Math.sqrt(LAB_LIMITS.pixels / (w * h)));
+}
+
+/** Reads the lab's web address. Whatever is in it, what comes out is safe to run. */
+export function labOptions(search, { touch = false, devicePixelRatio = 1 } = {}) {
+  const q = new URLSearchParams(search);
+  const one = (name, list, fallback) => (list.includes(q.get(name)) ? q.get(name) : fallback);
+  const usual = Math.min(Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1, touch ? 1.25 : 1.5);
+  return {
+    still: q.get("still") === "1",
+    calm: q.get("calm") === "1",
+    shot: one("shot", LAB_SHOTS.map((s) => s.id), "storm"),
+    view: one("view", ["classic", "cinematic", "split"], "split"),
+    tier: one("tier", TIERS, touch ? "medium" : "high"),
+    ratio: boundedNumber(q.get("ratio"), { min: 0.25, max: LAB_LIMITS.ratio, fallback: usual }),
+    t: boundedNumber(q.get("t"), { min: 0, max: LAB_LIMITS.seconds, fallback: 0 }),
+    warm: boundedNumber(q.get("warm"), { min: 1, max: LAB_LIMITS.warm, fallback: 12, whole: true }),
+  };
+}
+
 export function percentiles(times) {
   const s = [...times].filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
   if (!s.length) return { samples: 0, median: 0, p95: 0, p99: 0, fps: 0 };

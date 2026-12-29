@@ -133,7 +133,7 @@ const testConfig = `export default ${JSON.stringify({
 const hook = `
 window.E2E = { get avatar() { return avatar; }, player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
   get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace, nearbyPrompt, calmEffects,
-  get mineView() { return mineView; }, setRenderer, scene, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
+  get mineView() { return mineView; }, setRenderer, applyQuality, scene, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
 const errors = [];
 async function open(name, saved, { phone = false, clock = false } = {}) {
@@ -246,6 +246,25 @@ try {
     return { fellBack, told: document.getElementById("toasts").textContent.includes("Classic"), peers: E2E.others.size, calls: E2E.renderer.info.render.calls };
   });
   check("Losing the graphics chip drops to Classic, says so and keeps you in town", survived.fellBack && survived.told && survived.peers === 1 && survived.calls > 10, JSON.stringify(survived));
+  // Break one drawing step, one resize and one change of detail, as a flaky graphics chip might.
+  const lights = () => a.page.evaluate(() => JSON.stringify([E2E.scene.fog.near, E2E.scene.fog.far, E2E.renderer.toneMapping, E2E.renderer.autoClear, E2E.renderer.info.autoReset, Boolean(E2E.scene.environment), E2E.scene.children.filter((o) => o.isMesh).map((o) => o.material.uuid)]));
+  const wholeTown = await lights();
+  const broke = {};
+  for (const [name, breakIt] of [
+    ["drawing", () => { const { render } = E2E.renderer; let n = 0; E2E.renderer.render = function (...args) { if (++n === 4) { E2E.renderer.render = render; throw new Error("injected"); } return render.apply(this, args); }; }],
+    ["resizing", () => { const { resize } = E2E.cine; E2E.cine.resize = () => { E2E.cine.resize = resize; throw new Error("injected"); }; dispatchEvent(new Event("resize")); }],
+    ["changing detail", () => { E2E.cine.setTier = () => { throw new Error("injected"); }; E2E.applyQuality("low"); }],
+  ]) {
+    await cineOn(a);
+    await sleep(400);
+    await a.page.evaluate(() => document.getElementById("toasts").replaceChildren());
+    await a.page.evaluate(`(${breakIt})()`);
+    await sleep(700);
+    const told = await a.page.evaluate(() => !E2E.cine && document.getElementById("toasts").textContent.includes("on Classic now"));
+    broke[name] = told && (await lights()) === wholeTown && (await a.page.evaluate(() => E2E.others.size)) === 1;
+    if (name === "changing detail") await a.page.evaluate(() => { E2E.applyQuality("auto"); E2E.renderer.setPixelRatio(0.4); });
+  }
+  check("A failure while drawing, resizing or changing detail lands on an untouched Classic", Object.values(broke).every(Boolean), JSON.stringify(broke));
   check("The choice is saved on this browser", (await b.page.evaluate(() => JSON.parse(localStorage.getItem("rivet:/")).renderer)) === "cinematic");
   await a.page.evaluate(() => { E2E.setRenderer("classic"); document.getElementById("toasts").replaceChildren(); });
 
@@ -598,6 +617,27 @@ try {
   60_000));
   await agentBrowser.page.evaluate(() => { window.rivetAgent.disconnect().catch(() => {}); }).catch(() => {});
   await sleep(500);
+
+  // ---------- The Graphics Lab ----------
+  const lab = await a.browser.newPage({ viewport: { width: 480, height: 300 } });
+  lab.on("pageerror", (e) => errors.push(`Lab: ${e.message}`));
+  await lab.goto(`${ORIGIN}/lab/?still=1&view=classic&warm=Infinity&ratio=1e999&t=-Infinity`);
+  const hostile = await lab.waitForFunction(() => window.__LAB?.ready, null, { timeout: 90_000 }).then(() => lab.evaluate(() => ({ ...window.__LAB.options, width: document.getElementById("view").width })), () => null);
+  check("A hostile lab address loads normally instead of hanging the tab", hostile?.warm === 12 && hostile.t === 0 && hostile.width <= 480 * 1.5, JSON.stringify(hostile));
+  const clash = await lab.evaluate(async () => {
+    const runs = await Promise.allSettled([__LAB.benchmark(2), __LAB.benchmark(2), __LAB.benchmark(Infinity)]);
+    const after = await __LAB.benchmark(1).then(() => true, () => false);
+    // Now have one fail half-way.
+    const gl = document.getElementById("view").getContext("webgl2");
+    const { readPixels } = gl;
+    gl.readPixels = () => { throw new Error("injected"); };
+    const failed = await __LAB.benchmark(1).then(() => false, () => true);
+    gl.readPixels = readPixels;
+    const again = await __LAB.benchmark(1).then(() => true, () => false);
+    return { runs: runs.map((r) => r.status), after, failed, again, disabled: document.getElementById("bench").disabled };
+  });
+  check("Benchmarks never overlap, and one that fails leaves the lab ready for the next", JSON.stringify(clash.runs) === '["fulfilled","rejected","rejected"]' && clash.after && clash.failed && clash.again && !clash.disabled, JSON.stringify(clash));
+  await lab.close();
 
   // ---------- Sleep ----------
   ctx.mock.registerUser({ code: "third-code", userId: "100000000000000003", username: "cy", globalName: "Cy", refreshToken: "discord-refresh-3" });
