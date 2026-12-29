@@ -2,6 +2,20 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.13.0",
+    date: "2026-12-29",
+    title: "The Blast Pit",
+    changes: [
+      "There's a quarry beyond the south-west corner. Pick a spot, throw cartoon dynamite, and the hole gets bigger for everyone.",
+      "It's a real hole: walk down through the gate, climb out anywhere, and find it still there tomorrow.",
+      "The rock changes colour as you go down, and four things are buried in there.",
+      "The board keeps score in feet, inches and cubic yards. When it's worked out, refill it and start again.",
+      "Aim with a mouse, the arrow keys or a finger. Works in Classic and Cinematic, and Reduced flashes keeps it calm.",
+      "Nobody can be hurt. It won't throw at a spot where someone is standing, and the sides are never too steep to climb.",
+      "Off by default. It needs FEATURES.BLAST_PIT in config.js and WORLD_BLAST_PIT_ENABLED on the town service.",
+    ],
+  },
+  {
     version: "0.12.0",
     date: "2026-12-29",
     title: "Ohm's Vortex Lab",

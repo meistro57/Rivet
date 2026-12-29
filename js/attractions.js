@@ -3,6 +3,7 @@
 // by map pins, proximity prompts, kiosk routing and Discord deep links.
 
 import { CONSTRUCTION_PLOT } from "./plot.js";
+import { PIT_STAND, PLATFORM } from "./pit-core.js";
 import { LAB, STAND } from "./vortex-core.js";
 
 const TOWN_ATTRACTIONS = Object.freeze([
@@ -75,6 +76,17 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     kind: "lab",
     color: "#5d5aa8",
     entrance: Object.freeze({ x: STAND.x, y: LAB.floor, z: STAND.z }),
+    arrivalRadius: 3,
+  }),
+  Object.freeze({
+    id: "blast-pit",
+    feature: "BLAST_PIT",
+    name: "The Blast Pit",
+    purpose: "Throw cartoon dynamite in a hole and make it a bigger hole.",
+    prompt: "throw dynamite in the Blast Pit",
+    kind: "pit",
+    color: "#a4552b",
+    entrance: Object.freeze({ x: PIT_STAND.x, y: PLATFORM.floor, z: PIT_STAND.z }),
     arrivalRadius: 3,
   }),
 ]);

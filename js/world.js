@@ -42,6 +42,15 @@ export function terrain(x, z) {
   return hills * keepRoad - creek * 1.7;
 }
 
+/** What colour the open ground is, for the town's mesh and for places that redraw a piece of it. */
+export function groundColor(out, x, z, y, winter) {
+  const [a, b] = winter ? SNOW : GRASS;
+  return out.copy(a).lerp(b, 0.5 + 0.5 * Math.sin(x / 9 + Math.sin(z / 13) * 2)).lerp(MUD, smooth(-0.3, -1.4, y));
+}
+const SNOW = [new T.Color("#e6ecef"), new T.Color("#d3dde2")];
+const GRASS = [new T.Color("#7d9b52"), new T.Color("#64854a")];
+const MUD = new T.Color("#8b7a5c");
+
 const SIGNS = [
   "The Rivet Diner", "Union Hardware", "Plumb Line Books", "Corner Bakery", "Second Shift Coffee", "Gusset & Co.",
   "Beam Street Cinema", "Tin Whistle Music", "Moonlight Laundry", "Copper Kettle Tea", "Post Office", "Clip Angle Barbers",
@@ -50,12 +59,18 @@ const SIGNS = [
 ];
 
 export class World {
-  /** `venues` are optional places outside town: [{ clear: { x, z, half }, build(kit) }]. */
+  /**
+   * `venues` are optional places outside town: [{ clear: { x, z, half }, build(kit) }].
+   * One that digs also has `dig: { x0, x1, z0, z1, height(x, z) }` on whole ground
+   * squares. The town leaves that square out of its own mesh and asks height() there.
+   */
   constructor(scene, { touch, month = new Date().getMonth(), venues = [] }) {
     this.scene = scene;
     this.venues = venues;
     this.surfaceLayer = null;
-    this.physics = new Physics(terrain);
+    this.digs = venues.map((v) => v.dig).filter(Boolean);
+    const dug = (x, z) => this.digs.find((d) => x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1);
+    this.physics = new Physics(this.digs.length ? (x, z) => dug(x, z)?.height(x, z) ?? terrain(x, z) : terrain);
     this.month = month;
     this.winter = this.month === 11 || this.month < 2;
     this.parts = new Map();
@@ -206,20 +221,26 @@ export class World {
     const p = g.attributes.position;
     const col = new Float32Array(p.count * 3);
     const c = new T.Color();
-    const grass = this.winter ? ["#e6ecef", "#d3dde2"] : ["#7d9b52", "#64854a"];
-    const a = new T.Color(grass[0]);
-    const b = new T.Color(grass[1]);
-    const mud = new T.Color("#8b7a5c");
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i);
       const z = p.getZ(i);
       const y = terrain(x, z);
       p.setY(i, y);
-      c.copy(a).lerp(b, 0.5 + 0.5 * Math.sin(x / 9 + Math.sin(z / 13) * 2)).lerp(mud, smooth(-0.3, -1.4, y));
+      groundColor(c, x, z, y, this.winter);
       col.set([c.r, c.g, c.b], i * 3);
     }
     g.setAttribute("color", new T.BufferAttribute(col, 3));
     g.computeVertexNormals();
+    if (this.digs.length) {
+      const kept = [];
+      const at = g.index.array;
+      for (let i = 0; i < at.length; i += 3) {
+        const x = (p.getX(at[i]) + p.getX(at[i + 1]) + p.getX(at[i + 2])) / 3;
+        const z = (p.getZ(at[i]) + p.getZ(at[i + 1]) + p.getZ(at[i + 2])) / 3;
+        if (!this.digs.some((d) => x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1)) kept.push(at[i], at[i + 1], at[i + 2]);
+      }
+      g.setIndex(kept);
+    }
     const mesh = new T.Mesh(g, this.mats.matte);
     mesh.receiveShadow = true;
     this.scene.add(mesh);

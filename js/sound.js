@@ -108,6 +108,30 @@ function tone(freq, at, length, type = "sine", gain = 0.3, slide = 1, destinatio
   o.stop(at + length + 0.02);
 }
 
+/** A burst of filtered hiss, for dust and falling dirt. */
+let hiss = null;
+function rumble(at, length, gain, from, to) {
+  if (!ctx || !mixer) return;
+  if (!hiss) {
+    hiss = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = hiss.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const source = ctx.createBufferSource();
+  source.buffer = hiss;
+  const low = ctx.createBiquadFilter();
+  low.type = "lowpass";
+  low.frequency.setValueAtTime(from, at);
+  low.frequency.exponentialRampToValueAtTime(to, at + length);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(gain, at + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  source.connect(low).connect(g).connect(mixer.effects);
+  source.start(at, Math.random() * 0.1);
+  source.stop(at + Math.min(1.85, length) + 0.02);
+}
+
 /** A struck bell: a fundamental and two quieter, shorter partials. */
 const chime = (f, t) => {
   tone(f, t, 2.2, "sine", 0.24);
@@ -151,6 +175,23 @@ const SOUNDS = {
     tone(120, t + 0.32, 0.9, "triangle", 0.4, 0.3);
     tone(62, t + 0.32, 1.2, "sine", 0.3, 0.5);
     [0.7, 0.85, 1.05].forEach((d) => tone(150 + Math.random() * 120, t + d, 0.12, "triangle", 0.1, 0.5));
+  },
+  toss: (t) => tone(520, t, 0.32, "sine", 0.09, 1.8),
+  // The Blast Pit: a thump, a roar and dirt coming back down.
+  blast: (t) => {
+    tone(88, t, 1.3, "sine", 0.5, 0.32);
+    tone(150, t, 0.5, "triangle", 0.34, 0.3);
+    rumble(t, 1.6, 0.5, 2600, 90);
+    [0.55, 0.7, 0.78, 0.96, 1.15, 1.4].forEach((d) => tone(170 + Math.random() * 160, t + d, 0.07, "triangle", 0.07, 0.5));
+  },
+  farblast: (t) => {
+    tone(70, t, 1.1, "sine", 0.16, 0.4);
+    rumble(t, 1.2, 0.08, 500, 80);
+  },
+  horn: (t) => [0, 0.42].forEach((d) => [262, 330].forEach((f) => tone(f, t + d, 0.32, "sawtooth", 0.05, 0.98))),
+  tip: (t) => {
+    tone(110, t, 0.6, "triangle", 0.2, 0.6);
+    rumble(t, 1.5, 0.3, 900, 200);
   },
   lever: (t) => {
     tone(150, t, 0.07, "square", 0.06, 0.6);

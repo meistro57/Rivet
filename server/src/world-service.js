@@ -17,6 +17,17 @@ import {
   rollbackMine,
   validateMineAction,
 } from "./mine.js";
+import {
+  PIT_DEFAULTS,
+  applyPitAction,
+  findPitReceipt,
+  forgetThrower,
+  pitSummary,
+  publicPitState,
+  resetPit,
+  rollbackPit,
+  validatePitAction,
+} from "./pit.js";
 import { RateLimiter } from "./rate-limit.js";
 import {
   SCENARIO_CARTRIDGE,
@@ -102,6 +113,7 @@ export class WorldService {
       config?.world?.weatherSegmentSeconds ?? config?.world?.weatherSegmentSeconds ?? 120;
     this.feedbackRetentionDays = config?.world?.feedbackRetentionDays ?? 180;
     this.mineRules = { ...MINE_DEFAULTS, ...config?.world?.mining };
+    this.pitRules = { ...PIT_DEFAULTS, ...config?.world?.blastPit };
     this.mutationLimiter = new RateLimiter({
       max: config?.world?.mutationRatePerMinute ?? 60,
       windowMs: 60_000,
@@ -185,6 +197,7 @@ export class WorldService {
       construction: publicConstructionState(state.construction, residentId),
       scenario: scenarioPublicView(state.scenario, residentId, weather.type),
       mine: this.#mineView(state.mine, residentId, now),
+      pit: this.#pitView(state.pit, residentId, now),
       myProfile: ownProfile(state.profiles[residentId]),
       myJournal: state.journal
         .filter((entry) => entry.residentId === residentId)
@@ -260,6 +273,7 @@ export class WorldService {
         const before = draft.journal.length;
         draft.journal = draft.journal.filter((entry) => entry.residentId !== residentId);
         const minerDeleted = forgetMiner(draft.mine, residentId, { now: this.clock() });
+        forgetThrower(draft.pit, residentId);
         return { ok: true, deleted: true, journalDeleted: before - draft.journal.length, minerDeleted };
       },
     );
@@ -623,6 +637,67 @@ export class WorldService {
     return { ok: true, mine };
   }
 
+  // ---------- The Blast Pit (issue #72) ----------
+
+  /** Why the pit is shut, or null if it is open. */
+  #pitClosed() {
+    if (!this.pitRules.enabled) return "pit_disabled";
+    if (this.config?.deploymentProfile === "live" && this.config?.world?.allowLiveBlastPit !== true) return "live_pit_disabled";
+    return null;
+  }
+
+  #pitView(pit, residentId, now) {
+    const reason = this.#pitClosed();
+    return reason ? { available: false, at: now, reason } : publicPitState(pit, residentId, now, this.pitRules);
+  }
+
+  pitAct(residentId, payload = {}) {
+    const store = this.#requireStore();
+    const closed = this.#pitClosed();
+    if (closed) throw new AuthError(closed, closed === "pit_disabled" ? 503 : 403);
+    this.#limit(this.mutationLimiter, residentId, "pit");
+    const action = validatePitAction(payload);
+    const fingerprint = worldDigest(payload);
+    const now = this.clock();
+    const before = store.snapshot().pit;
+    const earlier = findPitReceipt(before, residentId, action.key, fingerprint);
+    if (earlier) return { ok: true, duplicate: true, outcome: earlier, pit: this.#pitView(before, residentId, now) };
+    // Only refills are audited, because only they throw work away. Each can be rolled back.
+    const audit = action.act === "refill" ? { action: "pit_refill", actorRef: actorRef(residentId), blasts: before.blasts.length } : null;
+    const result = store.update(
+      (draft) => {
+        const outcome = applyPitAction(draft.pit, residentId, action, fingerprint, now, this.pitRules);
+        return { ok: true, duplicate: false, outcome, pit: this.#pitView(draft.pit, residentId, now) };
+      },
+      { audit },
+    );
+    if (audit) this.logger?.info?.("world_pit_refilled");
+    return result;
+  }
+
+  #adminPit(name, change) {
+    const store = this.#requireStore();
+    this.#requireTestMutation();
+    const now = this.clock();
+    const pit = store.update(
+      (draft) => {
+        change(draft.pit, now);
+        return pitSummary(draft.pit, now);
+      },
+      { audit: { action: `pit_${name}`, actorRef: "operator" } },
+    );
+    this.logger?.info?.(`world_pit_${name}`);
+    return { ok: true, pit };
+  }
+
+  adminPitReset() {
+    return this.#adminPit("reset", resetPit);
+  }
+
+  adminPitRollback() {
+    return this.#adminPit("rollback", rollbackPit);
+  }
+
   prune(now = this.clock()) {
     const store = this.#requireStore();
     return store.pruneJournal(this.feedbackRetentionDays * DAY_MS, now);
@@ -653,6 +728,7 @@ export class WorldService {
         globalClues: state.scenario.globalClues ?? [],
       },
       mine: { closed: this.#mineClosed(), ...mineSummary(state.mine, this.clock()) },
+      pit: { closed: this.#pitClosed(), ...pitSummary(state.pit, this.clock()) },
     };
   }
 

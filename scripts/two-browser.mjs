@@ -78,7 +78,7 @@ relay.on("connection", (socket) => {
 let clockOffset = 0;
 const dir = mkdtempSync(join(tmpdir(), "rivet-e2e-"));
 const ctx = await createTestContext(
-  { ALLOWED_RETURN_URLS: `${ORIGIN}/`, DEPLOYMENT_PROFILE: "test", WORLD_STATE_ENABLED: "true", WORLD_STATE_FILE: join(dir, "world.json"), WORLD_MINING_ENABLED: "true", WORLD_MINING_STRIKE_COOLDOWN_MS: "500", AGENTS_ENABLED: "true", AGENTS_FILE: join(dir, "agents.json"), RATE_LIMIT_MAX: "1000" },
+  { ALLOWED_RETURN_URLS: `${ORIGIN}/`, DEPLOYMENT_PROFILE: "test", WORLD_STATE_ENABLED: "true", WORLD_STATE_FILE: join(dir, "world.json"), WORLD_MINING_ENABLED: "true", WORLD_MINING_STRIKE_COOLDOWN_MS: "500", WORLD_BLAST_PIT_ENABLED: "true", WORLD_BLAST_PIT_COOLDOWN_MS: "1000", AGENTS_ENABLED: "true", AGENTS_FILE: join(dir, "agents.json"), RATE_LIMIT_MAX: "1000" },
   { clock: () => Date.now() + clockOffset },
 );
 
@@ -127,13 +127,13 @@ async function agentLogin() {
 }
 const testConfig = `export default ${JSON.stringify({
   ENVIRONMENT: "test", TOWN_NAME: "Rivet E2E", FOUNDER: "", APP_ID: "rivet-e2e", MAX_GENERATIONS: 6, INVITE_DAYS: 14, MAX_PLAYERS: 16, TURN_SERVERS: [],
-  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true, CINEMATIC: true, VORTEX_LAB: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
+  RELAYS: [`ws://127.0.0.1:${relay.address().port}`], WORLD: { ENABLED: true }, FEATURES: { CAVERN: true, RACES: true, VOICE: true, MINING: true, CINEMATIC: true, VORTEX_LAB: true, BLAST_PIT: true }, WORKS: { ENABLED: false }, HIVE_LIBRARY: { ENABLED: false, MEDIA_ORIGINS: [] },
   DISCORD_AUTH: { ENABLED: true, AUTH_BASE_URL: ctx.authServer.url, ISSUER: ctx.config.issuer, AUDIENCE: ctx.config.audience, ISSUER_KEY_ID: ctx.config.signingKeyId, ISSUER_PUBLIC_KEY: issuerKey, RETURN_URL: `${ORIGIN}/` },
 })};`;
 const hook = `
 window.E2E = { get avatar() { return avatar; }, player, puzzle, race, voice, others, save, board, sound, hatchAvailable, handleNearbyInteraction, showPanel, renderer, takeHeart,
   get net() { return net; }, get worldState() { return worldState; }, get agent() { return agentController; }, get world() { return world; }, worldClient, leaveCavern, finishRace, nearbyPrompt, calmEffects,
-  get mineView() { return mineView; }, setRenderer, applyQuality, scene, vortex, vortexView, openDesk, closeDesk, get deskOpen() { return deskOpen; }, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
+  get mineView() { return mineView; }, setRenderer, applyQuality, scene, vortex, vortexView, pitField, pitView, pitTimeline, get aim() { return aim; }, openDesk, closeDesk, get deskOpen() { return deskOpen; }, get cine() { return cine; }, get cineGuard() { return cineGuard; }, get discordSession() { return discordSession; }, get shake() { return shake; }, mineSpots: { VEINS: (await import("./mine-core.js")).VEINS, SEALS } };`;
 
 const errors = [];
 async function open(name, saved, { phone = false, clock = false, world = true } = {}) {
@@ -321,6 +321,91 @@ try {
   await b.page.evaluate(() => E2E.closeDesk());
   check("And they find each other again", await until(async () => (await a.page.evaluate(() => E2E.others.size)) === 1 && (await b.page.evaluate(() => E2E.others.size)) === 1, 60_000));
 
+  // ---------- The Blast Pit ----------
+  const pitStand = [-71, 71];
+  const hole = (p) => p.page.evaluate(() => ({ print: E2E.pitField.fingerprint(), blasts: E2E.pitField.count, turn: E2E.pitTimeline.turn, depth: E2E.pitField.stats().depth }));
+  const sameHole = async (blasts) => {
+    const [x, y] = [await hole(a), await hole(b)];
+    return x.print === y.print && x.blasts === blasts && y.blasts === blasts;
+  };
+  await at(a, pitStand[0] + 0.7, 1, pitStand[1] + 0.3, -Math.PI / 4);
+  await at(b, pitStand[0] - 0.4, 1, pitStand[1] - 0.6, -Math.PI / 4);
+  check("The platform offers the dynamite when you walk up", await until(async () => /throw dynamite/.test((await a.page.evaluate(() => E2E.nearbyPrompt())) ?? ""), 5000));
+  const untouched = await hole(a);
+  await a.page.keyboard.press("e");
+  await a.page.waitForSelector("#pit:not([hidden])");
+  await until(() => a.page.isEnabled("#pit .fire"), 4000);
+  await sleep(2500);
+  await a.page.mouse.click(420, 190);
+  const clicked = await a.page.evaluate(() => ({ ...E2E.aim }));
+  await a.page.keyboard.press("ArrowRight");
+  const nudged = await a.page.evaluate(() => ({ ...E2E.aim }));
+  check("A click in the pit picks the spot, and the arrow keys move it", (clicked.x !== 0 || clicked.z !== 0) && nudged.x < clicked.x && nudged.z < clicked.z, JSON.stringify([clicked, nudged]));
+  await a.page.focus("#pit .fire");
+  await a.page.keyboard.press("Space");
+  check("The other player sees the fuse burning before it goes off", await until(() => b.page.evaluate(() => E2E.pitTimeline.live(Date.now()).length === 1 && E2E.pitView.bundles[0].g.visible), 4000));
+  check("Then both have exactly the same bigger hole", (await until(() => sameHole(1), 9000)) && (await hole(a)).print !== untouched.print, JSON.stringify([await hole(a), await hole(b)]));
+  await b.page.tap("#prompt");
+  await b.page.waitForSelector("#pit:not([hidden])");
+  await sleep(2500);
+  await b.page.touchscreen.tap(170, 300);
+  const tapped = await b.page.evaluate(() => ({ ...E2E.aim }));
+  check("A tap picks the spot on a phone, with the whole desk on screen", (tapped.x !== 0 || tapped.z !== 0) && (await b.page.evaluate(() => [...document.querySelectorAll("#pit button")].every((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && r.height >= 38; }))), JSON.stringify(tapped));
+  await Promise.all([a.page.click("#pit .fire"), b.page.tap("#pit .fire")]);
+  check("Throwing at the same moment digs both, the same on both screens", await until(() => sameHole(3), 12_000), JSON.stringify([await hole(a), await hole(b)]));
+  for (let i = 0; i < 9; i++) {
+    await a.page.evaluate((i) => E2E.worldClient.pitAct({ act: "throw", x: [-20, 25, 5, -45, 40, 0, 15, -15, 30][i], z: [10, 25, -30, -20, 35, 5, 0, 30, 20][i] }), i);
+    await sleep(1150);
+  }
+  await a.page.evaluate(() => E2E.worldClient.refreshState());
+  await sleep(1700);
+  await shot(a, "pit-desktop");
+  await shot(b, "pit-phone");
+  check("A dozen blasts later they still agree", await until(() => sameHole(12), 12_000), JSON.stringify([await hole(a), await hole(b)]));
+  const refused = await a.page.evaluate(async () => {
+    const out = [];
+    for (const bad of [{ act: "throw", x: 98, z: 98 }, { act: "throw", x: 0, z: 0, power: 9 }, { act: "refill", x: 1 }]) out.push(await E2E.worldClient.pitAct(bad).then(() => "allowed", (e) => e.code));
+    return out;
+  });
+  check("The service refuses a throw outside the fence, and anything it wasn't asked for", refused.join() === "outside_pit,invalid_payload,invalid_payload", refused.join());
+  await b.page.reload();
+  await b.page.getByRole("button", { name: "Enter the town" }).click({ timeout: 60_000 });
+  await b.page.waitForFunction(() => window.E2E && !document.getElementById("hud").hidden, null, { timeout: 60_000 });
+  await b.page.evaluate(() => E2E.renderer.setPixelRatio(0.4));
+  check("Coming back after a reload, the hole is just as you left it", await until(() => sameHole(12), 20_000), JSON.stringify([await hole(a), await hole(b)]));
+  check("And they meet again", await until(async () => (await a.page.evaluate(() => E2E.others.size)) === 1 && (await b.page.evaluate(() => E2E.others.size)) === 1, 60_000));
+  await cineOn(b);
+  await a.page.keyboard.press("Escape");
+  check("Stepping away hands the screen back", await until(() => a.page.evaluate(() => !E2E.deskOpen && document.getElementById("pit").hidden && !document.getElementById("hud").classList.contains("at-desk")), 3000));
+  // Down through the gate on foot, with the real keys.
+  const gateWay = [-81.2 + Math.cos(0.36) * 15, 81.2 + Math.sin(0.36) * 15];
+  await at(a, gateWay[0], 0.4, gateWay[1], Math.atan2(-81.2 - gateWay[0], 81.2 - gateWay[1]));
+  await a.page.evaluate(() => document.activeElement?.blur?.());
+  await a.page.keyboard.down("w");
+  const downThere = await until(() => a.page.evaluate(() => E2E.player.pos.y < -2.5), 25_000);
+  await a.page.keyboard.up("w");
+  const feetNow = await a.page.evaluate(() => ({ y: E2E.player.pos.y, ground: E2E.world.physics.ground(E2E.player.pos.x, E2E.player.pos.z, E2E.player.pos.y) }));
+  check("You can walk down through the gate and stand in the hole", downThere && Math.abs(feetNow.y - feetNow.ground) < 0.1, JSON.stringify(feetNow));
+  check("And the other player sees you down there", await until(() => b.page.evaluate(() => [...E2E.others.values()][0]?.pos?.y < -2), 6000));
+  await sleep(600);
+  await shot(a, "pit-inside");
+  // Refill, from the phone, while Alice is still at the bottom.
+  await at(b, pitStand[0], 1, pitStand[1], -Math.PI / 4);
+  await sleep(21_000); // Alice threw last, so the lever waits for her
+  await b.page.evaluate(() => E2E.handleNearbyInteraction());
+  await b.page.waitForSelector("#pit:not([hidden])");
+  await until(() => b.page.isEnabled("#pit .refill"), 8000);
+  await b.page.tap("#pit .refill");
+  const askedFirst = (await hole(b)).blasts === 12 && /everyone/.test(await b.page.innerText("#pit .refill"));
+  await b.page.tap("#pit .refill");
+  check("Refilling asks twice, then fills it for everyone", askedFirst && (await until(() => sameHole(0), 9000)) && (await hole(a)).print === untouched.print, JSON.stringify([await hole(a), await hole(b)]));
+  check("Whoever was at the bottom is standing on top, not buried", await until(() => a.page.evaluate(() => E2E.player.pos.y > -1.6 && Math.abs(E2E.player.pos.y - E2E.world.physics.ground(E2E.player.pos.x, E2E.player.pos.z, E2E.player.pos.y)) < 0.1), 3000));
+  ctx.service.world.pitRules.enabled = false;
+  await b.page.evaluate(() => E2E.worldClient.refreshState());
+  check("With the service's switch off, the desk says so and won't throw", await until(async () => /pit is shut/.test(await b.page.innerText("#pit .pit-status")) && (await b.page.getAttribute("#pit .fire", "aria-disabled")) === "true", 8000), await b.page.innerText("#pit .pit-status"));
+  ctx.service.world.pitRules.enabled = true;
+  await b.page.evaluate(() => E2E.closeDesk());
+
   // ---------- Cavern and scenario director ----------
   check("The hatch stays hidden until the scenario director triggers it", !(await a.page.evaluate(() => E2E.hatchAvailable())));
   ctx.service.world.adminDirectorTrigger({ seed: "e2e" });
@@ -412,6 +497,7 @@ try {
     return seen && self?.label === "Grommet [AI]";
   }, 60_000);
   check("Grommet [AI] is connected and visible before the cooperative mining run", grommetJoined);
+  check("The pit's gate is shut to Grommet and open to people", (await mineGrommet.page.evaluate(() => E2E.world.physics.solidAt(-81.2 + Math.cos(0.36) * 12.42, 1.5, 81.2 + Math.sin(0.36) * 12.42))) && !(await a.page.evaluate(() => E2E.world.physics.solidAt(-81.2 + Math.cos(0.36) * 12.42, 1.5, 81.2 + Math.sin(0.36) * 12.42))));
   await mineGrommet.page.evaluate(() => {
     window.rivetAgent.setPatrol(true);
     const start = { x: E2E.player.pos.x, z: E2E.player.pos.z };

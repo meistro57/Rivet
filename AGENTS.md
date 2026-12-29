@@ -127,6 +127,7 @@ performance claims about new content.
 | `js/cinematic-core.js`, `cinematic.js`, `cinematic-shaders.js`, `resonance-storm.js` | Optional Cinematic renderer: DOM-free budgets/mood/storm rules, WebGL 2 pipeline, GLSL, lab-only storm scene |
 | `lab/` | Isolated Graphics Lab page (no auth, no network); `scripts/lab-benchmark.mjs` records it |
 | `js/vortex-core.js`, `vortex-lab.js`, `vortex-panel.js` | Ohm's Vortex Lab: DOM-free controls/lease rules, building and tornado, control desk |
+| `js/pit-core.js`, `blast-pit.js`, `pit-panel.js` | The Blast Pit: deterministic digging and aiming, quarry and explosions, throwing desk. Rules in `server/src/pit.js` |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |
 | `server/src/app.js` | HTTP handler/routes via `createAuthService(config, deps)`; injectable deps for tests |
@@ -156,7 +157,7 @@ performance claims about new content.
   unseeded randomness for shared layout/rules. `World` accepts
   `{ touch, month }` so tests/benchmarks can fix season/time.
 - **Contracts drift risk:** duplicate constants live in several places
-  (`plot.js` vs `world-format.js`, `contract.js` vs `discord-auth.js`,
+  (`plot.js` vs `world-format.js`, `pit-core.js` vs `server/src/pit.js`, `contract.js` vs `discord-auth.js`,
   `releases.js` version vs `server/package.json`, and the agent capability list in
   `agent-core.js`, `server/src/agents.js` and `discord-auth.js`). Update both and run tests.
 - **Identity is from signed data only:** never trust a display name, query
@@ -186,6 +187,9 @@ performance claims about new content.
   `World` a venue (`{ clear, build(kit) }`). `openAttractions()` must run before the
   world and map are built. A venue's trees still consume the seeded random numbers,
   so the rest of town never moves.
+- **Ground that changes:** a venue may own a square of terrain (`dig`, on the 2.8 m
+  ground grid). Drawing, collision and any score must read the same field. Share the
+  list of actions, never the shape, and dig in integers so every browser agrees.
 - **Test/live isolation:** deployment profiles (`ENVIRONMENT` client,
   `DEPLOYMENT_PROFILE` server) must use distinct audience/issuer/keys/rooms/
   guilds/role and separate world/agent files. Test profiles must not reuse the

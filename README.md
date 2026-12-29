@@ -38,6 +38,7 @@ There are no registration forms, user accounts, dedicated game servers, or build
 | Winter snow (Dec–Feb) and a lit tree in December | Invite friends and manage your invitation branch |
 | Classic and Cinematic renderers, and a side-by-side [Graphics Lab](docs/cinematic.md) (Cinematic is optional, off by default) | One player can use Classic while another uses Cinematic |
 | Ohm's Vortex Lab: build a tornado in a glass chamber (optional, off by default) | One person has the levers, everyone watches the same vortex |
+| The Blast Pit: throw cartoon dynamite in a quarry (optional, off by default) | Everyone digs the same hole, and can walk down into it |
 | Storefront kiosks and map waypoints | Shared storefront audio and Discord destination links |
 | Durable profiles, feedback journal and noticeboard | Shared weather, test plot construction and authored surprise events |
 
@@ -223,6 +224,13 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### The Blast Pit (v0.13.0)
+
+A quarry beyond the south-west corner of town where thrown cartoon dynamite digs a
+real, shared, lasting hole. Set `FEATURES: { BLAST_PIT: true }` in `config.js` and
+`WORLD_BLAST_PIT_ENABLED=true` on the town service; the live town has its own extra
+switch. See [docs/blast-pit.md](docs/blast-pit.md).
+
 ### Ohm's Vortex Lab (v0.12.0)
 
 A walk-up glass chamber beyond the north-west corner of town. Set
@@ -308,6 +316,7 @@ A reproducible fixed-camera benchmark lives in `bench/` and runs from deployment
 | [`js/world-client.js`](js/world-client.js) / [`js/weather.js`](js/weather.js) / [`js/plot.js`](js/plot.js) | Signed durable-world client, shared weather overlay and plot contract |
 | [`js/world-kiosk.js`](js/world-kiosk.js) / [`js/scenario-client.js`](js/scenario-client.js) | Town Hall, Test Plot and hidden-cavern UI views |
 | [`js/mine-core.js`](js/mine-core.js) / [`js/mine.js`](js/mine.js) / [`js/mine-kiosk.js`](js/mine-kiosk.js) + [`docs/cavern-mining.md`](docs/cavern-mining.md) | The Diggings: layout, drawing, bag and stall. The rules are in `server/src/mine.js` |
+| [`js/pit-core.js`](js/pit-core.js) / [`js/blast-pit.js`](js/blast-pit.js) / [`js/pit-panel.js`](js/pit-panel.js) + [`docs/blast-pit.md`](docs/blast-pit.md) | The Blast Pit: digging maths, quarry and explosions, throwing desk. The rules are in `server/src/pit.js` |
 | [`js/net.js`](js/net.js) | Peer-to-peer networking, Discord PoP handshake and legacy invite path |
 | [`js/agent-core.js`](js/agent-core.js) / [`js/agent-protocol.js`](js/agent-protocol.js) | Verified AI resident action API, collision-aware pathfinding/patrol and tool manifest |
 | [`js/world.js`](js/world.js) | Town, sky and weather |
