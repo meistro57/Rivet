@@ -441,7 +441,7 @@ let cine = null;
 let cineGuard = null;
 let cineMood = CALM_MOOD;
 let cineBelow = false;
-onResized = () => cine?.resize();
+onResized = () => cine && tryCinematic((c) => c.resize());
 const cinematicOffered = () => featureEnabled(config, "CINEMATIC");
 
 function stopCinematic(reason = null) {
@@ -449,6 +449,7 @@ function stopCinematic(reason = null) {
   const old = cine;
   cine = null;
   try {
+    old.detach(); // first, and on its own: the town must be whole even if tidying up fails
     old.dispose();
   } catch {
     /* the graphics chip may already have let go of it */
@@ -470,9 +471,20 @@ function startCinematic() {
     weatherView.setOverlay(false);
   } catch (error) {
     console.error(error);
-    cine?.dispose();
-    cine = null;
-    toast(fallbackText(error?.reason ?? "failed"), true, 9000);
+    if (cine) stopCinematic(error?.reason ?? "failed");
+    else toast(fallbackText(error?.reason ?? "failed"), true, 9000);
+  }
+}
+
+/** Every step of Cinematic runs through here: if one throws, the town is on Classic by the time this returns false. */
+function tryCinematic(step) {
+  try {
+    step(cine);
+    return true;
+  } catch (error) {
+    console.error(error);
+    stopCinematic("failed");
+    return false;
   }
 }
 
@@ -490,19 +502,13 @@ function drawTown(dt, now, night) {
   cineBelow = wasBelow;
   cine.mood = cineMood;
   cine.flash.level = weatherView.flashNow;
-  try {
-    cine.render(camera, { dt, now, night, below: wasBelow });
-  } catch (error) {
-    console.error(error);
-    stopCinematic("failed");
-    renderer.render(scene, camera);
-  }
+  if (!tryCinematic((c) => c.render(camera, { dt, now, night, below: wasBelow }))) renderer.render(scene, camera);
 }
 
 function watchCinematic(dtMs) {
   if (!cine) return;
   const verdict = stepGuard(cineGuard, { dtMs, hidden: document.hidden, atFloor: !governor.adaptive || governor.pixelRatio <= governor.minPixelRatio + 0.01 });
-  if (verdict === "step") cine.setTier(cineGuard.tier);
+  if (verdict === "step") tryCinematic((c) => c.setTier(cineGuard.tier));
   // The saved choice stays: next visit may be on a better day.
   else if (verdict === "giveup") stopCinematic("slow");
 }
@@ -565,7 +571,7 @@ function applyQuality(mode) {
   renderer.shadowMap.needsUpdate = true;
   if (cine) {
     cineGuard = createGuard(startTier(qualityMode));
-    if (cine.budget.tier !== cineGuard.tier) cine.setTier(cineGuard.tier);
+    if (cine.budget.tier !== cineGuard.tier) tryCinematic((c) => c.setTier(cineGuard.tier));
   }
   updatePerfStatic();
 }

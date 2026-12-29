@@ -10,7 +10,7 @@
 // setTier() as needed -> detach() or dispose().
 
 import * as T from "../vendor/three.js";
-import { CALM_MOOD, LIMITS, bufferMegabytes, budgetFor, cinematicSupport } from "./cinematic-core.js";
+import { CALM_MOOD, LIMITS, bufferMegabytes, budgetFor, cinematicSupport, seeded } from "./cinematic-core.js";
 import {
   AIR, BLOOM_DOWN, BLOOM_UP, COMBINE, FIELD_FRAGMENT, FIELD_MOVE, FIELD_VERTEX, FINISH, FULLSCREEN, MIRROR, PANE_COLOR, PANE_GLOW, PANE_PARS, PANE_VERTEX, PANE_VERTEX_PARS, SHADE, SKY, SKY_VERTEX, SMOOTH,
   SURFACE_PARS, SURFACE_ROUGHNESS, SURFACE_VERTEX, SURFACE_VERTEX_PARS, surfaceColor,
@@ -39,7 +39,8 @@ export function detectSupport(renderer) {
 }
 
 export class CinematicRenderer {
-  constructor({ renderer, scene, world, touch = false, tier = "medium" }) {
+  /** `makePmrem` lets tests stand in for the part of Three.js that needs a real graphics chip. */
+  constructor({ renderer, scene, world, touch = false, tier = "medium", makePmrem = (r) => new T.PMREMGenerator(r) }) {
     const support = detectSupport(renderer);
     if (!support.ok) throw Object.assign(new Error("cinematic unavailable"), { reason: support.reason });
     this.renderer = renderer;
@@ -75,9 +76,15 @@ export class CinematicRenderer {
     this.stage.add(this.quad);
     this.lens = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-    this.#sky();
-    this.#surfaces();
-    this.setTier(tier);
+    try {
+      this.pmrem = makePmrem(renderer);
+      this.#sky();
+      this.#surfaces();
+      this.setTier(tier);
+    } catch (error) {
+      this.dispose(); // don't leave half a renderer behind
+      throw error;
+    }
   }
 
   // ---------- Building ----------
@@ -107,7 +114,6 @@ export class CinematicRenderer {
     // The same sky once more, very small, to light shiny things.
     this.skyScene = new T.Scene();
     this.skyScene.add(new T.Mesh(new T.SphereGeometry(50, 24, 16), this.skyMat));
-    this.pmrem = new T.PMREMGenerator(this.renderer);
   }
 
   #surfaces() {
@@ -171,7 +177,8 @@ export class CinematicRenderer {
     const side = this.budget.field;
     const type = this.fullFloat ? T.FloatType : T.HalfFloatType;
     const start = new Float32Array(side * side * 4);
-    for (let i = 0; i < start.length; i++) start[i] = Math.random();
+    const rand = seeded(side); // the same every time, so lab pictures repeat
+    for (let i = 0; i < start.length; i++) start[i] = rand();
     for (let i = 0; i < start.length; i += 4) for (let k = 0; k < 3; k++) start[i + k] = (start[i + k] - 0.5) * 60;
     this.seedMap = new T.DataTexture(start, side, side, T.RGBAFormat, T.FloatType);
     this.seedMap.needsUpdate = true;
@@ -207,7 +214,8 @@ export class CinematicRenderer {
     this.targets = [];
     const size = this.renderer.getDrawingBufferSize(new T.Vector2());
     // Never more pixels than the cap, however big the window gets.
-    const k = Math.min(1, Math.sqrt(LIMITS.pixels / Math.max(1, size.x * size.y)));
+    const axis = this.renderer.capabilities?.maxTextureSize || 4096;
+    const k = Math.min(1, Math.sqrt(LIMITS.pixels / Math.max(1, size.x * size.y)), axis / Math.max(1, size.x), axis / Math.max(1, size.y));
     const w = (this.width = Math.max(1, Math.round(size.x * k)));
     const h = (this.height = Math.max(1, Math.round(size.y * k)));
     const b = this.budget;
@@ -226,41 +234,46 @@ export class CinematicRenderer {
 
   attach() {
     if (this.attached) return;
-    this.attached = true;
-    const { world, scene } = this;
+    const { world, scene, renderer } = this;
+    // Note how everything was before touching any of it, so a failure part-way can still be undone.
     this.swapped = [];
     this.glows = new Set();
-    scene.traverse((o) => {
-      if (o.material?.blending === T.AdditiveBlending && !o.material.isShaderMaterial) this.glows.add(o.material);
-      const m = this.budget.detail && this.rich.get(o.material);
-      if (!m) return;
-      this.swapped.push([o, o.material]);
-      o.material = m;
-    });
-    this.swapped.push([world.dome, world.dome.material]);
-    world.dome.material = this.skyMat;
-    this.hadSnow = world.snow?.visible;
-    if (world.snow) world.snow.visible = false; // the particle field does the snowing
-    this.hadEnvironment = scene.environment;
-    this.hadIntensity = scene.environmentIntensity;
-    scene.environment = this.environment?.texture ?? null;
-    this.hadReset = this.renderer.info.autoReset;
-    this.renderer.info.autoReset = false;
-    scene.add(this.field);
-    this.renderer.shadowMap.needsUpdate = true;
+    this.had = { snow: world.snow?.visible, environment: scene.environment, intensity: scene.environmentIntensity, autoReset: renderer.info.autoReset };
+    this.attached = true;
+    try {
+      const swap = (o, material) => {
+        this.swapped.push([o, o.material]);
+        o.material = material;
+      };
+      scene.traverse((o) => {
+        if (o.material?.blending === T.AdditiveBlending && !o.material.isShaderMaterial) this.glows.add(o.material);
+        const m = this.budget.detail && this.rich.get(o.material);
+        if (m) swap(o, m);
+      });
+      swap(world.dome, this.skyMat);
+      if (world.snow) world.snow.visible = false; // the particle field does the snowing
+      scene.environment = this.environment?.texture ?? null;
+      renderer.info.autoReset = false;
+      scene.add(this.field);
+      renderer.shadowMap.needsUpdate = true;
+    } catch (error) {
+      this.detach();
+      throw error;
+    }
   }
 
   detach() {
     if (!this.attached) return;
     this.attached = false;
+    const { world, scene, renderer, had } = this;
     for (const [o, material] of this.swapped) o.material = material;
     this.swapped = [];
-    if (this.world.snow) this.world.snow.visible = this.hadSnow;
-    this.scene.environment = this.hadEnvironment ?? null;
-    this.scene.environmentIntensity = this.hadIntensity;
-    this.renderer.info.autoReset = this.hadReset;
-    this.scene.remove(this.field);
-    this.renderer.setRenderTarget(null);
+    if (world.snow) world.snow.visible = had.snow;
+    scene.environment = had.environment;
+    scene.environmentIntensity = had.intensity;
+    renderer.info.autoReset = had.autoReset;
+    if (this.field) scene.remove(this.field);
+    renderer.setRenderTarget(null);
   }
 
   // ---------- Every frame ----------
@@ -331,25 +344,50 @@ export class CinematicRenderer {
     const old = this.environment;
     const flash = this.shared.flash.value;
     this.shared.flash.value = 0;
-    this.environment = this.pmrem.fromScene(this.skyScene, 0, 0.1, 100);
-    this.shared.flash.value = flash;
+    try {
+      this.environment = this.pmrem.fromScene(this.skyScene, 0, 0.1, 100);
+    } finally {
+      this.shared.flash.value = flash;
+    }
     this.scene.environment = this.environment.texture;
     old?.dispose();
+  }
+
+  /** Notes everything a frame changes for a moment. Call the result to put it all back. */
+  #borrow() {
+    const { renderer, scene, world: { sun, hemi } } = this;
+    const { top, low } = this.skyMat.uniforms;
+    const { fog } = scene;
+    const colors = [hemi.color, fog.color, top.value, low.value].map((c) => [c, c.clone()]);
+    const numbers = [[sun, "intensity"], [hemi, "intensity"], [fog, "near"], [fog, "far"], [renderer, "toneMapping"], [renderer, "autoClear"], ...[...this.glows].map((m) => [m, "opacity"])].map(([o, k]) => [o, k, o[k]]);
+    return () => {
+      for (const [c, was] of colors) c.copy(was);
+      for (const [o, k, was] of numbers) o[k] = was;
+      renderer.setRenderTarget(null);
+    };
   }
 
   /**
    * Draws one frame to the canvas. `dt` and `now` are seconds; `night` is 0 to 1;
    * `below` means underground. Everything borrowed from the town is given back
-   * before this returns.
+   * before this returns, and also if it throws.
    */
-  render(camera, { dt = 0.016, now = 0, night = 0, below = false } = {}) {
+  render(camera, frame = {}) {
+    const giveBack = this.#borrow();
+    try {
+      this.#frame(camera, frame);
+    } finally {
+      giveBack();
+    }
+  }
+
+  #frame(camera, { dt = 0.016, now = 0, night = 0, below = false } = {}) {
     const { renderer, scene, world, shared: u, mood, passes: p, small } = this;
     renderer.info.reset();
     const eye = camera.getWorldPosition(u.eye.value);
     const storm = mood.storm;
     const { sun, hemi } = world;
     const { top, low } = this.skyMat.uniforms;
-    const keep = { sun: sun.intensity, hemi: hemi.intensity, sky: hemi.color.clone(), fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far, top: top.value.clone(), low: low.value.clone() };
 
     // The mood, on top of whatever time of day the town says it is.
     const day = 1 - night;
@@ -407,11 +445,9 @@ export class CinematicRenderer {
     this.lastEye.copy(eye);
 
     // Faint glows are mixed in before the film curve here, where the same number is far brighter.
-    const faint = [...this.glows].map((m) => [m, m.opacity]);
-    for (const [m, opacity] of faint) m.opacity = Math.pow(opacity, 2.1) * (m === world.poolMat ? 0.3 : 1); // lamps light the street themselves
+    for (const m of this.glows) m.opacity = Math.pow(m.opacity, 2.1) * (m === world.poolMat ? 0.3 : 1); // lamps light the street themselves
     renderer.setRenderTarget(this.main);
     renderer.render(scene, camera);
-    for (const [m, opacity] of faint) m.opacity = opacity;
     // The shadow map only exists once something has been drawn with it.
     u.tShadow.value = sun.shadow.map?.depthTexture ?? null;
     if (!u.tShadow.value) u.shafts.value = 0;
@@ -467,14 +503,6 @@ export class CinematicRenderer {
     this.#draw(p.finish, null);
 
     this.stats = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
-    sun.intensity = keep.sun;
-    hemi.intensity = keep.hemi;
-    hemi.color.copy(keep.sky);
-    scene.fog.color.copy(keep.fog);
-    scene.fog.near = keep.near;
-    scene.fog.far = keep.far;
-    top.value.copy(keep.top);
-    low.value.copy(keep.low);
   }
 
   /** What it's costing, for the diagnostics box and the benchmark. */
@@ -509,10 +537,10 @@ export class CinematicRenderer {
     this.targets = [];
     this.environment?.dispose();
     this.environment = null;
-    this.pmrem.dispose();
-    this.skyMat.dispose();
-    this.skyScene.children[0].geometry.dispose();
-    for (const m of this.rich.values()) m.dispose();
+    this.pmrem?.dispose();
+    this.skyMat?.dispose();
+    this.skyScene?.children[0].geometry.dispose();
+    for (const m of this.rich?.values() ?? []) m.dispose();
     this.quad.geometry.dispose();
   }
 }

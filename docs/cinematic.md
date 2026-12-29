@@ -27,6 +27,11 @@ drag the picture to look around, and press **Benchmark** for numbers from your
 own graphics chip. There are four fixed scenes: Daytime, Golden hour, Snowy night
 and the Resonance Storm.
 
+Scripts can ask for one repeatable frame:
+`/lab/?still=1&shot=storm&view=cinematic&tier=high&t=31&warm=12&ratio=1`. Every value is
+checked and capped (`ratio` 0.25 to 3 and never over 4,096 pixels a side or 3840 × 2160
+in all, `warm` 1 to 60 frames, `t` 0 to 600 seconds); anything else means the default.
+
 ## What it draws
 
 Each frame, on Three.js and WebGL 2:
@@ -66,6 +71,11 @@ features are (WebGL 2, high-range buffers, vertex textures).
 
 **If the graphics chip resets or a shader fails,** it returns to Classic, says so,
 and you stay in town.
+
+Every change Cinematic makes to the town's lights, fog, sky and glows is undone in a
+`finally`, so a throw at any point in a frame, a resize or a tier change can't leak
+into Classic. `server/test/v100-cinematic-recovery.test.js` fails each step in turn
+and compares everything Classic draws with.
 
 ## Reduced flashes
 
