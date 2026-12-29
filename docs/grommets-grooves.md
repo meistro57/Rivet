@@ -1,11 +1,14 @@
 # Grommet's Grooves — Hive library storefront (Mission 04 / issue #23)
 
 Grommet's Grooves is a storefront-face kiosk in Rivet. Since v0.9.1 it has a
-furnished interior you can see through clear glass but not enter; see
-[The building](#the-building). Its
+furnished interior you can see through clear glass; with the opt-in `INTERIORS`
+feature (v0.16.0, issue #57) the front door opens and the shop is walkable. See
+[docs/interiors.md](interiors.md) for the reusable room system, collision,
+door sync, lazy Foundry furniture, seating and safe reconnect behavior. Its
 speakers are fixed at the shop front in the world; opted-in residents hear the
-same authorized track from that position with smooth distance fade. Metadata
-is shared between verified peers, never audio bytes.
+same authorized track from that position with smooth distance fade outside, or
+full/open sound inside the shop. Metadata is shared between verified peers,
+never audio bytes.
 
 ## Current status: clearly marked inactive by default
 
@@ -104,6 +107,16 @@ sessions cannot read the catalog (`invalid_session`).
 
 Client-side brief caching (15 s) plus server caching (default 60 s) lets the
 refresh button pick up new releases without redeploying Rivet.
+
+## Enterable shop (v0.16.0, opt-in)
+
+Set `FEATURES: { INTERIORS: true }` in a test site's `config.js` (live remains
+unchanged) to replace the old solid shop box with a hollow shell. Walk through
+the automatic front door (or press E/tap to hold it open); browse the record
+bins and listening counter through the existing kiosk controls, sit in the new
+Asset Foundry chairs, and walk back out. Interior hours are shown as public
+information; the door does not lock by clock. See
+[docs/interiors.md](interiors.md).
 
 ## Spatial playback and shared shop state
 

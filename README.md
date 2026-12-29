@@ -224,6 +224,17 @@ never read private chat, record microphones, join voice or issue unrestricted
 commands. Setup, OpenClaw/MCP integration and rollback are in
 [`docs/agent-grommet.md`](docs/agent-grommet.md).
 
+### Walkable interiors — Grommet's Grooves (v0.16.0, proposed)
+
+Turning on `FEATURES: { INTERIORS: true }` opens the existing Grommet's Grooves
+shopfront: walk through the swinging door to browse the record bins, use the
+listening counter, sit in the new Foundry chairs, and walk out again. The room
+definition, collision, doors, anchors, lazy Foundry props, warm lights, culling,
+inside/outside audio and safe reconnect spawn are reusable for future shops,
+the library, Ohm's workshop, the Mechanical Theatre and basements. It needs no
+server change; listening still needs consent and Sound Off still applies. See
+[docs/interiors.md](docs/interiors.md).
+
 ### Asset Foundry (v0.15.0, proposed)
 
 An opt-in demonstration glade beyond the south-east of town for the original

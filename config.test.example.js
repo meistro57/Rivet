@@ -72,5 +72,6 @@ export default {
     BLAST_PIT: true, // also needs WORLD above and WORLD_BLAST_PIT_ENABLED=true on the service
     TRAIL: true, // Whispering Creek Trail, beyond the east bridge
     ASSET_FOUNDRY: true, // opt-in Asset Foundry demonstration area and glTF/LOD streaming
+    INTERIORS: true, // walkable shop interiors, starting with Grommet's Grooves
   },
 };

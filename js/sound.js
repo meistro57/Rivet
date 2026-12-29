@@ -202,6 +202,10 @@ const SOUNDS = {
     tone(140, t + 0.08, 1.1, "triangle", 0.2, 0.5);
   },
   clunk: (t) => [180, 95].forEach((f, i) => tone(f, t + i * 0.09, 0.22, "square", 0.12, 0.5)),
+  door: (t) => {
+    tone(220, t, 0.16, "sine", 0.045, 0.8);
+    tone(620, t + 0.12, 0.08, "triangle", 0.035, 0.9);
+  },
   thunder: (t) => {
     tone(58, t, 1.5, "sawtooth", 0.22, 0.55);
     tone(41, t + 0.18, 1.8, "sine", 0.18, 0.5);

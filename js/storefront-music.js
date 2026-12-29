@@ -392,7 +392,7 @@ export class StorefrontMusic {
     this.playback.forgetPeer(peerId);
   }
 
-  tick({ listener = null, position = null, muted, now = this.now() } = {}) {
+  tick({ listener = null, position = null, muted, inside = false, now = this.now() } = {}) {
     const distance = position
       ? Math.hypot(
           position.x - this.audio.position.x,
@@ -427,12 +427,14 @@ export class StorefrontMusic {
         }
       }
     }
+    this.lastInside = inside === true;
     this.audio.update({
       listener,
       distance,
       volume: this.externalVolume ? 1 : this.volume,
       consent: this.consent,
       muted,
+      inside: this.lastInside,
     });
     if (this.shared && this.playback.syncDue(now)) {
       this.transport.broadcast(this.playback.snapshot(now));

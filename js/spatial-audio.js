@@ -13,6 +13,28 @@ export const SPATIAL_TUNING = Object.freeze({
   maxVolume: 1,
 });
 
+/** Inside a shop the same stream is full and open; outside it fades and is muffled through the frontage. */
+export const INTERIOR_ACOUSTICS = Object.freeze({
+  insideGain: 1,
+  outsideGain: 1,
+  outsideLowpassHz: 1900,
+  insideLowpassHz: 12000,
+  smoothSeconds: 0.16,
+});
+
+export function interiorAcousticLevel({ distance, volume = 0.7, muted = false, consent = false, tuning = SPATIAL_TUNING, inside = false, acoustics = INTERIOR_ACOUSTICS }) {
+  if (muted || !consent) return { gain: 0, lowpassHz: acoustics.outsideLowpassHz, inside: Boolean(inside) };
+  if (inside) {
+    const bounded = Math.max(0, Math.min(SPATIAL_TUNING.maxVolume, Number(volume) || 0));
+    return { gain: bounded * acoustics.insideGain, lowpassHz: acoustics.insideLowpassHz, inside: true };
+  }
+  return {
+    gain: targetGain({ distance, volume, muted, consent, tuning }) * acoustics.outsideGain,
+    lowpassHz: acoustics.outsideLowpassHz,
+    inside: false,
+  };
+}
+
 export function createSpatialTuning(overrides = {}) {
   const near = Number(overrides.nearMetres ?? SPATIAL_TUNING.nearMetres);
   const far = Number(overrides.farMetres ?? SPATIAL_TUNING.farMetres);
@@ -120,6 +142,7 @@ export class SpatialStorefrontAudio {
     this.ctx = null;
     this.gainNode = null;
     this.panner = null;
+    this.filter = null;
     this.source = null;
     this.audio = null;
     this.track = null;
@@ -128,6 +151,8 @@ export class SpatialStorefrontAudio {
     this.lastError = null;
     this.lastTargetGain = 0;
     this.lastDistance = Infinity;
+    this.lastInside = false;
+    this.lastLowpassHz = INTERIOR_ACOUSTICS.outsideLowpassHz;
     this.silentStartAt = 0;
     this.silentOffset = 0;
     this.loaded = false;
@@ -150,6 +175,13 @@ export class SpatialStorefrontAudio {
       this.panner.maxDistance = 10000;
       this.panner.rolloffFactor = 0;
       this.#placePanner();
+      if (typeof ctx.createBiquadFilter === "function") {
+        this.filter = ctx.createBiquadFilter();
+        this.filter.type = "lowpass";
+        this.filter.frequency.value = this.lastLowpassHz;
+        if (this.filter.Q) this.filter.Q.value = 0.4;
+        this.filter.connect(this.panner);
+      }
       this.panner.connect(this.gainNode);
     }
     return ctx;
@@ -260,6 +292,14 @@ export class SpatialStorefrontAudio {
       }
       this.gainNode = null;
     }
+    if (this.filter) {
+      try {
+        this.filter.disconnect();
+      } catch {
+        /* ignore */
+      }
+      this.filter = null;
+    }
     this.ctx = null;
   }
 
@@ -315,7 +355,7 @@ export class SpatialStorefrontAudio {
     audio.src = track.streamUrl;
     this.audio = audio;
     this.source = ctx.createMediaElementSource(audio);
-    this.source.connect(this.panner);
+    this.source.connect(this.filter ?? this.panner);
     this.loaded = true;
     this.playing = playing === true;
     const seek = () => {
@@ -376,22 +416,33 @@ export class SpatialStorefrontAudio {
     return Number.isFinite(this.audio?.currentTime) ? this.audio.currentTime : 0;
   }
 
-  update({ listener = null, distance = Infinity, volume = this.volume, consent = this.consent, muted } = {}) {
+  update({ listener = null, distance = Infinity, volume = this.volume, consent = this.consent, muted, inside = false } = {}) {
     const isMuted = muted === undefined ? this.isMuted() : muted;
     this.lastDistance = distance;
+    this.lastInside = inside === true;
     this.volume = Math.max(0, Math.min(1, Number(volume) || 0));
     this.consent = consent === true;
     if (this.ctx && listener) setListenerFromCamera(this.ctx, this.ctx.listener, listener);
     if (this.ctx && this.panner) this.#placePanner();
-    const target = this.track
-      ? targetGain({
-          distance,
-          volume: this.volume,
-          muted: isMuted,
-          consent: this.consent,
-          tuning: this.tuning,
-        })
-      : 0;
+    const acoustic = interiorAcousticLevel({
+      distance,
+      volume: this.volume,
+      muted: isMuted,
+      consent: this.consent,
+      tuning: this.tuning,
+      inside: this.lastInside,
+      acoustics: this.acoustics ?? INTERIOR_ACOUSTICS,
+    });
+    this.lastLowpassHz = acoustic.lowpassHz;
+    if (this.filter?.frequency && this.ctx) {
+      const t = this.ctx.currentTime;
+      if (typeof this.filter.frequency.setTargetAtTime === "function") {
+        this.filter.frequency.setTargetAtTime(acoustic.lowpassHz, t, INTERIOR_ACOUSTICS.smoothSeconds);
+      } else {
+        this.filter.frequency.value = acoustic.lowpassHz;
+      }
+    }
+    const target = this.track ? acoustic.gain : 0;
     this.#smoothTarget(target);
     if (isMuted || !this.consent) this.#pauseElement();
     return target;

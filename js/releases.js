@@ -2,6 +2,20 @@
 // Add releases newest first. The header version and the flyout share this list.
 export const RELEASES = [
   {
+    version: "0.16.0",
+    date: "2026-12-29",
+    title: "Walk into Grommet's Grooves",
+    changes: [
+      "With interiors switched on, Grommet's Grooves opens its real front door: walk in through the shopfront, browse the record bins, use the listening counter and walk back out.",
+      "The existing shelves, bins, counter and window displays now have simplified collision, with a real floor, walls and ceiling. The old roof jumps and the street outside are unchanged.",
+      "The shop door opens as anyone approaches, closes after they leave and can be held open with E or a tap. Every client derives it from shared player positions, so no new authority or channel is needed.",
+      "Two new original Asset Foundry pieces, a listening chair and a record crate, join the lanterns inside. They load only when you come near and are culled and released when you walk away.",
+      "Warm point lights and lantern glow brighten the room in Classic and Cinematic. Music is full and open inside the shop, and fades through a low-pass filter outside; listening still needs consent and respects Sound Off.",
+      "Sit in a chair and stand again with E or a tap. Authorized AI residents can use the same doorway and the existing scoped interact action for browsing, listening and seating.",
+      "Reconnect recovery remembers which room you were in and places you at a safe interior spot, or back on the pavement if it is blocked. Off by default: FEATURES.INTERIORS in config.js. No server change or live config edit.",
+    ],
+  },
+  {
     version: "0.15.0",
     date: "2026-12-29",
     title: "Asset Foundry",

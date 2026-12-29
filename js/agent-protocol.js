@@ -17,12 +17,12 @@ const DESCRIPTIONS = {
   look: "Read-only local observation: own public state, nearby public players and nearby landmarks. Never returns chat history, credentials or microphone data.",
   self: "Return this AI resident's own public identity, position, movement, patrol, pause and say status.",
   map: "Return bounded town landmarks, allowed walk targets, attraction entrances and the deterministic patrol route.",
-  walk_to: "Ask the resident to walk using collision-aware pathfinding and real player movement. Supply either landmark (one of the map landmarks) or finite x and z within the walk radius.",
+  walk_to: "Ask the resident to walk using collision-aware pathfinding and real player movement. Supply either landmark (one of the map landmarks, including interior landmarks when INTERIORS is enabled) or finite x and z within the walk radius.",
   stop: "Stop moving and disable deterministic patrol until walk_to or operator resume.",
   wave: "Play the visible wave animation and broadcast the normal player animation state.",
   say: "Broadcast one public chat line. Disabled by default; operator must provision and enable say, text is capped, and messages are rate limited.",
   jump: "Request one grounded jump using the same physics, cooldown and ceiling rules as a human pressing jump. Provisioned off by default; no flight, teleport or gate bypass.",
-  interact: "Use one supported nearby interaction target: the cavern hatch to climb down, or the ladder to climb back up, when actually within the same range a human needs. None by default; returns truthful success or failure and the current region.",
+  interact: "Use one supported nearby interaction target: the cavern hatch/ladder, or an enabled interior door, browse, listen, seat or stand anchor, when actually within the same range a human needs. None by default; returns truthful success or failure and the current region.",
 };
 
 const INPUTS = {

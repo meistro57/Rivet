@@ -12,6 +12,7 @@ import { track, turn, trackDistance, LOOP, DECK, RAIL } from "./train.js";
 import { ATTRACTIONS } from "./attractions.js";
 import { CAVERN_HATCH, CONSTRUCTION_PLOT, cellCenter } from "./plot.js";
 import { RECORD_SHOP, buildRecordShop, shopGlassMaterial, shopInteriorMaterial, spinningRecord } from "./record-shop.js";
+import { GROMMET_GROOVES_INTERIOR, installRoomPhysics } from "./interior-core.js";
 
 export const EDGE = 128; // how far you can walk from the middle
 export const CHUNK_SIZE = 64; // static mesh chunk size for frustum culling
@@ -64,9 +65,11 @@ export class World {
    * One that digs also has `dig: { x0, x1, z0, z1, height(x, z) }` on whole ground
    * squares. The town leaves that square out of its own mesh and asks height() there.
    */
-  constructor(scene, { touch, month = new Date().getMonth(), venues = [] }) {
+  constructor(scene, { touch, month = new Date().getMonth(), venues = [], interiors = false }) {
     this.scene = scene;
     this.venues = venues;
+    this.interiorsEnabled = interiors === true;
+    this.interiorPhysics = new Map();
     this.surfaceLayer = null;
     this.digs = venues.map((v) => v.dig).filter(Boolean);
     const dug = (x, z) => this.digs.find((d) => x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1);
@@ -365,7 +368,7 @@ export class World {
       const grooves = ATTRACTIONS.find((a) => a.id === RECORD_SHOP.id);
       const special = Math.hypot(p0.x - grooves.front.x, p0.z - grooves.front.z) < 1;
       if (special) {
-        this.physics.box(...this.#yRect(k, u, v, w, d, base, base + h));
+        if (!this.interiorsEnabled) this.physics.box(...this.#yRect(k, u, v, w, d, base, base + h));
         this.#recordShop(p0.x, base, p0.z, -k * (Math.PI / 2));
       } else this.#sideBox(k, u, base, v, w, h, d, brick);
       this.#sideBox(k, u, base + h, v, w + 0.3, 0.22, d + 0.3, trim, { solid: false });
@@ -423,8 +426,9 @@ export class World {
           this.signs.push({ ...s, x: p.x, y: p.y, z: p.z, yaw });
         },
       },
-      { winter: this.winter },
+      { winter: this.winter, interiors: this.interiorsEnabled },
     );
+    if (this.interiorsEnabled) this.interiorPhysics.set(GROMMET_GROOVES_INTERIOR.id, installRoomPhysics(this.physics, GROMMET_GROOVES_INTERIOR));
     const { spinner } = shop;
     const tilt = new T.Group();
     tilt.position.set(spinner.x, spinner.y, spinner.z).applyMatrix4(place);

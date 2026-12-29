@@ -1,0 +1,28 @@
+Walkable interiors (issue #57) measurements
+Generated in Node with vendored Three.js r188; no browser/GPU was available.
+
+Room: Grommet's Grooves (grommet-grooves), origin (-20.6, 0.15, -38.5), bounds x -4.2..4.2, z -6.4..-0.15
+  colliders: 24 local boxes (2 dynamic seats) + 1 dynamic door; anchors: 3; seats: 2; foundry placements: 5; warm lights: 2
+  agent landmarks: grommet-grooves-listening-counter, grommet-grooves-record-bins, grommet-grooves-window-chair
+  interior/exterior spawn: {"x":0.95,"z":-1.75,"yaw":3.141592653589793} / {"x":0.95,"z":2.6,"yaw":3.141592653589793}
+
+Asset Foundry manifest v1.0.0: 7 original CC0 assets, 21 GLB files, 508.2 KB, 4722 triangles across all LODs
+  listening_chair: low 100 tris/12.3 KB, medium 204 tris/22.0 KB, high 296 tris/30.7 KB
+  record_crate: low 84 tris/10.5 KB, medium 204 tris/21.8 KB, high 276 tris/28.5 KB
+  foundry_lantern: low 112 tris/14.6 KB, medium 132 tris/16.5 KB, high 224 tris/25.1 KB
+
+Town static geometry and build (CPU counts, node, month 6):
+  interiors off: 138 meshes, 158798 triangles, build 152.1 ms
+  interiors on:  138 meshes, 158686 triangles, build 105.8 ms (difference includes removed static door leaf; colliders are Physics only)
+
+Real Player route lengths from the pavement to interior anchors (Node Physics):
+  browse the record bins: 6.64 m / 13 points
+  browse the new arrivals: 5.84 m / 11 points
+  browse at the listening counter: 6.69 m / 13 points
+  window chair: 6.23 m / 12 points
+  counter chair: 9.22 m / 21 points
+
+Honest limits: no browser/GPU was available, so no Classic/Cinematic screenshots,
+real-device frame times, shader compile checks or two-browser smoke were captured.
+Only Grommet's Grooves is converted; public hours are informational; doors derive state
+from shared verified positions rather than a server authority.
