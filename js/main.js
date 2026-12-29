@@ -88,6 +88,9 @@ import { TheatreShow, createMockChatBridgeAdapter } from "./theatre-adapter.js";
 import { TheatreView, theatreVenue } from "./theatre-view.js";
 import { createTheatrePanel } from "./theatre-panel.js";
 import { HIVE_VENUES, hiveVenueById, hiveVenueDepartureReason, isHiveVenueSessionLive, publicHiveVenueAgent } from "./hive-venues-core.js";
+import { PUBLIC_WORKS, publicWorksInteraction } from "./public-works-core.js";
+import { PublicWorksView, publicWorksVenue } from "./public-works-view.js";
+import { createPublicWorksPanel } from "./public-works-panel.js";
 import { HiveVenueSession } from "./hive-venue-session.js";
 import { createHiveVenuePanel } from "./hive-venue-panel.js";
 import { HiveVenueView } from "./hive-venue-view.js";
@@ -266,6 +269,7 @@ const foundryOn = featureEnabled(config, "ASSET_FOUNDRY");
 const interiorsOn = featureEnabled(config, "INTERIORS");
 const theatreOn = interiorsOn && featureEnabled(config, "THEATRE");
 const hiveVenuesOn = interiorsOn && featureEnabled(config, "HIVE_VENUES");
+const publicWorksOn = featureEnabled(config, "PUBLIC_WORKS");
 const featureOn = (feature) =>
   featureEnabled(config, feature) &&
   (feature !== "THEATRE" || theatreOn) &&
@@ -276,6 +280,7 @@ const VENUES = {
   "whispering-creek-trail": trailVenueObj,
   "asset-foundry": foundryOn ? foundryVenue() : null,
   [THEATRE.id]: theatreOn ? theatreVenue() : null,
+  [PUBLIC_WORKS.id]: publicWorksOn ? publicWorksVenue(PUBLIC_WORKS) : null,
 };
 const optionalPlaces = openAttractions(featureOn);
 includeOnMap(optionalPlaces.flatMap((a) => [a.entrance, ...(a.mapPoints ?? [])]));
@@ -294,6 +299,14 @@ raceView.group.visible = featureEnabled(config, "RACES");
 const vortexView = featureEnabled(config, "VORTEX_LAB") ? new VortexView(scene, { touch }) : null;
 const pitView = pitField ? new PitView(scene, { touch, field: pitField, material: world.mats.matte, ground: world.physics.terrain, winter: world.winter }) : null;
 const trailView = trailVenueObj ? new TrailView(scene, { touch, field: trailVenueObj.field, material: world.mats.matte, ground: world.physics.terrain, winter: world.winter }) : null;
+const publicWorksView = publicWorksOn
+  ? new PublicWorksView(scene, {
+      manifest: PUBLIC_WORKS,
+      physics: world.physics,
+      touch,
+      onCeremony: () => publicWorksCeremony(),
+    })
+  : null;
 world.useSurfaceLayer(); // everything so far is above ground
 camera.layers.enable(1);
 const foundry = foundryOn ? createFoundryArea({ scene, ground: world.physics.terrain, touch }) : null;
@@ -1455,6 +1468,7 @@ async function enter() {
     race: receiveRace,
     lab: receiveLab,
     pit: receivePit,
+    works: receiveWorks,
     voice: (id, d) =>
       others.has(id) &&
       others.get(id).kind !== "agent" &&
@@ -2330,7 +2344,7 @@ function applySyncedProfile(synced) {
 
 function handleWorldState(state) {
   worldState = state;
-  const told = Math.max(state.serverTime ?? 0, state.mine?.at ?? 0, state.pit?.at ?? 0);
+  const told = Math.max(state.serverTime ?? 0, state.mine?.at ?? 0, state.pit?.at ?? 0, state.publicWorks?.at ?? 0);
   if (told > 0) serviceAhead = told - Date.now();
   weatherView?.setWeather(state.weather);
   if (pitTimeline?.sync(state.pit) === "refilled") pitRefilled();
@@ -2956,6 +2970,52 @@ function tickPit(dt, now, night) {
   }
 }
 
+// ---------- Cooperative Public Works ----------
+
+let worksLookAt = 0;
+let worksLookTimer = null;
+
+async function deliverPublicWorks(delivery) {
+  if (!worldClient?.enabled) throw Object.assign(new Error("world_disabled"), { code: "world_disabled" });
+  const result = await worldClient.publicWorksAct(delivery);
+  net?.broadcast(net.works, { k: "look" });
+  return result;
+}
+
+function publicWorksCeremony() {
+  if (!inTown) return;
+  const distance = Math.hypot(player.pos.x - PUBLIC_WORKS.build.x, player.pos.z - PUBLIC_WORKS.build.z);
+  if (distance > 130) return;
+  sound.play("bell");
+  toast(`${PUBLIC_WORKS.name} is complete! Thank you, Rivet.`, false, 9000);
+}
+
+/** As in the mine, a peer can only make us look again, and not often. */
+function receiveWorks(id, d) {
+  const o = others.get(id);
+  if (agentMode || !publicWorksView || d?.k !== "look" || !o || !allowed(o, "works", 1, 4)) return;
+  if (worksLookTimer || !inTown || isBelow() || !o.seenAt || isUnderground(o.seenAt.y)) return;
+  const fromSite = (p) => Math.hypot(p.x - PUBLIC_WORKS.build.x, p.z - PUBLIC_WORKS.build.z);
+  if (fromSite(player.pos) > 140 || fromSite(o.seenAt) > 120) return;
+  worksLookTimer = setTimeout(() => {
+    worksLookTimer = null;
+    worksLookAt = performance.now();
+    if (inTown) void worldClient.refreshState();
+  }, Math.max(60, worksLookAt + 900 - performance.now()));
+}
+
+function tickPublicWorks(dt, now, night, below) {
+  if (!publicWorksView) return;
+  const tier = cine?.budget.tier ?? (qualityMode === "auto" ? "medium" : qualityMode);
+  publicWorksView.setQuality(tier, { touch });
+  publicWorksView.update(dt, {
+    state: inTown ? worldState : null,
+    now: serviceNow(),
+    night,
+    calm: calmEffects(),
+  });
+}
+
 // ---------- Whispering Creek Trail ----------
 
 function tickTrail(dt, now, night, below) {
@@ -3496,6 +3556,13 @@ function handleNearbyInteraction() {
   if (course) return startRace(course);
   const interiorAction = interiors?.interactionAt(player.pos) ?? null;
   if (interiorAction) return handleInteriorInteraction(interiorAction);
+  if (publicWorksOn) {
+    const worksSpot = publicWorksInteraction(player.pos, PUBLIC_WORKS);
+    if (worksSpot) {
+      const worksAttraction = getAttraction(PUBLIC_WORKS.id);
+      if (worksAttraction) return openKiosk(worksAttraction);
+    }
+  }
   const attraction = promptAttraction(player.pos);
   if (attraction) openKiosk(attraction);
 }
@@ -3514,6 +3581,10 @@ function nearbyPrompt() {
   if (course) return `race ${course.name}${save.races[course.id] ? ` (best ${formatTime(save.races[course.id])})` : ""}`;
   const interiorAction = interiors?.interactionAt(player.pos) ?? null;
   if (interiorAction) return interiorAction.prompt ?? interiorAction.label ?? null;
+  if (publicWorksOn) {
+    const worksSpot = publicWorksInteraction(player.pos, PUBLIC_WORKS);
+    if (worksSpot) return worksSpot.prompt;
+  }
   const near = promptAttraction(player.pos);
   return near ? (near.prompt ?? `open ${near.name}`) : null;
 }
@@ -3655,6 +3726,25 @@ function openKiosk(attraction) {
       onClose: () => closeKiosk(),
     });
     refreshTheatrePanel();
+  } else if (attraction.kind === "public-works") {
+    if (!publicWorksView) return;
+    const view = createPublicWorksPanel({
+      manifest: PUBLIC_WORKS,
+      initialState: worldState ?? worldClient?.state ?? null,
+      onDeliver: async (delivery) => {
+        const result = await deliverPublicWorks(delivery);
+        view.refresh(worldState ?? worldClient?.state ?? null);
+        return result;
+      },
+    });
+    activeWorldView = view;
+    kioskModal.open({
+      title: PUBLIC_WORKS.name,
+      content: view.node,
+      onClose: () => closeKiosk(),
+    });
+    view.refresh(worldState ?? worldClient?.state ?? null);
+    if (worldClient?.enabled) void worldClient.refreshState();
   } else {
     const worksView = createWorksKioskView({
       config,
@@ -3936,7 +4026,8 @@ function tick(dt) {
   tickFoundry(dt, now, night, below);
   tickTheatre(dt, now, night, below);
   tickHiveVenue(dt, now, night, below);
-  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? [])];
+  tickPublicWorks(dt, now, night, below);
+  if (cine) cine.extraLamps = [...(pitView?.lamps ?? []), ...(vortexView?.lamps ?? []), ...(interiors?.lamps ?? []), ...(theatreView?.lamps ?? []), ...(publicWorksView?.lamps ?? [])];
   if (inTown && !below) weatherView.update(Date.now(), dt);
   if (inTown) {
     if (train.now.stopped !== wasStopped && Math.hypot(player.pos.x, Math.abs(player.pos.z) - 60) < 45) sound.play("bell");

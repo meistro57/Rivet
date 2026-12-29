@@ -9,6 +9,7 @@ import {
   loadSigningKeyFromFile,
 } from "./crypto.js";
 import { STATIC_WEB_ROOT, isInside } from "./paths.js";
+import { publicWorksById } from "../../js/public-works-core.js";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -72,6 +73,35 @@ function originSet(raw, name) {
     origins.add(parsed.origin);
   }
   return origins;
+}
+
+function parsePublicWorksRequirements(raw, name) {
+  const result = {};
+  if (!raw) return result;
+  const seen = new Set();
+  for (const entry of String(raw).split(",").map((value) => value.trim()).filter(Boolean)) {
+    const match = entry.match(/^([a-z][a-z0-9-]+)\/([a-z][a-z0-9-]+)\/([a-z]+):(\d+)$/);
+    if (!match) {
+      throw new ConfigError(`${name} must be comma-separated project/stage/material:count entries`);
+    }
+    const [, projectId, stageId, material, countRaw] = match;
+    const manifest = publicWorksById(projectId);
+    if (!manifest) throw new ConfigError(`${name} contains an unknown project`);
+    const stage = manifest.stages.find((item) => item.id === stageId);
+    if (!stage) throw new ConfigError(`${name} contains an unknown stage`);
+    if (!stage.materials[material]) throw new ConfigError(`${name} contains an unknown material for that stage`);
+    const count = Number(countRaw);
+    if (!Number.isInteger(count) || count < 1 || count > 10_000) {
+      throw new ConfigError(`${name} contains an invalid material count`);
+    }
+    const key = `${projectId}/${stageId}/${material}`;
+    if (seen.has(key)) throw new ConfigError(`${name} contains a duplicate requirement`);
+    seen.add(key);
+    result[projectId] ??= {};
+    result[projectId][stageId] ??= {};
+    result[projectId][stageId][material] = count;
+  }
+  return result;
 }
 
 function parsePreviousKeys(raw, activeKid, verificationKeys) {
@@ -261,6 +291,17 @@ export function loadConfig(env = process.env) {
     cooldownMs: integerEnv(env, "WORLD_BLAST_PIT_COOLDOWN_MS", 3000, { min: 1000, max: 60_000 }),
     maxBlasts: integerEnv(env, "WORLD_BLAST_PIT_MAX_BLASTS", 160, { min: 5, max: 160 }),
   };
+
+  // Cooperative Public Works (issue #59). Needs the world store, off by default.
+  const worldAllowLivePublicWorks = booleanEnv(env, "WORLD_ALLOW_LIVE_PUBLIC_WORKS", false);
+  const publicWorksEnabled = booleanEnv(env, "WORLD_PUBLIC_WORKS_ENABLED", false);
+  if (publicWorksEnabled && !worldEnabled) {
+    throw new ConfigError("WORLD_PUBLIC_WORKS_ENABLED requires WORLD_STATE_ENABLED");
+  }
+  const publicWorksRequirements = parsePublicWorksRequirements(
+    env.WORLD_PUBLIC_WORKS_REQUIREMENTS?.trim() || "",
+    "WORLD_PUBLIC_WORKS_REQUIREMENTS",
+  );
 
   const https = publicUrl.protocol === "https:";
   const secureCookies = booleanEnv(env, "COOKIE_SECURE", https);
@@ -523,12 +564,17 @@ export function loadConfig(env = process.env) {
       allowLiveMutations: worldAllowLiveMutations,
       allowLiveMining: worldAllowLiveMining,
       allowLiveBlastPit: worldAllowLiveBlastPit,
+      allowLivePublicWorks: worldAllowLivePublicWorks,
       weatherSegmentSeconds,
       feedbackRetentionDays,
       mutationRatePerMinute: worldMutationRatePerMinute,
       journalRatePerTenMinutes: worldJournalRatePerTenMinutes,
       mining,
       blastPit,
+      publicWorks: {
+        enabled: publicWorksEnabled,
+        requirements: publicWorksRequirements,
+      },
     },
     agents: {
       enabled: agentsEnabled,

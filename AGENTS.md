@@ -133,6 +133,8 @@ performance claims about new content.
 | `js/interior-core.js`, `interior-view.js` | Reusable walkable interiors: room/door/collider/anchor/path/spawn rules plus swinging door, lazy Foundry furniture, warm lights and distance culling |
 | `js/theatre-core.js`, `theatre-adapter.js`, `theatre-view.js`, `theatre-panel.js` | The Mechanical Theatre: theatre room/cast/cues/budgets/audio rules, versioned mock ChatBridge adapter and synchronized show controller, stage/venue view, director panel |
 | `js/hive-venues-core.js`, `hive-venue-session.js`, `hive-venue-panel.js`, `hive-venue-view.js` | Spatial Hive venue registry and contract, in-memory private session state machine, responsive conversation panel, world counter indicator |
+| `js/public-works-core.js`, `public-works-view.js`, `public-works-panel.js` | Cooperative Public Works: declarative project manifests/recipes/stages, geometry/collision validation, construction site and animated pyramid view, delivery/noticeboard panel |
+| `server/src/public-works.js` + `docs/public-works.md` | Server-authoritative atomic material deliveries from mined bags, shared milestones, acknowledgements, reset/rollback and future agent contract boundary |
 | `assets/foundry/`, `scripts/build-foundry-assets.mjs`, `scripts/validate-assets.mjs` | Original CC0 GLBs and manifest, offline asset builder, manifest/hash/GLB validator |
 | `js/near-blend.js` | See-through blending that Cinematic won't haze over; use it for new translucent effects |
 | `js/agent-core.js`, `agent-protocol.js` | Verified AI resident action API, pathfinding/patrol, tool manifest |
@@ -218,12 +220,29 @@ performance claims about new content.
   separate action/operator Bearer tokens, strict Host/Origin/content-type
   checks and a pinned town origin/path; never send credentials to foreign
   frames, redirects or pages.
+- **Cooperative Public Works:** feature `PUBLIC_WORKS` (off by default); server
+  `WORLD_PUBLIC_WORKS_ENABLED` (needs `WORLD_STATE_ENABLED`), with a separate
+  `WORLD_ALLOW_LIVE_PUBLIC_WORKS` live switch. Manifests live in
+  `js/public-works-core.js` and server rules in `server/src/public-works.js`.
+  Deliveries reuse the mining bag through `spendMineResource`, are atomic in
+  `WorldStore.update`, carry the resident's mining `seq` plus an idempotency
+  key, and are bounded human-only proofs (`agent_scope_denied` for agents).
+  Optional acknowledgements use signed credential names; never store raw
+  resident ids in public works state. Reset/rollback are test-profile operator
+  actions via `world-admin.js public-works ... --confirm`. The proposed
+  `rivet-public-works-agent/1` contract (issue #63) is documentation/validation
+  only and grants no new agent mining, mutation or inventory authority.
+- **Geometries for new places:** run manifest, placement and collider checks
+  (`validatePublicWorksManifest`, `validatePublicWorksPlacement`,
+  `publicWorksColliderProblems`) and keep protected geometry clear of roads,
+  the railway, terrain edits and interaction spots; `World` venues use `clear`
+  only unless a tested `dig` field is required.
 - **Feature flags:** `featureEnabled(config, name)` is strict opt-in
   (`config.FEATURES?.[name] === true`); missing means off. `config.js` currently
   explicitly enables `CAVERN`, `RACES`, `VOICE` for live. New features should
   default off and be explicitly enabled (`THEATRE` and `HIVE_VENUES` also require `INTERIORS`).
   Operator server features
-  (`WORLD_STATE_ENABLED`, `HIVE_LIBRARY_ENABLED`, `HIVE_VENUES_ENABLED`, `GITHUB_WORKS_ENABLED`,
+  (`WORLD_STATE_ENABLED`, `HIVE_LIBRARY_ENABLED`, `HIVE_VENUES_ENABLED`, `WORLD_PUBLIC_WORKS_ENABLED`, `GITHUB_WORKS_ENABLED`,
   `AGENTS_ENABLED`) also default false.
 - **Two renderers:** Classic must keep working untouched. `CinematicRenderer.attach()`
   may swap materials and add its particle mesh, and `detach()` must restore every

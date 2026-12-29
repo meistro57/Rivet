@@ -157,6 +157,9 @@ export class Net {
     this.pit = gated("pit", (id, d) => {
       this.on.pit?.(id, d);
     });
+    this.works = gated("works", (id, d) => {
+      this.on.works?.(id, d);
+    });
     this.voice = gated("voice", (id, d) => {
       this.on.voice?.(id, d);
     });

@@ -9,6 +9,7 @@ import { TRAIL } from "./trail-core.js";
 import { FOUNDRY } from "./foundry-core.js";
 import { THEATRE } from "./theatre-core.js";
 import { HIVE_VENUES } from "./hive-venues-core.js";
+import { PUBLIC_WORKS, publicWorksAttraction } from "./public-works-core.js";
 import { GROMMET_GROOVES_INTERIOR, localToWorld } from "./interior-core.js";
 
 const GROM_VENUE = HIVE_VENUES["grommet-grooves"];
@@ -134,6 +135,7 @@ export const OPTIONAL_ATTRACTIONS = Object.freeze([
     entrance: Object.freeze({ ...THEATRE.entrance }),
     arrivalRadius: THEATRE.arrivalRadius,
   }),
+  publicWorksAttraction(PUBLIC_WORKS),
   Object.freeze({
     id: "grommet-counter",
     feature: "HIVE_VENUES",

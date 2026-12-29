@@ -22,6 +22,7 @@ import { dirname, resolve } from "node:path";
 import { AuthError } from "./errors.js";
 import { createMineState } from "./mine.js";
 import { createPitState } from "./pit.js";
+import { createPublicWorksState } from "./public-works.js";
 import { createScenarioState } from "./scenario.js";
 import { weatherSeedForTown } from "./weather.js";
 import {
@@ -58,6 +59,7 @@ function freshState({ townId, deploymentProfile, now }) {
     scenario: createScenarioState(),
     mine: createMineState(),
     pit: createPitState(),
+    publicWorks: createPublicWorksState(),
     audit: [],
     idempotency: {},
   };
@@ -96,6 +98,11 @@ function migrateState(raw, { townId, deploymentProfile, now }) {
   state.mine = { ...createMineState(), ...state.mine };
   // Added in v0.13.0 the same way.
   state.pit = { ...createPitState(), ...state.pit };
+  // Added in v0.19.0 the same way; cooperative public works are opt-in.
+  state.publicWorks = { ...createPublicWorksState(), ...state.publicWorks };
+  state.publicWorks.projects ??= {};
+  state.publicWorks.receipts ??= [];
+  state.publicWorks.history ??= [];
   return { state, migrationsApplied };
 }
 
@@ -206,6 +213,12 @@ export class WorldStore {
     }
     if (state.scenario?.history?.length > WORLD_LIMITS.scenarioHistory) {
       state.scenario.history = state.scenario.history.slice(-WORLD_LIMITS.scenarioHistory);
+    }
+    if (state.publicWorks?.receipts?.length > 512) {
+      state.publicWorks.receipts = state.publicWorks.receipts.slice(-512);
+    }
+    if (state.publicWorks?.history?.length > 5) {
+      state.publicWorks.history = state.publicWorks.history.slice(-5);
     }
     void cutoff;
   }
